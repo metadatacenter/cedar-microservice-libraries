@@ -427,14 +427,49 @@ class LogQueryBuilderTest {
   }
 
   @Test
-  void limitsAreClampedPerMode() {
+  void aRawLimitAtTheCursorWalksMaximumIsAccepted() {
     BuiltQuery raw = LogQueryBuilder.build(
-        new LogQuerySpec("request", FROM, TO, null, null, null, null, 999_999, null));
+        new LogQuerySpec("request", FROM, TO, null, null, null, null, LogQueryBuilder.MAX_RAW_LIMIT, null));
     assertEquals(LogQueryBuilder.MAX_RAW_LIMIT, raw.limit());
+  }
 
+  @Test
+  void aRawLimitAboveTheCursorWalksMaximumIsRefusedRatherThanLowered() {
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> LogQueryBuilder.build(
+            new LogQuerySpec("request", FROM, TO, null, null, null, null, LogQueryBuilder.MAX_RAW_LIMIT + 1, null)));
+    assertTrue(e.getMessage().contains("'limit' was 2001"), e.getMessage());
+  }
+
+  @Test
+  void aLimitBelowOneIsRefusedForRawAndGroupedQueries() {
+    assertThrows(IllegalArgumentException.class,
+        () -> LogQueryBuilder.build(new LogQuerySpec("request", FROM, TO, null, null, null, null, 0, null)));
+    assertThrows(IllegalArgumentException.class,
+        () -> LogQueryBuilder.build(new LogQuerySpec("request", FROM, TO, null, List.of("component"),
+            List.of("count"), null, -1, null)));
+  }
+
+  @Test
+  void aGroupedLimitDefaultsTo100() {
     BuiltQuery grouped = LogQueryBuilder.build(
-        new LogQuerySpec("request", FROM, TO, null, List.of("component"), List.of("count"), null, 999_999, null));
-    assertEquals(LogQueryBuilder.MAX_GROUPED_LIMIT, grouped.limit());
+        new LogQuerySpec("request", FROM, TO, null, List.of("component"), List.of("count"), null, null, null));
+    assertEquals(100, grouped.limit());
+  }
+
+  @Test
+  void aGroupedLimitOf500IsAccepted() {
+    BuiltQuery grouped = LogQueryBuilder.build(
+        new LogQuerySpec("request", FROM, TO, null, List.of("component"), List.of("count"), null, 500, null));
+    assertEquals(500, grouped.limit());
+  }
+
+  @Test
+  void aGroupedLimitOver500IsRefused() {
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> LogQueryBuilder.build(new LogQuerySpec("request", FROM, TO, null, List.of("component"),
+            List.of("count"), null, 501, null)));
+    assertTrue(e.getMessage().contains("1 to 500"), e.getMessage());
   }
 
   @Test

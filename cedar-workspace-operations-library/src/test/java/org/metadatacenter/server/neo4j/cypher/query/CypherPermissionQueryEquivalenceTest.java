@@ -8,6 +8,8 @@ import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.ScratchNeo4j;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
+import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
@@ -195,6 +197,130 @@ class CypherPermissionQueryEquivalenceTest {
             unrestricted, "resource"));
     assertEquals(firstLongOrMinusOne(oldSpecialFoldersCountUnrestricted(), Map.of()),
         firstLongOrMinusOne(CypherQueryBuilderResource.getSpecialFoldersCountQuery(false), Map.of()));
+  }
+
+  /**
+   * The listing behind a search with no term walks down from the caller rather than testing every
+   * resource in the store against a path from the caller. Both forms list the same resources in the
+   * same order, for every caller, under every version and publication filter, on every page.
+   */
+  @Test
+  void viewAllLookupListsWhatTheStoreWideFormListed() {
+    try (var session = driver.session()) {
+      session.run("""
+          MATCH (shared {_id: 'folder-shared'}), (nested {_id: 'folder-nested'}),
+                (privateRoot {_id: 'folder-private'}), (root {_id: 'folder-root'})
+          WITH [shared, nested, privateRoot, root] AS parents
+          UNWIND range(0, 11) AS i
+          WITH parents[i % 4] AS parent, i
+          CREATE (t:Resource:FileSystemResource:Artifact:Element {
+            _id: 'view-all-' + toString(i), schema_name: 'View all ' + toString(i),
+            schema_name_lower: 'view all ' + toString(i), resourceType: 'element',
+            lastUpdatedOnTS: (i % 5) * 100, bibo_status: CASE WHEN i % 2 = 0 THEN 'bibo:draft' ELSE 'bibo:published' END,
+            isLatestVersion: i % 3 <> 0, isLatestDraftVersion: i % 2 = 0, isLatestPublishedVersion: i % 2 = 1})
+          CREATE (parent)-[:CONTAINS]->(t)
+          """).consume();
+      session.run("""
+          MATCH (overlap {_id: 'user-overlap'}), (t {_id: 'view-all-3'})
+          CREATE (overlap)-[:OWNS]->(t)
+          """).consume();
+    }
+    List<String> users = List.of("user-owner", "user-viewer", "user-editor", "user-manager", "user-overlap",
+        "user-outsider", "user-other-owner", "user-canonical-viewer-member", "user-canonical-manager");
+    for (ResourceVersionFilter version : ResourceVersionFilter.values()) {
+      for (ResourcePublicationStatusFilter status : ResourcePublicationStatusFilter.values()) {
+        for (String sort : List.of("-lastUpdatedOnTS", "name")) {
+          String current = CypherQueryBuilderResource.getAllLookupQuery(version, status, List.of(sort), true);
+          String storeWide = storeWideViewAllLookup(version, status, List.of(sort));
+          for (String userId : users) {
+            for (int offset : List.of(0, 2, 5)) {
+              Map<String, Object> parameters = Map.of("userId", userId, "resourceTypeList", List.of("element", "folder"),
+                  "publicationStatus", status == ResourcePublicationStatusFilter.DRAFT ? "bibo:draft" : "bibo:published",
+                  "offset", offset, "limit", 4);
+              assertEquals(nodeIds(storeWide, parameters, "resource"), nodeIds(current, parameters, "resource"),
+                  userId + " " + version + " " + status + " " + sort + " offset " + offset);
+            }
+          }
+        }
+      }
+    }
+    assertFalse(nodeIds(CypherQueryBuilderResource.getAllLookupQuery(ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, List.of("name"), true),
+        Map.of("userId", "user-owner", "resourceTypeList", List.of("element"), "offset", 0, "limit", 100), "resource")
+        .isEmpty(), "the fixture lists nothing for the owner");
+  }
+
+  /**
+   * The permission check walks up from each resource to its owner and to whoever holds a role on it or
+   * on a folder above it. It passes the same resources the path from the user passed, for every user,
+   * and a search for a template's instances and its count list the same instances.
+   */
+  @Test
+  void upwardPermissionCheckPassesWhatThePathFromTheUserPassed() {
+    try (var session = driver.session()) {
+      session.run("""
+          MATCH (shared {_id: 'folder-shared'}), (nested {_id: 'folder-nested'}),
+                (privateRoot {_id: 'folder-private'}), (root {_id: 'folder-root'})
+          WITH [shared, nested, privateRoot, root] AS parents
+          UNWIND range(0, 7) AS i
+          WITH parents[i % 4] AS parent, i
+          CREATE (n:Resource:FileSystemResource:Artifact:Instance {
+            _id: 'based-on-' + toString(i), schema_name_lower: 'based on ' + toString(i),
+            resourceType: 'instance', schema_isBasedOn: 'template-based-on', lastUpdatedOnTS: i})
+          CREATE (parent)-[:CONTAINS]->(n)
+          """).consume();
+    }
+    String upward = "MATCH (user:User {_id: $userId}) MATCH (resource:Resource) WHERE resource._id IS NOT NULL"
+        + AbstractCypherQueryBuilder.getResourcePermissionConditions(" AND ", "resource")
+        + " RETURN resource ORDER BY resource._id";
+    String fromUser = "MATCH (user:User {_id: $userId}) MATCH (resource:Resource) WHERE resource._id IS NOT NULL AND "
+        + pathFromUserPermission("resource") + " RETURN resource ORDER BY resource._id";
+    List<String> users = strings("MATCH (u:User) RETURN u._id ORDER BY u._id", Map.of());
+    String oldBasedOn = CypherQueryBuilderResource.getSearchIsBasedOnLookupQuery(List.of("name"), true)
+        .replace(AbstractCypherQueryBuilder.getResourcePermissionConditions(" AND ", "resource"),
+            " AND " + pathFromUserPermission("resource"));
+    boolean someoneReadsAnInstance = false;
+    for (String userId : users) {
+      List<String> passed = nodeIds(upward, Map.of("userId", userId), "resource");
+      assertEquals(nodeIds(fromUser, Map.of("userId", userId), "resource"), passed, userId);
+      Map<String, Object> basedOn = Map.of("userId", userId, "resourceTypeList", List.of("instance"),
+          "isBasedOn", "template-based-on", "offset", 0, "limit", 100);
+      List<String> instances = nodeIds(CypherQueryBuilderResource.getSearchIsBasedOnLookupQuery(List.of("name"), true),
+          basedOn, "resource");
+      assertEquals(nodeIds(oldBasedOn, basedOn, "resource"), instances, userId + " instances");
+      assertEquals(instances.size(), firstLongOrMinusOne(CypherQueryBuilderResource.getSearchIsBasedOnCountQuery(true),
+          basedOn), userId + " instance count");
+      someoneReadsAnInstance |= !instances.isEmpty();
+    }
+    assertTrue(users.size() > 10, users.toString());
+    assertTrue(someoneReadsAnInstance, "no user reads an instance of the fixture's template");
+  }
+
+  /** The permission check as it was written before it walked up from the resource. */
+  private static String pathFromUserPermission(String nodeAlias) {
+    return "((user)-[:OWNS]->()-[:CONTAINS*0..]->(" + nodeAlias + ")"
+        + " OR (user)-[:MEMBEROF*0..1]->()-[:CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]->()"
+        + "-[:CONTAINS*0..]->(" + nodeAlias + "))";
+  }
+
+  /** The listing as it was built before it walked down from the caller. */
+  private static String storeWideViewAllLookup(ResourceVersionFilter version, ResourcePublicationStatusFilter status,
+                                               List<String> sortList) {
+    StringBuilder sb = new StringBuilder();
+    sb.append(" MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})");
+    sb.append(" MATCH (resource:<LABEL.RESOURCE>)");
+    sb.append(" WHERE resource.<PROP.RESOURCE_TYPE> in $resourceTypeList");
+    sb.append(" AND resource.<PROP.IS_USER_HOME> IS NULL ");
+    sb.append(" AND ").append(pathFromUserPermission("resource"));
+    if (version != ResourceVersionFilter.ALL) {
+      sb.append(AbstractCypherQueryBuilder.getVersionConditions(version, " AND ", "resource"));
+    }
+    if (status != ResourcePublicationStatusFilter.ALL) {
+      sb.append(AbstractCypherQueryBuilder.getPublicationStatusConditions(" AND ", "resource"));
+    }
+    sb.append(" RETURN resource ORDER BY ").append(AbstractCypherQueryBuilder.getOrderByExpression("resource", sortList));
+    sb.append(", resource.<PROP.ID> SKIP $offset LIMIT $limit");
+    return sb.toString();
   }
 
   @Test
