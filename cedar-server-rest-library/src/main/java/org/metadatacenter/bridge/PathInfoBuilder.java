@@ -14,6 +14,7 @@ import org.metadatacenter.server.security.model.auth.CedarPermission;
 import org.metadatacenter.server.security.model.auth.CurrentUserResourcePermissions;
 import org.metadatacenter.server.security.model.permission.resource.ResourceAction;
 import org.metadatacenter.server.security.model.permission.resource.ResourceActionPolicy;
+import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
 
 import java.util.List;
@@ -68,8 +69,15 @@ public final class PathInfoBuilder {
    */
   public static void addCurrentUserPermissions(ResourcePermissionServiceSession permissionSession,
                                                FolderServerResourceExtract extract) {
+    addCurrentUserPermissions(permissionSession.getResourceAuthority(extract.getResourceId()), extract);
+  }
+
+  /** Reuse the authority that authorized this hit, from the same graph snapshot. */
+  public static void addCurrentUserPermissions(
+      ResourceAuthority authority,
+      FolderServerResourceExtract extract) {
     CurrentUserResourcePermissions permissions = new CurrentUserResourcePermissions();
-    permissions.applyAuthority(permissionSession.getResourceAuthority(extract.getResourceId()), extract.getType());
+    permissions.applyAuthority(authority, extract.getType());
     // A node closed by a make-not-open from before the flag was written as false carries no flag at
     // all. It is closed, and must still offer to be opened.
     permissions.setAvailableActions(ResourceActionPolicy.evaluate(extract.getType(), permissions.getCapabilities(),

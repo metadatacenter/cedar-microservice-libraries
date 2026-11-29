@@ -1,5 +1,7 @@
 package org.metadatacenter.server.search.elasticsearch.service;
 
+import org.metadatacenter.server.search.util.SearchPhaseEvent;
+
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
 import org.metadatacenter.bridge.CedarDataServices;
@@ -211,64 +213,66 @@ public class NodeSearchingService extends AbstractSearchingService {
                                                         List<String> resourceTypes, ResourceVersionFilter version,
                                                         ResourcePublicationStatusFilter publicationStatus, String categoryId, List<String> sortList
       , int limit, int offset, String absoluteUrl) {
-    List<FolderServerResourceExtract> resources = new ArrayList<>();
+    try (var phase = SearchPhaseEvent.start("assemble", searchResult.getHits().size())) {
+      List<FolderServerResourceExtract> resources = new ArrayList<>();
 
-    // Get the object from the result
-    for (SearchHit hit : searchResult.getHits()) {
-      String hitJson = hit.getSourceAsString();
-      try {
-        IndexedDocumentDocument indexedDocument = JsonMapper.TOLERANT_MAPPER.readValue(
-            hitJson, IndexedDocumentDocument.class);
+      // Get the object from the result
+      for (SearchHit hit : searchResult.getHits()) {
+        String hitJson = hit.getSourceAsString();
+        try {
+          IndexedDocumentDocument indexedDocument = JsonMapper.TOLERANT_MAPPER.readValue(
+              hitJson, IndexedDocumentDocument.class);
 
-        FolderServerNodeInfo info = indexedDocument.getInfo();
-        FolderServerResourceExtract folderServerNodeExtract = FolderServerResourceExtract.fromNodeInfo(info);
-        TrustedByUtil.decorateWithTrustedBy(folderServerNodeExtract, info.getParentFolderId(), trustedFoldersConfig.getFoldersMap());
-        if (rctx.getCedarUser() != null) {
-          folderServerNodeExtract.setCurrentUserPermissions(currentUserPermissions(indexedDocument, rctx.getCedarUser()));
+          FolderServerNodeInfo info = indexedDocument.getInfo();
+          FolderServerResourceExtract folderServerNodeExtract = FolderServerResourceExtract.fromNodeInfo(info);
+          TrustedByUtil.decorateWithTrustedBy(folderServerNodeExtract, info.getParentFolderId(), trustedFoldersConfig.getFoldersMap());
+          if (rctx.getCedarUser() != null) {
+            folderServerNodeExtract.setCurrentUserPermissions(currentUserPermissions(indexedDocument, rctx.getCedarUser()));
+          }
+          resources.add(folderServerNodeExtract);
+        } catch (IOException e) {
+          log.error("Error while deserializing the search result document", e);
         }
-        resources.add(folderServerNodeExtract);
-      } catch (IOException e) {
-        log.error("Error while deserializing the search result document", e);
       }
-    }
 
-    FolderServerNodeListResponse response = new FolderServerNodeListResponse();
+      FolderServerNodeListResponse response = new FolderServerNodeListResponse();
 
-    long total = searchResult.getTotalCount();
+      long total = searchResult.getTotalCount();
 
-    response.setTotalCount(total);
-    response.setCurrentOffset(offset);
-    response.setPaging(LinkHeaderUtil.getPagingLinkHeaders(absoluteUrl, total, limit, offset));
-    response.setResources(resources);
+      response.setTotalCount(total);
+      response.setCurrentOffset(offset);
+      response.setPaging(LinkHeaderUtil.getPagingLinkHeaders(absoluteUrl, total, limit, offset));
+      response.setResources(resources);
 
-    List<CedarResourceType> resourceTypeList = new ArrayList<>();
-    if (resourceTypes != null) {
-      for (String rt : resourceTypes) {
-        resourceTypeList.add(CedarResourceType.forValue(rt));
+      List<CedarResourceType> resourceTypeList = new ArrayList<>();
+      if (resourceTypes != null) {
+        for (String rt : resourceTypes) {
+          resourceTypeList.add(CedarResourceType.forValue(rt));
+        }
       }
-    }
 
-    NodeListRequest req = new NodeListRequest();
-    req.setResourceTypes(resourceTypeList);
-    req.setVersion(version);
-    req.setPublicationStatus(publicationStatus);
-    req.setCategoryId(categoryId);
-    CedarCategoryId cid = CedarCategoryId.build(categoryId);
-    CategoryServiceSession categorySession = CedarDataServices.getInstance().getCategoryServiceSession(rctx);
-    FolderServerCategory category = categorySession.getCategoryById(cid);
-    if (category != null) {
-      response.setCategoryName(category.getName());
-      List<FolderServerCategoryExtract> categoryPath = categorySession.getCategoryPath(cid);
-      response.setCategoryPath(categoryPath);
-    }
-    req.setLimit(limit);
-    req.setOffset(offset);
-    req.setSort(sortList);
-    req.setQ(query);
-    req.setId(id);
-    response.setRequest(req);
+      NodeListRequest req = new NodeListRequest();
+      req.setResourceTypes(resourceTypeList);
+      req.setVersion(version);
+      req.setPublicationStatus(publicationStatus);
+      req.setCategoryId(categoryId);
+      CedarCategoryId cid = CedarCategoryId.build(categoryId);
+      CategoryServiceSession categorySession = CedarDataServices.getInstance().getCategoryServiceSession(rctx);
+      FolderServerCategory category = categorySession.getCategoryById(cid);
+      if (category != null) {
+        response.setCategoryName(category.getName());
+        List<FolderServerCategoryExtract> categoryPath = categorySession.getCategoryPath(cid);
+        response.setCategoryPath(categoryPath);
+      }
+      req.setLimit(limit);
+      req.setOffset(offset);
+      req.setSort(sortList);
+      req.setQ(query);
+      req.setId(id);
+      response.setRequest(req);
 
-    return response;
+      return response;
+    }
   }
 
   public long searchAccessibleResourceCountByUser(List<String> resourceTypes, ResourceRole role, CedarUser user) throws CedarProcessingException {

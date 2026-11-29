@@ -101,6 +101,30 @@ class ElasticsearchIndexingWorkerTest {
   }
 
   @Test
+  void rebuildIgnoresOnlyCreateConflictsAndStillRejectsOtherBulkFailures() throws Exception {
+    BulkResponse response = mock(BulkResponse.class);
+    var item = mock(org.opensearch.action.bulk.BulkItemResponse.class);
+    when(response.hasFailures()).thenReturn(true);
+    when(response.getItems()).thenReturn(new org.opensearch.action.bulk.BulkItemResponse[]{item});
+    when(item.isFailed()).thenReturn(true);
+    when(item.status()).thenReturn(RestStatus.CONFLICT);
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(response);
+    assertDoesNotThrow(() -> worker.addRebuildBatch(List.of(new IndexingDocumentDocument("resource-1"))));
+
+    when(item.status()).thenReturn(RestStatus.BAD_REQUEST);
+    assertThrows(CedarProcessingException.class,
+        () -> worker.addRebuildBatch(List.of(new IndexingDocumentDocument("resource-1"))));
+    assertThrows(CedarProcessingException.class, () -> worker.removeRebuildBatch(List.of("resource-1")));
+  }
+
+  @Test
+  void rebuildDeletionFailurePreventsPromotion() throws Exception {
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenThrow(new IOException("offline"));
+    assertThrows(CedarProcessingException.class, () -> worker.removeRebuildBatch(List.of("resource-1")));
+    assertDoesNotThrow(() -> worker.removeRebuildBatch(List.of()));
+  }
+
+  @Test
   void batchIdentifiesEachDocumentByItsCedarIdSoARepeatIsNotADuplicate() throws Exception {
     BulkResponse response = mock(BulkResponse.class);
     when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(response);

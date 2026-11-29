@@ -424,6 +424,60 @@ class SearchIndexLifecycleTest {
     assertTrue(IndexRebuildRegistry.inProgressIndex().isEmpty(), "mirroring stops when the rebuild ends");
   }
 
+  @Test
+  void aCreateBehindTheEnumerationCursorIsMirroredBeforeTheScanEnds() throws Exception {
+    String old = alias + "-2026-01-01t000000";
+    management.createSearchIndex(old);
+    management.addAlias(old, alias);
+    CedarDataServices services = dataServices(List.of(folder(F1, "First"), folder(F2, "Second")));
+    String created = "https://repo.metadatacenter.orgx/folders/f-0";
+    var folders = services.getFolderServiceSession(null);
+    doAnswer(call -> {
+      String after = call.getArgument(0);
+      if (after.isEmpty()) return List.of(folder(F1, "First"));
+      if (after.equals(F1)) {
+        assertTrue(IndexRebuildRegistry.inProgressIndex().isPresent(), "mirroring starts before enumeration");
+        ElasticsearchServiceFactory.getInstance(config).nodeIndexingService()
+            .indexDocument(folder(created, "Created during scan"), grants(created), null, null);
+        return List.of(folder(F2, "Second"));
+      }
+      return List.of();
+    }).when(folders).findAllNodesAfter(any(), anyInt());
+    try (var data = mockStatic(CedarDataServices.class)) {
+      data.when(CedarDataServices::getInstance).thenReturn(services);
+      new RegenerateSearchIndexTask(config).regenerateSearchIndex(true, null);
+    }
+    var documents = openSearch.index(openSearch.indexNames().iterator().next()).documents;
+    assertEquals(Set.of(created, F1, F2), documents.keySet());
+    assertEquals("Created during scan", documents.get(created).path("summaryText").asText());
+  }
+
+  @Test
+  void savesAndDeletesAfterABatchStartsSurviveItsBulkWrite() throws Exception {
+    String old = alias + "-2026-01-01t000000";
+    management.createSearchIndex(old);
+    management.addAlias(old, alias);
+    CedarDataServices services = dataServices(List.of(folder(F1, "First"), folder(F2, "Second")));
+    IndexingProgress progress = spy(new IndexingProgress());
+    var changed = new java.util.concurrent.atomic.AtomicBoolean();
+    doAnswer(call -> {
+      if (changed.compareAndSet(false, true)) {
+        var live = ElasticsearchServiceFactory.getInstance(config).nodeIndexingService();
+        live.indexDocument(folder(F1, "Renamed while batch was building"), grants(F1), null, null);
+        live.removeDocumentFromIndex(org.metadatacenter.id.CedarFolderId.build(F2));
+      }
+      return call.callRealMethod();
+    }).when(progress).advance(CedarResourceType.FOLDER);
+    try (var data = mockStatic(CedarDataServices.class)) {
+      data.when(CedarDataServices::getInstance).thenReturn(services);
+      new RegenerateSearchIndexTask(config).regenerateSearchIndex(true, null, progress);
+    }
+    var documents = openSearch.index(openSearch.indexNames().iterator().next()).documents;
+    assertEquals(Set.of(F1), documents.keySet(), "the bulk must not resurrect a deleted resource");
+    assertEquals("Renamed while batch was building", documents.get(F1).path("summaryText").asText(),
+        "a create conflict must preserve the live save and still allow promotion");
+  }
+
   /**
    * Documents are built on several workers at once and written a batch at a time, so a work list
    * longer than one batch exercises both: every resource must arrive exactly once, under its own name,
@@ -580,9 +634,11 @@ class SearchIndexLifecycleTest {
       stored.setId(id.getId());
       return stored;
     });
-    List<FolderServerResourceExtract> page = graph.stream().map(FolderServerResourceExtract::fromNode).toList();
-    when(folders.findAllNodes(anyInt(), anyInt(), any())).thenReturn(page);
-    when(folders.findAllNodesCount()).thenReturn((long) page.size());
+    when(folders.findAllNodesAfter(any(), anyInt())).thenAnswer(call -> graph.stream()
+        .filter(resource -> resource.getId().compareTo(call.<String>getArgument(0)) > 0)
+        .sorted(java.util.Comparator.comparing(FileSystemResource::getId))
+        .limit(call.<Integer>getArgument(1)).toList());
+    when(folders.findAllNodesCount()).thenReturn((long) graph.size());
     ResourcePermissionServiceSession permissions = mock(ResourcePermissionServiceSession.class);
     when(permissions.getResourceMaterializedPermission(any(FileSystemResource.class)))
         .thenAnswer(call -> grants(call.<FileSystemResource>getArgument(0).getId()));

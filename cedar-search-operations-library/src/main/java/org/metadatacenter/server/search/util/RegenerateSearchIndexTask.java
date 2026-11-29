@@ -97,9 +97,9 @@ public class RegenerateSearchIndexTask {
       CategoryServiceSession categorySession = CedarDataServices.getInstance().getCategoryServiceSession(requestContext);
       FolderServiceSession folderSession = CedarDataServices.getInstance().getFolderServiceSession(requestContext);
       // Get all resources
-      log.info("Reading all resources from the existing search index.");
+      log.info("Reading resources from the graph.");
       progress.enterPhase(IndexingPhase.ENUMERATING);
-      List<FileSystemResource> resources = indexUtils.findAllResources(requestContext, progress);
+      List<FileSystemResource> resources = force ? List.of() : indexUtils.findAllResources(requestContext, progress);
       // Checks if is necessary to regenerate the index or not
       if (!force) {
         progress.enterPhase(IndexingPhase.COMPARING);
@@ -143,6 +143,11 @@ public class RegenerateSearchIndexTask {
         // one the alias still names. Until this existed, a rebuild discarded every write made while
         // it ran, because promotion deletes the index those writes went to.
         IndexRebuildRegistry.begin(newIndexName);
+        // Track live writes before scanning. A create behind the cursor must reach the new index,
+        // and a delete must not shift later entries out of the work list. An unforced comparison is
+        // deliberately scanned again after mirroring starts when it decides a rebuild is needed.
+        progress.enterPhase(IndexingPhase.ENUMERATING);
+        resources = indexUtils.findAllResources(requestContext, progress);
 
         nodeIndexingService = indexUtils.getNodeIndexingService(newIndexName);
 
@@ -239,12 +244,19 @@ public class RegenerateSearchIndexTask {
                                                         FolderServiceSession folderSession,
                                                         CedarRequestContext requestContext)
       throws CedarProcessingException {
-    CedarNodeMaterializedPermissions perm = permissionSession.getResourceMaterializedPermission(node);
+    CedarNodeMaterializedPermissions perm;
+    try (var phase = SearchPhaseEvent.start("rebuild-permissions", 1)) {
+      perm = permissionSession.getResourceMaterializedPermission(node);
+    }
     CedarNodeMaterializedCategories categories = null;
     if (node instanceof FolderServerArtifact) {
-      categories = categorySession.getArtifactMaterializedCategories((CedarArtifactId) node.getResourceId());
+      try (var phase = SearchPhaseEvent.start("rebuild-categories", 1)) {
+        categories = categorySession.getArtifactMaterializedCategories((CedarArtifactId) node.getResourceId());
+      }
     }
-    return indexingService.createIndexDocument(node, perm, categories, requestContext, true, folderSession);
+    try (var phase = SearchPhaseEvent.start("rebuild-document", 1)) {
+      return indexingService.createIndexDocument(node, perm, categories, requestContext, true, folderSession);
+    }
   }
 
   /** A worker's document, or the failure that stops the rebuild, naming the resource it was for. */

@@ -33,6 +33,9 @@ public interface FolderServiceSession {
 
   List<FolderServerResourceExtract> findAllNodes(int limit, int offset, List<String> sortList);
 
+  /** Internal index enumeration in immutable identifier order, strictly after the supplied id. */
+  List<FileSystemResource> findAllNodesAfter(String afterId, int limit);
+
   long findAllNodesCount();
 
   FolderServerArtifact findArtifactById(CedarArtifactId artifactId);

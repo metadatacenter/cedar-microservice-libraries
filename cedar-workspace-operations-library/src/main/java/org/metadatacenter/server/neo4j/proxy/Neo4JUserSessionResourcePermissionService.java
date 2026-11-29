@@ -1,7 +1,5 @@
 package org.metadatacenter.server.neo4j.proxy;
 
-import org.metadatacenter.server.GraphWrite;
-
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.id.CedarFilesystemResourceId;
 import org.metadatacenter.id.CedarGroupId;
@@ -9,23 +7,27 @@ import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
+import org.metadatacenter.server.GraphWrite;
+import org.metadatacenter.server.ResourceAccess;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedResourcePermissions;
 import org.metadatacenter.server.neo4j.AbstractNeo4JUserSession;
 import org.metadatacenter.server.result.BackendCallResult;
 import org.metadatacenter.server.security.model.auth.*;
-import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceAccessContext;
+import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
 import org.metadatacenter.server.security.model.permission.resource.ResourceCapabilityPolicy;
-import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.permission.resource.ResourcePermissionsRequest;
+import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.ArrayList;
-import java.util.List;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class Neo4JUserSessionResourcePermissionService extends AbstractNeo4JUserSession implements ResourcePermissionServiceSession {
@@ -119,6 +121,12 @@ public class Neo4JUserSessionResourcePermissionService extends AbstractNeo4JUser
     }
     result.setPayload(transferred);
     return result;
+  }
+
+  @Override
+  public Map<String, ResourceAccess> getResourceAccess(
+      Collection<CedarFilesystemResourceId> resourceIds) {
+    return proxies.permission().getResourceAccess(cu.getResourceId(), resourceIds);
   }
 
   @Override

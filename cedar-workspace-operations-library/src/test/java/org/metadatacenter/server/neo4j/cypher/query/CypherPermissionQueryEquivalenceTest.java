@@ -324,6 +324,51 @@ class CypherPermissionQueryEquivalenceTest {
   }
 
   @Test
+  void batchAccessPreservesStrongestInheritedRolesOwnershipAndMissingUsers() {
+    var expectedRoles = Map.ofEntries(
+        Map.entry("user-owner", 3), Map.entry("user-viewer", 1), Map.entry("user-editor", 2),
+        Map.entry("user-manager", 3), Map.entry("user-overlap", 3), Map.entry("user-outsider", 0),
+        Map.entry("user-canonical-viewer", 1), Map.entry("user-canonical-viewer-member", 1),
+        Map.entry("user-canonical-manager", 3), Map.entry("user-canonical-manager-member", 3),
+        Map.entry("user-absent", 0));
+    for (var expected : expectedRoles.entrySet()) {
+      var rows = records(CypherQueryBuilderFilesystemResourcePermission.getResourceAccess(),
+          Map.of("userId", expected.getKey(), "idList",
+              List.of("folder-shared", RESOURCE_ID, "folder-root", "absent")));
+      var byId = rows.stream().collect(java.util.stream.Collectors.toMap(r -> r.get("id").asString(), r -> r));
+      assertEquals(java.util.Set.of("folder-shared", RESOURCE_ID, "folder-root"), byId.keySet(),
+          "a missing user must not make existing resources look deleted");
+      assertEquals(expected.getValue().intValue(), byId.get(RESOURCE_ID).get("role").asInt(), expected.getKey());
+      assertFalse(byId.get(RESOURCE_ID).get("owner").asBoolean(), "ancestor ownership is a manager role");
+      assertEquals(java.util.Set.of("user-owner", "user-overlap").contains(expected.getKey()),
+          byId.get("folder-shared").get("owner").asBoolean());
+      assertTrue(byId.get("folder-root").get("protectedFolder").asBoolean());
+      assertFalse(byId.get("folder-shared").get("protectedFolder").asBoolean());
+    }
+    assertTrue(records(CypherQueryBuilderFilesystemResourcePermission.getResourceAccess(),
+        Map.of("userId", "user-owner", "idList", List.of())).isEmpty());
+  }
+
+  @Test
+  void identifierCursorDoesNotSkipAnUnseenNodeWhenAnEarlierNodeIsDeleted() {
+    try (var session = driver.session()) {
+      session.run("CREATE INDEX cursor_resource_id IF NOT EXISTS FOR (r:FileSystemResource) ON (r._id)").consume();
+      session.run("CALL db.awaitIndexes()").consume();
+      session.run("UNWIND range(0, 9) AS i CREATE (:FileSystemResource {_id:'zz-cursor-' + toString(i)})").consume();
+      String query = CypherQueryBuilderFilesystemResource.getAllResourcesAfterQuery();
+      assertEquals(List.of("zz-cursor-0", "zz-cursor-1", "zz-cursor-2"),
+          nodeIds(query, Map.of("_id", "zz-cursor-", "limit", 3), "resource"));
+      session.run("MATCH (r:FileSystemResource {_id:'zz-cursor-0'}) DELETE r").consume();
+      session.run("CREATE (:FileSystemResource {_id:'zz-cursor-1-new'}), (:FileSystemResource {_id:'zz-cursor-3-new'})").consume();
+      assertEquals(List.of("zz-cursor-3", "zz-cursor-3-new", "zz-cursor-4"),
+          nodeIds(query, Map.of("_id", "zz-cursor-2", "limit", 3), "resource"));
+      assertEquals(List.of("zz-cursor-8", "zz-cursor-9"),
+          nodeIds(query, Map.of("_id", "zz-cursor-7", "limit", 3), "resource"));
+      assertTrue(nodeIds(query, Map.of("_id", "zz-cursor-9", "limit", 3), "resource").isEmpty());
+    }
+  }
+
+  @Test
   void roleChecksPreserveExistenceAcrossOwnershipAndEveryGrantStrength() {
     assertRoleEquivalent("user-owner", "VIEWER");
     assertRoleEquivalent("user-owner", "EDITOR");

@@ -231,6 +231,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
+  public List<FileSystemResource> findAllNodesAfter(String afterId, int limit) {
+    return proxies.resource().findAllNodesAfter(afterId, limit);
+  }
+
+  @Override
   public long findAllNodesCount() {
     return proxies.filesystemResource().findAllNodesCount();
   }

@@ -64,12 +64,14 @@ public class IndexUtils {
    */
   public List<FileSystemResource> findAllResources(CedarRequestContext context, IndexingProgress progress)
       throws CedarProcessingException {
-    return findAllResources(offset -> findAllNodes(context, Optional.empty(), limit, offset), progress);
+    FolderServiceSession folders = CedarDataServices.getInstance().getFolderServiceSession(context);
+    progress.setTotal(folders.findAllNodesCount());
+    return findAllResources(afterId -> folders.findAllNodesAfter(afterId, limit), progress);
   }
 
   @FunctionalInterface
   interface ResourcePageSource {
-    FolderServerNodeListResponse load(int offset) throws CedarException;
+    List<FileSystemResource> load(String afterId) throws CedarException;
   }
 
   List<FileSystemResource> findAllResources(ResourcePageSource pageSource) throws CedarProcessingException {
@@ -78,51 +80,34 @@ public class IndexUtils {
 
   List<FileSystemResource> findAllResources(ResourcePageSource pageSource, IndexingProgress progress)
       throws CedarProcessingException {
-    log.info("Retrieving all resources.");
+    log.info("Retrieving all resources in identifier order.");
     List<FileSystemResource> resources = new ArrayList<>();
-    boolean finished = false;
-
-    int offset = 0;
-    int countSoFar = 0;
-    while (!finished) {
-      log.info("Reading resources");
-
-      FolderServerNodeListResponse pagedNodes;
-      try {
-        pagedNodes = pageSource.load(offset);
+    String afterId = "";
+    long countSoFar = 0;
+    while (true) {
+      List<FileSystemResource> page;
+      try (var phase = SearchPhaseEvent.start("enumerate", limit)) {
+        page = pageSource.load(afterId);
+        if (page != null) phase.resources = page.size();
       } catch (CedarException e) {
-        throw new CedarProcessingException("Error while reading resource page at offset " + offset, e);
+        throw new CedarProcessingException("Error while reading resource page after " + afterId, e);
       }
-      if (pagedNodes == null || pagedNodes.getResources() == null) {
-        throw new CedarProcessingException("Resource page was absent at offset " + offset);
+      if (page == null) {
+        throw new CedarProcessingException("Resource page was absent after " + afterId);
       }
-      int count = pagedNodes.getResources().size();
-      long totalCount = pagedNodes.getTotalCount();
-      long currentOffset = pagedNodes.getCurrentOffset();
-      // The denominator is the graph's own count, so it counts the resources this loop then skips
-      // as well. Advancing once per resource read rather than once per resource kept keeps the two
-      // measuring the same thing.
-      progress.setTotal(totalCount);
-      if (count == 0 && currentOffset < totalCount) {
-        throw new CedarProcessingException("Resource pagination made no progress at offset " + currentOffset +
-            " of " + totalCount);
-      }
-      countSoFar += count;
-      log.info("Retrieved " + countSoFar + "/" + totalCount + " resources");
-      for (FolderServerResourceExtract folderServerNodeExtract : pagedNodes.getResources()) {
-        progress.advance();
-        FileSystemResource folderServerNode = FileSystemResource.fromNodeExtract(folderServerNodeExtract);
-        if (needsIndexing(folderServerNode)) {
-          resources.add(folderServerNode);
-        } else {
-          log.info("The resource '" + folderServerNode.getName() + "' has been ignored");
+      // The initial count is only a progress estimate: live creates and deletes change it. An empty
+      // page ends the scan; every nonempty page must advance past the last immutable identifier.
+      if (page.isEmpty()) break;
+      for (FileSystemResource resource : page) {
+        if (resource == null || resource.getId() == null || resource.getId().compareTo(afterId) <= 0) {
+          throw new CedarProcessingException("Resource pagination did not advance after " + afterId);
         }
+        afterId = resource.getId();
+        progress.advance();
+        if (needsIndexing(resource)) resources.add(resource);
       }
-      if (currentOffset + count >= totalCount) {
-        finished = true;
-      } else {
-        offset += count;
-      }
+      countSoFar += page.size();
+      log.info("Retrieved {} resources", countSoFar);
     }
     return resources;
   }

@@ -316,6 +316,18 @@ class TemplateInstanceContentExtractorTest {
   }
 
   @Test
+  void fieldNamesAndValueSetsComeFromOneReadOfTheSameSchema() throws Exception {
+    ObjectNode standalone = field("field-1", "Field", "Preferred field", false, "https://example.org/vs/one");
+    when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
+        .thenReturn(Optional.of(standalone));
+    var content = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext);
+    assertEquals("Field", content.infoFields().get(0).getFieldName());
+    assertEquals("Preferred field", content.infoFields().get(0).getFieldPrefLabel());
+    assertEquals(List.of("https://example.org/vs/one"), content.valueSetURIs());
+    verify(extractionUtils, times(1)).getArtifactById("field-1", CedarResourceType.FIELD, requestContext);
+  }
+
+  @Test
   void extractsValueSetsFromStandaloneField() throws Exception {
     ObjectNode standalone = field("field-1", "Field", null, false,
         "https://example.org/vs/one", "https://example.org/vs/two");

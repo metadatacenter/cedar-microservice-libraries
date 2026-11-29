@@ -1,16 +1,17 @@
 package org.metadatacenter.server.neo4j.proxy;
 
-import org.metadatacenter.server.GraphWrite;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.id.CedarFilesystemResourceId;
 import org.metadatacenter.id.CedarUserId;
-import org.metadatacenter.model.RelationLabel;
 import org.metadatacenter.model.CedarResource;
+import org.metadatacenter.model.CedarResourceType;
+import org.metadatacenter.model.RelationLabel;
 import org.metadatacenter.model.folderserver.ResourceIdEverybodyPermissionTuple;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
+import org.metadatacenter.server.GraphWrite;
+import org.metadatacenter.server.ResourceAccess;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedResourcePermissions;
@@ -19,11 +20,14 @@ import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderFilesystemResource;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFilesystemResourcePermission;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
-import org.metadatacenter.server.security.model.auth.NodeSharePermission;
-import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import org.metadatacenter.server.security.model.auth.CedarNodeGroupPermission;
+import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.auth.CedarNodePermissionsWithExtract;
 import org.metadatacenter.server.security.model.auth.CedarNodeUserPermission;
+import org.metadatacenter.server.security.model.auth.NodeSharePermission;
+import org.metadatacenter.server.security.model.permission.resource.ResourceAccessContext;
+import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.util.json.JsonMapper;
 import org.neo4j.driver.Record;
@@ -32,7 +36,10 @@ import org.neo4j.driver.Transaction;
 import org.neo4j.driver.types.Node;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
 
@@ -133,8 +140,8 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         throw new RevisionConflictException(currentRevision);
       }
       CypherParameters params = CypherParamBuilderFilesystemResource.matchFilesystemResourceAndUser(resourceId, newOwnerId);
-      params.put(org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder.OWNER_ID, currentOwnerId);
-      params.put(org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder.CURRENT_REVISION, currentRevision);
+      params.put(ParameterPlaceholder.OWNER_ID, currentOwnerId);
+      params.put(ParameterPlaceholder.CURRENT_REVISION, currentRevision);
       CypherQueryWithParameters transfer = new CypherQueryWithParameters(
           CypherQueryBuilderFilesystemResourcePermission.transferOwnership(), params);
       VersionedResourcePermissions transferred = readVersionedPermissions(run(tx, transfer));
@@ -181,6 +188,35 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
   private <T extends CedarResource> T buildNode(Node node, Class<T> clazz) {
     JsonNode json = JsonMapper.STRICT_MAPPER.valueToTree(node.asMap());
     return buildClass(json, clazz);
+  }
+
+  Map<String, ResourceAccess> getResourceAccess(
+      CedarUserId userId, Collection<CedarFilesystemResourceId> resourceIds) {
+    if (resourceIds.isEmpty()) return Map.of();
+    var params = new CypherParameters();
+    params.put(ParameterPlaceholder.USER_ID, userId);
+    params.put(ParameterPlaceholder.ID_LIST,
+        resourceIds.stream().map(CedarFilesystemResourceId::getId).distinct().toList());
+    var query = new CypherQueryWithParameters(
+        CypherQueryBuilderFilesystemResourcePermission.getResourceAccess(), params);
+    return executeInReadTransaction(tx -> {
+      var access = new HashMap<String, ResourceAccess>();
+      for (Record row : run(tx, query).list()) {
+        boolean owner = row.get("owner").asBoolean();
+        ResourceRole role = owner ? null : switch (row.get("role").asInt()) {
+          case 1 -> ResourceRole.VIEWER;
+          case 2 -> ResourceRole.EDITOR;
+          case 3 -> ResourceRole.MANAGER;
+          default -> null;
+        };
+        var authority = new ResourceAuthority(role, owner);
+        var context = new ResourceAccessContext(
+            CedarResourceType.forValue(row.get("resourceType").asString()),
+            row.get("protectedFolder").asBoolean());
+        access.put(row.get("id").asString(), new ResourceAccess(authority, context));
+      }
+      return access;
+    }, "reading current search permissions");
   }
 
   boolean userHasRoleOnFilesystemResource(CedarUserId userId, CedarFilesystemResourceId resourceId,

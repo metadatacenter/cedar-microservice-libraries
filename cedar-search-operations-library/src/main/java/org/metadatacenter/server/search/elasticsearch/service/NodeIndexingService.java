@@ -113,8 +113,10 @@ public class NodeIndexingService extends AbstractIndexingService {
   private void mirrorRemoval(CedarFilesystemResourceId resourceId) {
     mirror().ifPresent(worker -> {
       try {
-        worker.removeAllFromIndex(resourceId);
+        // Announce before deleting. A rebuild bulk that lands after the deletion must see the
+        // marker in its post-bulk check; a later deletion will itself remove the bulk's document.
         IndexRebuildRegistry.recordLiveDelete(resourceId.getId());
+        worker.removeAllFromIndex(resourceId);
       } catch (Exception e) {
         log.error("The resource could not be removed from the index being rebuilt, so it will reappear"
             + " in search once that index is promoted. Remove it afterwards. Resource:" + resourceId, e);
@@ -159,19 +161,17 @@ public class NodeIndexingService extends AbstractIndexingService {
     ir.setMaterializedPermissions(permissions);
     ir.setMaterializedCategories(categories);
     ir.setSummaryText(getSummaryText(node));
-    // Index field names and (when appropriate) their values
-    if (node.getType().equals(CedarResourceType.INSTANCE) || node.getType().equals(CedarResourceType.TEMPLATE)
-        || node.getType().equals(CedarResourceType.ELEMENT) || node.getType().equals(CedarResourceType.FIELD)) {
-      ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
-    }
-
-    if (node.getType().equals(CedarResourceType.FIELD)) {
-      List<String> valueSetURIs = instanceContentExtractor.generateValueSetsURIs(node, requestContext);
+    if (node.getType() == CedarResourceType.FIELD) {
+      var content = instanceContentExtractor.generateSchemaContent(node, requestContext);
+      ir.setInfoFields(content.infoFields());
       PossibleValues possibleValues = ValueSetsExtractor.getInstance()
-          .extractPossibleValues(valueSetURIs, nciCADSRValueSetsOntologyFilePath);
+          .extractPossibleValues(content.valueSetURIs(), nciCADSRValueSetsOntologyFilePath);
       if (!possibleValues.getValueLabels().isEmpty() || !possibleValues.getValueConcepts().isEmpty()) {
         ir.setPossibleValues(possibleValues);
       }
+    } else if (node.getType() == CedarResourceType.INSTANCE || node.getType() == CedarResourceType.TEMPLATE
+        || node.getType() == CedarResourceType.ELEMENT) {
+      ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
     }
     return ir;
   }
@@ -343,7 +343,10 @@ public class NodeIndexingService extends AbstractIndexingService {
   }
 
   public void indexBatch(List<IndexingDocumentDocument> currentBatch) throws CedarProcessingException {
-    indexWorker.addBatch(currentBatch);
+    indexWorker.addRebuildBatch(currentBatch);
+    var deleted = IndexRebuildRegistry.store().snapshot().deleted();
+    indexWorker.removeRebuildBatch(currentBatch.stream().map(IndexingDocumentDocument::getCid)
+        .filter(deleted::contains).toList());
   }
 
   private String getSummaryText(FileSystemResource node) {

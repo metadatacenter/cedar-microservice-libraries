@@ -354,7 +354,14 @@ public final class FakeOpenSearch implements AutoCloseable {
       String target = only.getValue().path("_index").asText(defaultIndex);
       String id = only.getValue().path("_id").asText(UUID.randomUUID().toString());
       Response result = switch (type) {
-        case "index", "create" -> document("PUT", target, id, lines.next());
+        case "index" -> document("PUT", target, id, lines.next());
+        case "create" -> {
+          String source = lines.next();
+          if (resolve(target).stream().anyMatch(index -> index.documents.containsKey(id))) {
+            yield error(409, "version_conflict_engine_exception", "document already exists");
+          }
+          yield document("PUT", target, id, source);
+        }
         case "delete" -> document("DELETE", target, id, "");
         case "update" -> update(target, id, lines.next());
         default -> throw new UnsupportedOperationException("bulk action " + type);

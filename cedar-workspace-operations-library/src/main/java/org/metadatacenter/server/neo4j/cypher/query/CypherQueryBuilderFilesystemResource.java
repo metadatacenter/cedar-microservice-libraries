@@ -33,6 +33,16 @@ public class CypherQueryBuilderFilesystemResource extends AbstractCypherQueryBui
         " RETURN child";
   }
 
+  /** The identifier index supplies both the range and the ordering, at every page depth. */
+  public static String getAllResourcesAfterQuery() {
+    return """
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE>)
+        USING INDEX resource:<LABEL.FILESYSTEM_RESOURCE>(<PROP.ID>)
+        WHERE resource.<PROP.ID> > {<PH.ID>}
+        RETURN resource ORDER BY resource.<PROP.ID> LIMIT {<PH.LIMIT>}
+        """;
+  }
+
   public static String getAllResourcesLookupQuery(List<String> sortList) {
     return "" +
         " MATCH (resource:<LABEL.FILESYSTEM_RESOURCE>)" +

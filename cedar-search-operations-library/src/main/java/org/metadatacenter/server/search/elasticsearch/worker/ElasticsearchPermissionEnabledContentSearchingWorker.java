@@ -1,5 +1,7 @@
 package org.metadatacenter.server.search.elasticsearch.worker;
 
+import org.metadatacenter.server.search.util.SearchPhaseEvent;
+
 import java.util.Locale;
 
 import org.metadatacenter.model.request.ModifiedDateRange;
@@ -126,7 +128,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       searchSourceBuilder.trackTotalHits(true);
 
       // Execute request
-      SearchResponse response = client.search(searchRequest, RequestOptions.DEFAULT);
+      SearchResponse response;
+      try (var phase = SearchPhaseEvent.start("opensearch", limit)) {
+        response = client.search(searchRequest, RequestOptions.DEFAULT);
+      }
 
       SearchResponseResult result = new SearchResponseResult();
       result.setTotalCount(response.getHits().getTotalHits().value);
@@ -322,7 +327,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     if (searchAfter != null) {
       searchSourceBuilder.searchAfter(searchAfter);
     }
-    return client.search(searchRequest, RequestOptions.DEFAULT).getHits();
+    try (var phase = SearchPhaseEvent.start("opensearch", size)) {
+      return client.search(searchRequest, RequestOptions.DEFAULT).getHits();
+    }
   }
 
   private SearchSourceBuilder getSearchSourceBuilder(CedarRequestContext rctx, String query,
