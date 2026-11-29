@@ -1,6 +1,5 @@
 package org.metadatacenter.model.request;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
 import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
@@ -15,7 +14,6 @@ public class NodeListRequest {
   public ModifiedDateRange getModified() { return modified; }
   public void setModified(ModifiedDateRange modified) { this.modified = modified; }
 
-  @JsonProperty("resource_types")
   private List<CedarResourceType> resourceTypes;
   private ResourceVersionFilter version;
   private ResourcePublicationStatusFilter publicationStatus;
@@ -26,7 +24,6 @@ public class NodeListRequest {
   private String id;
   private String categoryId;
   private String mode;
-  @JsonProperty("is_based_on")
   private String isBasedOn;
 
   public List<CedarResourceType> getResourceTypes() {
