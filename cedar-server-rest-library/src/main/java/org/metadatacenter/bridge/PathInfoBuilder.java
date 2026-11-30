@@ -9,6 +9,8 @@ import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract
 import org.metadatacenter.model.folderserver.extract.FolderServerSchemaArtifactExtract;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.GraphReadPhaseEvent;
+import org.metadatacenter.server.ResourceAccess;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
 import org.metadatacenter.server.security.model.auth.CedarPermission;
 import org.metadatacenter.server.security.model.auth.CurrentUserResourcePermissions;
@@ -16,8 +18,10 @@ import org.metadatacenter.server.security.model.permission.resource.ResourceActi
 import org.metadatacenter.server.security.model.permission.resource.ResourceActionPolicy;
 import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
+import org.metadatacenter.server.security.model.permission.resource.ResourceCapabilityPolicy;
 
 import java.util.List;
+import java.util.Map;
 
 public final class PathInfoBuilder {
 
@@ -28,8 +32,8 @@ public final class PathInfoBuilder {
    * The path from the root to this resource, and nothing more.
    *
    * <p>{@link #getResourcePathExtract} decorates every element of the path with what the current user
-   * may do with it, which costs several graph queries per element. A caller that needs the shape of
-   * the path — its ids, names and types — rather than one user's authority over it should ask for it
+   * may do with it, using one fresh batch of access facts. A caller that needs the shape of
+   * the path — its ids, names, types and inherited openness — rather than one user's authority over it should ask for it
    * here and not pay for the decoration.
    *
    * <p>Indexing is such a caller, and was the expensive one: it built the decorated path for every
@@ -40,24 +44,36 @@ public final class PathInfoBuilder {
    */
   public static List<FolderServerResourceExtract> getResourcePath(FolderServiceSession folderSession,
                                                                   FileSystemResource node) {
-    return folderSession.findNodePathExtract(node);
+    try (var phase = GraphReadPhaseEvent.start("path", 1)) {
+      List<FolderServerResourceExtract> path = folderSession.findNodePathExtract(node);
+      boolean open = false;
+      for (var extract : path) {
+        open |= Boolean.TRUE.equals(extract.getIsOpen());
+        extract.setIsOpenImplicitly(open);
+      }
+      return path;
+    }
   }
 
   public static List<FolderServerResourceExtract> getResourcePathExtract(CedarRequestContext context,
                                                                          FolderServiceSession folderSession,
                                                                          ResourcePermissionServiceSession permissionSession,
                                                                          FileSystemResource node) {
-    List<FolderServerResourceExtract> pathInfo = folderSession.findNodePathExtract(node);
-    boolean isOpenImplicitly = false;
-    for (FolderServerResourceExtract extract : pathInfo) {
-      if (extract.getIsOpen() != null && extract.getIsOpen()) {
-        isOpenImplicitly = true;
-      }
-      extract.setIsOpenImplicitly(isOpenImplicitly);
-      addCurrentUserPermissions(permissionSession, extract);
-      extract.setActiveUserCanRead(activeUserCanRead(context, permissionSession, extract));
-    }
+    List<FolderServerResourceExtract> pathInfo = getResourcePath(folderSession, node);
+    var access = permissionSession.getResourceAccess(pathInfo.stream()
+        .map(FolderServerResourceExtract::getResourceId).toList());
+    decoratePath(context, pathInfo, access);
     return pathInfo;
+  }
+
+  /** Decorate an already read path with the same fresh access facts used by its containing response. */
+  public static void decoratePath(CedarRequestContext context, List<FolderServerResourceExtract> pathInfo,
+                                  Map<String, ResourceAccess> accessById) {
+    for (FolderServerResourceExtract extract : pathInfo) {
+      var access = accessById.get(extract.getId());
+      addCurrentUserPermissions(access == null ? new ResourceAuthority(null, false) : access.authority(), extract);
+      extract.setActiveUserCanRead(activeUserCanRead(context, access, extract));
+    }
   }
 
   /**
@@ -122,7 +138,7 @@ public final class PathInfoBuilder {
     }
   }
 
-  private static boolean activeUserCanRead(CedarRequestContext context, ResourcePermissionServiceSession permissionSession,
+  private static boolean activeUserCanRead(CedarRequestContext context, ResourceAccess access,
                                            FolderServerResourceExtract nodeExtract) {
     if (context.getCedarUser().has(CedarPermission.READ_NOT_READABLE_NODE)) {
       return true;
@@ -132,6 +148,7 @@ public final class PathInfoBuilder {
         return false;
       }
     }
-    return permissionSession.userHasCapability(nodeExtract.getResourceId(), ResourceCapability.READ_RESOURCE);
+    return access != null && ResourceCapabilityPolicy.provides(access.authority(), access.context(),
+        context.getCedarUser(), ResourceCapability.READ_RESOURCE);
   }
 }

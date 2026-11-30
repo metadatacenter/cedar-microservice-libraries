@@ -8,6 +8,7 @@ import org.metadatacenter.model.request.NodeListQueryType;
 import org.metadatacenter.model.request.NodeListRequest;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.GraphReadPhaseEvent;
 import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
 import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
 import org.metadatacenter.util.http.LinkHeaderUtil;
@@ -46,7 +47,10 @@ public abstract class NodeListUtil {
 
     r.setRequest(req);
 
-    List<FolderServerResourceExtract> resources = folderSession.findFolderContentsExtract(folderId, req);
+    List<FolderServerResourceExtract> resources;
+    try (var phase = GraphReadPhaseEvent.start("folder-list", req.getLimit())) {
+      resources = folderSession.findFolderContentsExtract(folderId, req);
+    }
 
     boolean isOpenImplicitly = pathInfo != null && !pathInfo.isEmpty()
         && Boolean.TRUE.equals(pathInfo.get(pathInfo.size() - 1).getIsOpenImplicitly());
@@ -56,7 +60,10 @@ public abstract class NodeListUtil {
       resourceExtract.setIsOpenImplicitly(isOpenImplicitly);
     }
 
-    long total = folderSession.findFolderContentsCount(folderId, req);
+    long total;
+    try (var phase = GraphReadPhaseEvent.start("folder-count", 1)) {
+      total = folderSession.findFolderContentsCount(folderId, req);
+    }
 
     r.setTotalCount(total);
     r.setCurrentOffset(req.getOffset());
