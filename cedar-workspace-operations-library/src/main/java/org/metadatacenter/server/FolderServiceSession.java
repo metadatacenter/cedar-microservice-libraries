@@ -134,6 +134,9 @@ public interface FolderServiceSession {
 
   void addPathAndParentId(FolderServerArtifact resource);
 
+  /** Reuse an already read root-to-resource path when assembling a response. */
+  void addPathAndParentId(FileSystemResource resource, List<FolderServerResourceExtract> path);
+
   boolean moveResource(CedarArtifactId sourceArtifactId, CedarFolderId targetFolderId);
 
   VersionedResource<FolderServerArtifact> moveResource(CedarArtifactId sourceArtifactId,

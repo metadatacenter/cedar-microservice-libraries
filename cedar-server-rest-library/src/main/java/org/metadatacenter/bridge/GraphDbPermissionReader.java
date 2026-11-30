@@ -5,7 +5,9 @@ import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.exception.CedarObjectNotFoundException;
 import org.metadatacenter.id.CedarArtifactId;
 import org.metadatacenter.id.CedarCategoryId;
+import org.metadatacenter.id.CedarFilesystemResourceId;
 import org.metadatacenter.id.CedarFolderId;
+import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
@@ -21,7 +23,8 @@ import org.metadatacenter.server.permissions.CurrentUserPermissionUpdaterForGrap
 import org.metadatacenter.server.permissions.CurrentUserPermissionUpdaterForGraphDbFolder;
 import org.metadatacenter.server.permissions.CurrentUserPermissionUpdaterForGraphDbResource;
 import org.metadatacenter.server.security.model.auth.FilesystemResourceWithCurrentUserPermissions;
-import org.metadatacenter.server.security.model.auth.FolderWithCurrentUserPermissions;
+
+import java.util.ArrayList;
 
 public class GraphDbPermissionReader {
 
@@ -39,18 +42,44 @@ public class GraphDbPermissionReader {
             .parameter("id", artifactId);
       }
 
-      folderSession.addPathAndParentId(artifact);
-
-      artifact.setPathInfo(PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, artifact));
-
-      FolderServerArtifactCurrentUserReport artifactReport =
-          (FolderServerArtifactCurrentUserReport) FolderServerResourceCurrentUserReport.fromResource(artifact);
-
-      decorateResourceWithCurrentUserPermissions(context, permissionSession, artifactReport);
-
-      return artifactReport;
+      return getArtifactCurrentUserReportForResource(context, folderSession, permissionSession, artifact);
     }
     return null;
+  }
+
+  /** The body and ETag caller may already hold the same versioned artifact read. */
+  public static FolderServerArtifactCurrentUserReport getArtifactCurrentUserReportForResource(
+      CedarRequestContext context, FolderServiceSession folderSession,
+      ResourcePermissionServiceSession permissionSession, FolderServerArtifact artifact) {
+    var access = preparePath(context, folderSession, permissionSession, artifact);
+    var report = (FolderServerArtifactCurrentUserReport) FolderServerResourceCurrentUserReport.fromResource(artifact);
+    decorateResourceWithCurrentUserPermissions(context, report, access);
+    return report;
+  }
+
+  /** Read the path once and access facts once for both the resource and all its breadcrumbs. */
+  public static ResourceAccess preparePath(CedarRequestContext context, FolderServiceSession folderSession,
+      ResourcePermissionServiceSession permissionSession,
+      FileSystemResource resource) {
+    var path = PathInfoBuilder.getResourcePath(folderSession, resource);
+    folderSession.addPathAndParentId(resource, path);
+    try (var phase = GraphReadPhaseEvent.start("report-access", path.size() + 1)) {
+      var ids = new ArrayList<CedarFilesystemResourceId>();
+      ids.add(resource.getResourceId());
+      path.forEach(entry -> ids.add(entry.getResourceId()));
+      var access = permissionSession.getResourceAccess(ids);
+      PathInfoBuilder.decoratePath(context, path, access);
+      resource.setPathInfo(path);
+      return access.get(resource.getId());
+    }
+  }
+
+  public static void decorateResourceWithCurrentUserPermissions(CedarRequestContext context,
+      FilesystemResourceWithCurrentUserPermissions resource, ResourceAccess access) {
+    try (var phase = GraphReadPhaseEvent.start("report-actions", 1)) {
+      CurrentUserPermissionUpdaterForGraphDbResource.updateFromAccess(access, context.getCedarUser(),
+          CedarDataServices.getInstance().getVersionServiceSession(context), resource);
+    }
   }
 
   public static void decorateResourceWithCurrentUserPermissions(CedarRequestContext context, ResourcePermissionServiceSession permissionSession,
@@ -79,18 +108,11 @@ public class GraphDbPermissionReader {
   public static FolderServerFolderCurrentUserReport getFolderCurrentUserReport(
       CedarRequestContext context, FolderServiceSession folderSession,
       ResourcePermissionServiceSession permissionSession, FolderServerFolder folder) throws CedarException {
-    folderSession.addPathAndParentId(folder);
-    folder.setPathInfo(PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, folder));
+    var access = preparePath(context, folderSession, permissionSession, folder);
     FolderServerFolderCurrentUserReport folderReport =
         (FolderServerFolderCurrentUserReport) FolderServerResourceCurrentUserReport.fromResource(folder);
-    decorateFolderWithCurrentUserPermissions(permissionSession, folderReport);
+    CurrentUserPermissionUpdaterForGraphDbFolder.updateFromAccess(access, context.getCedarUser(), folderReport);
     return folderReport;
-  }
-
-  private static void decorateFolderWithCurrentUserPermissions(ResourcePermissionServiceSession permissionSession,
-                                                               FolderWithCurrentUserPermissions folder) {
-    CurrentUserPermissionUpdater cupu = CurrentUserPermissionUpdaterForGraphDbFolder.get(permissionSession, folder);
-    cupu.update(folder.getCurrentUserPermissions());
   }
 
   public static FolderServerCategoryCurrentUserReport getCategoryCurrentUserReport(CategoryServiceSession categorySession,

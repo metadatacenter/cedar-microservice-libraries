@@ -35,6 +35,10 @@ import org.metadatacenter.server.security.model.user.CedarUser;
 import org.mockito.MockedStatic;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import org.metadatacenter.server.ResourceAccess;
+import org.metadatacenter.server.security.model.permission.resource.ResourceAccessContext;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -68,6 +72,7 @@ class GraphDbPermissionReaderTest {
   private FolderServiceSession folderSession;
   private ResourcePermissionServiceSession permissionSession;
   private FolderServerFolderExtract parent;
+  private Map<String, ResourceAccess> access;
 
   @BeforeEach
   void setUp() {
@@ -75,6 +80,8 @@ class GraphDbPermissionReaderTest {
     when(context.getCedarUser()).thenReturn(mock(CedarUser.class));
     folderSession = mock(FolderServiceSession.class);
     permissionSession = mock(ResourcePermissionServiceSession.class);
+    access = new HashMap<>();
+    when(permissionSession.getResourceAccess(any())).thenAnswer(call -> access);
     parent = new FolderServerFolderExtract();
     parent.setId(PARENT_ID);
     when(permissionSession.getResourceAuthority(parent.getResourceId())).thenReturn(new ResourceAuthority(null, false));
@@ -123,9 +130,7 @@ class GraphDbPermissionReaderTest {
     CedarTemplateId id = CedarTemplateId.build(TEMPLATE_ID);
     when(folderSession.findArtifactById(id)).thenReturn(template);
     ResourceAuthority viewer = new ResourceAuthority(ResourceRole.VIEWER, false);
-    when(permissionSession.getResourceAuthority(template.getResourceId())).thenReturn(viewer);
-    when(permissionSession.getResourceCapabilities(template.getResourceId()))
-        .thenReturn(viewer.capabilitiesFor(CedarResourceType.TEMPLATE));
+    access.put(template.getId(), new ResourceAccess(viewer, ResourceAccessContext.ordinary(CedarResourceType.TEMPLATE)));
     VersionServiceSession versionSession = mock(VersionServiceSession.class);
     when(versionSession.userCanPerformVersioning(any()))
         .thenReturn(OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_BY_OWNER));
@@ -153,9 +158,7 @@ class GraphDbPermissionReaderTest {
     FolderServerFolder folder = new FolderServerFolder();
     folder.setId(FOLDER_ID);
     ResourceAuthority manager = new ResourceAuthority(ResourceRole.MANAGER, false);
-    when(permissionSession.getResourceAuthority(folder.getResourceId())).thenReturn(manager);
-    when(permissionSession.getResourceCapabilities(folder.getResourceId()))
-        .thenReturn(manager.capabilitiesFor(CedarResourceType.FOLDER));
+    access.put(folder.getId(), new ResourceAccess(manager, ResourceAccessContext.ordinary(CedarResourceType.FOLDER)));
 
     FolderServerFolderCurrentUserReport report =
         GraphDbPermissionReader.getFolderCurrentUserReport(context, folderSession, permissionSession, folder);
