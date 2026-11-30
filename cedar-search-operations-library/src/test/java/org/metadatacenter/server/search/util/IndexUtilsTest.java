@@ -12,9 +12,7 @@ import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
-import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
-import org.metadatacenter.model.folderserver.extract.FolderServerTemplateExtract;
-import org.metadatacenter.model.response.FolderServerNodeListResponse;
+import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.server.search.elasticsearch.service.ElasticsearchManagementService;
 import org.mockito.InOrder;
 
@@ -201,50 +199,52 @@ class IndexUtilsTest {
   }
 
   @Test
-  void allResourceLoaderAccumulatesConcretePagesInRepositoryOrder() throws Exception {
-    List<Integer> offsets = new ArrayList<>();
-
-    List<FileSystemResource> resources = indexUtils.findAllResources(offset -> {
-      offsets.add(offset);
-      return offset == 0
-          ? page(3, 0, template("template-1"), template("template-2"))
-          : page(3, 2, template("template-3"));
+  void allResourceLoaderAdvancesPastEveryPageIncludingExcludedFolders() throws Exception {
+    List<String> cursors = new ArrayList<>();
+    FolderServerFolder system = new FolderServerFolder();
+    system.setId("a-system");
+    system.setSystem(true);
+    List<FileSystemResource> resources = indexUtils.findAllResources(after -> {
+      cursors.add(after);
+      return switch (after) {
+        case "" -> List.of(system);
+        case "a-system" -> List.of(template("b-template"), template("c-template"));
+        default -> List.of();
+      };
     });
-
-    assertEquals(List.of("template-1", "template-2", "template-3"),
-        resources.stream().map(FileSystemResource::getId).toList());
-    assertEquals(List.of(0, 2), offsets);
+    assertEquals(List.of("b-template", "c-template"), resources.stream().map(FileSystemResource::getId).toList());
+    assertEquals(List.of("", "a-system", "c-template"), cursors);
   }
 
   @Test
   void resourcePageReadFailureEscapesInsteadOfPromotingPartialIndex() {
-    assertThrows(CedarProcessingException.class, () -> indexUtils.findAllResources(offset -> {
-      if (offset == 0) {
-        return page(3, 0, template("template-1"), template("template-2"));
-      }
+    assertThrows(CedarProcessingException.class, () -> indexUtils.findAllResources(after -> {
+      if (after.isEmpty()) return List.of(template("template-1"));
       throw new CedarProcessingException("neo4j offline");
     }));
   }
 
   @Test
-  void emptyPageBeforeReportedTotalEscapesInsteadOfSpinningForever() {
-    CedarProcessingException error = assertThrows(CedarProcessingException.class,
-        () -> indexUtils.findAllResources(offset -> page(3, offset)));
-
-    assertTrue(error.getMessage().contains("made no progress"));
+  void aMissingPageAndANonAdvancingCursorFailInsteadOfPromotingAPartialIndex() {
+    assertThrows(CedarProcessingException.class, () -> indexUtils.findAllResources(after -> null));
+    assertThrows(CedarProcessingException.class,
+        () -> indexUtils.findAllResources(after -> List.of(template("same-id"))));
+    assertThrows(CedarProcessingException.class,
+        () -> indexUtils.findAllResources(after -> List.of(template("b"), template("a"))));
   }
 
-  private static FolderServerNodeListResponse page(long total, int offset,
-                                                   FolderServerResourceExtract... resources) {
-    FolderServerNodeListResponse page = new FolderServerNodeListResponse();
-    page.setTotalCount(total);
-    page.setCurrentOffset(offset);
-    page.setResources(List.of(resources));
-    return page;
+  @Test
+  void changingCountIsOnlyAProgressEstimateAndDoesNotTerminateTheScanEarly() throws Exception {
+    IndexingProgress progress = new IndexingProgress();
+    progress.setTotal(1);
+    assertEquals(2, indexUtils.findAllResources(after -> after.isEmpty()
+        ? List.of(template("a"), template("b")) : List.of(), progress).size());
+    progress.setTotal(100);
+    assertTrue(indexUtils.findAllResources(after -> List.of(), progress).isEmpty());
   }
 
-  private static FolderServerTemplateExtract template(String id) {
-    FolderServerTemplateExtract template = new FolderServerTemplateExtract();
+  private static FolderServerTemplate template(String id) {
+    var template = new FolderServerTemplate();
     template.setId(id);
     template.setName(id);
     return template;

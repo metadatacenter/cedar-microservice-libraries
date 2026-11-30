@@ -166,6 +166,16 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
         " RETURN category.<PROP.ID>";
   }
 
+  public static String getMaterializedCategoriesBatch() {
+    return """
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (artifact:<LABEL.RESOURCE> {<PROP.ID>:id})
+        OPTIONAL MATCH (category:<LABEL.CATEGORY>)-[:<REL.CONTAINSCATEGORY>*0..]->
+          (directcategory:<LABEL.CATEGORY>)-[:<REL.CONTAINSARTIFACT>]->(artifact)
+        RETURN id, collect(DISTINCT category.<PROP.ID>) AS categories
+        """;
+  }
+
   public static String getCategoryIdsByArtifactId() {
     return "" +
         " MATCH (artifact:<LABEL.RESOURCE> {<PROP.ID>:{<PH.ID>} })" +

@@ -55,6 +55,15 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
     return executeReadGetLong(q);
   }
 
+  List<FileSystemResource> findAllNodesAfter(String afterId, int limit) {
+    var params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID, afterId);
+    params.put(ParameterPlaceholder.LIMIT, limit);
+    var query = new CypherQueryWithParameters(
+        CypherQueryBuilderFilesystemResource.getAllResourcesAfterQuery(), params);
+    return executeReadGetList(query, FileSystemResource.class);
+  }
+
   List<FolderServerResourceExtract> findAllNodes(long limit, long offset, List<String> sortList) {
     String cypher = CypherQueryBuilderFilesystemResource.getAllResourcesLookupQuery(sortList);
     CypherParameters params = CypherParamBuilderFilesystemResource.getAllResourcesLookupParameters(limit, offset);

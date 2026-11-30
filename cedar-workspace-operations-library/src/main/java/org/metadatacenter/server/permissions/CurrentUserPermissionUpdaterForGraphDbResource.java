@@ -1,6 +1,10 @@
 package org.metadatacenter.server.permissions;
 
 import org.metadatacenter.id.CedarFilesystemResourceId;
+import org.metadatacenter.error.CedarErrorKey;
+import org.metadatacenter.server.ResourceAccess;
+import org.metadatacenter.server.security.model.permission.resource.ResourceCapabilityPolicy;
+import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.model.folderserver.datagroup.ResourceWithOpenFlag;
 import org.metadatacenter.outcome.OutcomeWithReason;
 import org.metadatacenter.permission.currentuserpermission.CurrentUserPermissionUpdater;
@@ -35,11 +39,31 @@ public class CurrentUserPermissionUpdaterForGraphDbResource extends CurrentUserP
     CedarFilesystemResourceId id = resource.getResourceId();
     ResourceAuthority authority = permissionSession.getResourceAuthority(id);
     currentUserResourcePermissions.applyAccess(authority, permissionSession.getResourceCapabilities(id));
+    updateActions(currentUserResourcePermissions, versionSession.userCanPerformVersioning(resource));
+  }
+
+  /** Project the access already read with the response's breadcrumbs, without re-reading its node or owner. */
+  public static void updateFromAccess(ResourceAccess access, CedarUser user, VersionServiceSession versionSession,
+                                      FilesystemResourceWithCurrentUserPermissions resource) {
+    var permissions = resource.getCurrentUserPermissions();
+    var authority = access == null ? new ResourceAuthority(null, false) : access.authority();
+    permissions.applyAccess(authority, ResourceCapabilityPolicy.evaluate(authority,
+        access == null ? null : access.context(), user));
+    OutcomeWithReason eligibility = !authority.owner()
+        ? OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_BY_OWNER)
+        : !resource.getType().isVersioned()
+            ? OutcomeWithReason.negative(CedarErrorKey.NON_VERSIONED_ARTIFACT_TYPE)
+            : OutcomeWithReason.positive();
+    new CurrentUserPermissionUpdaterForGraphDbResource(null, versionSession, resource)
+        .updateActions(permissions, eligibility);
+  }
+
+  private void updateActions(CurrentUserResourcePermissions currentUserResourcePermissions,
+                             OutcomeWithReason versioningOutcome) {
     Boolean open = resource instanceof ResourceWithOpenFlag resourceWithOpenFlag
         ? resourceWithOpenFlag.isOpen() : null;
     currentUserResourcePermissions.setAvailableActions(ResourceActionPolicy.evaluate(
         resource.getType(), currentUserResourcePermissions.getCapabilities(), open));
-    OutcomeWithReason versioningOutcome = versionSession.userCanPerformVersioning(resource);
     if (versioningOutcome.isNegative()) {
       currentUserResourcePermissions.setCreateDraftErrorKey(versioningOutcome.getReason());
       currentUserResourcePermissions.setPublishErrorKey(versioningOutcome.getReason());

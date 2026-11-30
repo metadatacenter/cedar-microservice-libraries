@@ -97,6 +97,31 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         """;
   }
 
+  /** Resolve a page from each candidate up to its ancestors, never down a user's whole tree. */
+  public static String getResourceAccess() {
+    return """
+        OPTIONAL MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
+        CALL {
+          WITH resource, user
+          OPTIONAL MATCH (resource)<-[:CONTAINS*0..]-()<-[grant:OWNS|CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]-(principal)
+          WHERE principal = user OR (type(grant) <> 'OWNS' AND EXISTS {
+            MATCH (user)-[:MEMBEROF]->(principal)
+          })
+          RETURN max(CASE type(grant)
+            WHEN 'OWNS' THEN 3 WHEN 'CANWRITE' THEN 3 WHEN 'MANAGER_ROLE' THEN 3
+            WHEN 'EDITOR_ROLE' THEN 2 WHEN 'CANREAD' THEN 1 WHEN 'VIEWER_ROLE' THEN 1
+            ELSE 0 END) AS role
+        }
+        RETURN resource.<PROP.ID> AS id, resource.<PROP.RESOURCE_TYPE> AS resourceType,
+          resource:<LABEL.FOLDER> AND (coalesce(resource.<PROP.IS_ROOT>, false)
+            OR coalesce(resource.<PROP.IS_SYSTEM>, false)
+            OR coalesce(resource.<PROP.IS_USER_HOME>, false)) AS protectedFolder,
+          EXISTS { MATCH (user)-[:OWNS]->(resource) } AS owner, role
+        """;
+  }
+
   public static String userHasViewerRoleOnFilesystemResource() {
     return userHasRoleOnFilesystemResource(ResourceRole.VIEWER);
   }
@@ -158,6 +183,40 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         (parent:<LABEL.FILESYSTEM_RESOURCE>)-[:<REL.CONTAINS>*0..]->(resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:{<PH.ID>}})
         WHERE parent.<PROP.EVERYBODY_PERMISSION> IS NOT NULL
         RETURN parent.<PROP.ID> AS resourceId, parent.<PROP.EVERYBODY_PERMISSION> AS everybodyPermission
+        """;
+  }
+
+  public static String getMaterializedPermissionsBatch() {
+    return """
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
+        CALL {
+          WITH resource
+          MATCH (resource)<-[:CONTAINS*0..]-(ancestor)
+          RETURN collect(ancestor.<PROP.EVERYBODY_PERMISSION>) AS inheritedEverybody
+        }
+        CALL {
+          WITH resource
+          MATCH (resource)<-[:CONTAINS*0..]-(ancestor)
+          WITH DISTINCT ancestor
+          MATCH (principal)-[grant:OWNS|CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]->(ancestor)
+          CALL {
+            WITH principal, grant
+            WITH principal, grant WHERE principal:User
+            RETURN principal._id AS principalId, false AS isGroup, type(grant) AS role
+            UNION
+            WITH principal, grant
+            MATCH (user:User)-[:MEMBEROF]->(principal:Group)
+            WHERE type(grant) <> 'OWNS'
+            RETURN user._id AS principalId, false AS isGroup, type(grant) AS role
+            UNION
+            WITH principal, grant
+            WITH principal, grant WHERE principal:Group AND type(grant) <> 'OWNS'
+            RETURN principal._id AS principalId, true AS isGroup, type(grant) AS role
+          }
+          RETURN collect(DISTINCT {id:principalId, isGroup:isGroup, role:role}) AS grants
+        }
+        RETURN id, resource.<PROP.EVERYBODY_PERMISSION> AS everybody, inheritedEverybody, grants
         """;
   }
 }

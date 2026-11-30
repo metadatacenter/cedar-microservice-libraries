@@ -173,6 +173,12 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
   }
 
   @Override
+  public Map<String, CedarNodeMaterializedCategories> getArtifactsMaterializedCategories(
+      Collection<CedarArtifactId> ids) {
+    return proxies.category().getMaterializedCategoriesBatch(ids);
+  }
+
+  @Override
   public List<List<FolderServerCategoryExtract>> getAttachedCategoryPaths(CedarArtifactId artifactId) {
     List<List<FolderServerCategoryExtract>> categoriesList = new ArrayList<>();
     FileSystemResource artifact = proxies.artifact().findArtifactById(artifactId);

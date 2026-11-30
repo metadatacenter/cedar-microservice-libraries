@@ -33,6 +33,16 @@ public class CypherQueryBuilderFilesystemResource extends AbstractCypherQueryBui
         " RETURN child";
   }
 
+  /** The identifier index supplies both the range and the ordering, at every page depth. */
+  public static String getAllResourcesAfterQuery() {
+    return """
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE>)
+        USING INDEX resource:<LABEL.FILESYSTEM_RESOURCE>(<PROP.ID>)
+        WHERE resource.<PROP.ID> > {<PH.ID>}
+        RETURN resource ORDER BY resource.<PROP.ID> LIMIT {<PH.LIMIT>}
+        """;
+  }
+
   public static String getAllResourcesLookupQuery(List<String> sortList) {
     return "" +
         " MATCH (resource:<LABEL.FILESYSTEM_RESOURCE>)" +
@@ -54,6 +64,18 @@ public class CypherQueryBuilderFilesystemResource extends AbstractCypherQueryBui
         " (current:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:{<PH.ID>} })," +
         " path=shortestPath((root)-[:<REL.CONTAINS>*]->(current))" +
         " RETURN path";
+  }
+
+  public static String getParentFolderIds() {
+    return """
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
+        MATCH (parent:<LABEL.FOLDER>)-[:<REL.CONTAINS>]->(resource)
+        WHERE EXISTS {
+          MATCH (root:<LABEL.FOLDER> {<PROP.NAME>:{<PH.NAME>}})-[:<REL.CONTAINS>*0..]->(parent)
+        }
+        RETURN id, parent.<PROP.ID> AS parentId
+        """;
   }
 
   public static String getSharedWithEverybodyLookupQuery(ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,

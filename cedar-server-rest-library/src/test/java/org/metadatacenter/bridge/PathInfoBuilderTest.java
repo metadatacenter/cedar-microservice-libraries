@@ -24,6 +24,10 @@ import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import org.metadatacenter.server.ResourceAccess;
+import org.metadatacenter.server.security.model.permission.resource.ResourceAccessContext;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -47,6 +51,7 @@ class PathInfoBuilderTest {
   private FolderServiceSession folderSession;
   private ResourcePermissionServiceSession permissionSession;
   private FolderServerFolder node;
+  private Map<String, ResourceAccess> access;
 
   @BeforeEach
   void setUp() {
@@ -54,10 +59,32 @@ class PathInfoBuilderTest {
     user = mock(CedarUser.class);
     folderSession = mock(FolderServiceSession.class);
     permissionSession = mock(ResourcePermissionServiceSession.class);
+    access = new HashMap<>();
+    when(permissionSession.getResourceAccess(any())).thenAnswer(call -> access);
     node = new FolderServerFolder();
     node.setId("requested-folder");
     when(context.getCedarUser()).thenReturn(user);
     when(permissionSession.getResourceAuthority(any())).thenReturn(new ResourceAuthority(null, false));
+  }
+
+  private void grant(FolderServerResourceExtract resource, ResourceAuthority authority) {
+    access.put(resource.getId(), new ResourceAccess(authority, ResourceAccessContext.ordinary(resource.getType())));
+  }
+
+  @Test
+  void aPathUsesOneAccessReadAndARevocationIsVisibleOnTheNextCall() {
+    var child = folder("child", false);
+    when(folderSession.findNodePathExtract(node)).thenReturn(List.of(child));
+    grant(child, new ResourceAuthority(ResourceRole.VIEWER, false));
+    PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
+    assertTrue(child.isActiveUserCanRead());
+    grant(child, new ResourceAuthority(null, false));
+    PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
+    assertFalse(child.isActiveUserCanRead());
+    assertFalse(child.getCurrentUserPermissions().isCanRead());
+    verify(permissionSession, org.mockito.Mockito.times(2)).getResourceAccess(List.of(child.getResourceId()));
+    verify(permissionSession, never()).getResourceAuthority(any());
+    verify(permissionSession, never()).userHasCapability(any(), any());
   }
 
   static Stream<Arguments> opennessPaths() {
@@ -81,7 +108,6 @@ class PathInfoBuilderTest {
       path.add(folder("folder-" + i, explicitOpen.get(i)));
     }
     when(folderSession.findNodePathExtract(node)).thenReturn(path);
-    when(permissionSession.userHasCapability(any(), eq(ResourceCapability.READ_RESOURCE))).thenReturn(true);
 
     List<FolderServerResourceExtract> result =
         PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
@@ -95,7 +121,6 @@ class PathInfoBuilderTest {
     FolderServerFolderExtract first = folder("first", null);
     FolderServerFolderExtract second = folder("second", false);
     when(folderSession.findNodePathExtract(node)).thenReturn(List.of(first, second));
-    when(permissionSession.userHasCapability(any(), eq(ResourceCapability.READ_RESOURCE))).thenReturn(true);
 
     PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
 
@@ -121,7 +146,7 @@ class PathInfoBuilderTest {
   void ordinaryUserCannotReadRootEvenIfBackendWouldAllowIt() {
     FolderServerFolderExtract root = folder("root", false); root.setRoot(true);
     when(folderSession.findNodePathExtract(node)).thenReturn(List.of(root));
-    when(permissionSession.userHasCapability(root.getResourceId(), ResourceCapability.READ_RESOURCE)).thenReturn(true);
+    grant(root, new ResourceAuthority(ResourceRole.VIEWER, false));
 
     PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
 
@@ -151,12 +176,13 @@ class PathInfoBuilderTest {
   void ordinaryFolderVisibilityMirrorsBackendReadAccess(boolean backendRead, boolean expected) {
     FolderServerFolderExtract folder = folder("ordinary", false);
     when(folderSession.findNodePathExtract(node)).thenReturn(List.of(folder));
-    when(permissionSession.userHasCapability(folder.getResourceId(), ResourceCapability.READ_RESOURCE)).thenReturn(backendRead);
+    grant(folder, new ResourceAuthority(backendRead ? ResourceRole.VIEWER : null, false));
 
     PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
 
     assertEquals(expected, folder.isActiveUserCanRead());
-    verify(permissionSession).userHasCapability(folder.getResourceId(), ResourceCapability.READ_RESOURCE);
+    verify(permissionSession).getResourceAccess(List.of(folder.getResourceId()));
+    verify(permissionSession, never()).userHasCapability(any(), any());
   }
 
   @ParameterizedTest
@@ -164,24 +190,25 @@ class PathInfoBuilderTest {
   void artifactVisibilityMirrorsBackendReadAccess(boolean backendRead, boolean expected) {
     FolderServerTemplateExtract artifact = template("template");
     when(folderSession.findNodePathExtract(node)).thenReturn(List.of(artifact));
-    when(permissionSession.userHasCapability(artifact.getResourceId(), ResourceCapability.READ_RESOURCE)).thenReturn(backendRead);
+    grant(artifact, new ResourceAuthority(backendRead ? ResourceRole.VIEWER : null, false));
 
     PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
 
     assertEquals(expected, artifact.isActiveUserCanRead());
-    verify(permissionSession).userHasCapability(artifact.getResourceId(), ResourceCapability.READ_RESOURCE);
+    verify(permissionSession).getResourceAccess(List.of(artifact.getResourceId()));
+    verify(permissionSession, never()).userHasCapability(any(), any());
   }
 
   @Test
   void userHomeFolderUsesBackendPermissionRatherThanSystemFolderRule() {
     FolderServerFolderExtract home = folder("home", false); home.setUserHome(true);
     when(folderSession.findNodePathExtract(node)).thenReturn(List.of(home));
-    when(permissionSession.userHasCapability(home.getResourceId(), ResourceCapability.READ_RESOURCE)).thenReturn(true);
+    grant(home, new ResourceAuthority(ResourceRole.VIEWER, false));
 
     PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
 
     assertEquals(true, home.isActiveUserCanRead());
-    verify(permissionSession).userHasCapability(home.getResourceId(), ResourceCapability.READ_RESOURCE);
+    verify(permissionSession).getResourceAccess(List.of(home.getResourceId()));
   }
 
   @Test
@@ -197,10 +224,7 @@ class PathInfoBuilderTest {
   void everyPathEntryCarriesItsResourceRoleOwnershipAndCapabilities() {
     FolderServerFolderExtract folder = folder("ordinary", false);
     when(folderSession.findNodePathExtract(node)).thenReturn(List.of(folder));
-    when(permissionSession.getResourceAuthority(folder.getResourceId()))
-        .thenReturn(new ResourceAuthority(ResourceRole.EDITOR, false));
-    when(permissionSession.userHasCapability(folder.getResourceId(), ResourceCapability.READ_RESOURCE))
-        .thenReturn(true);
+    grant(folder, new ResourceAuthority(ResourceRole.EDITOR, false));
 
     PathInfoBuilder.getResourcePathExtract(context, folderSession, permissionSession, node);
 

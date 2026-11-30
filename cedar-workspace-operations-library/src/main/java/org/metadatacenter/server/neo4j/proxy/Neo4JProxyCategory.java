@@ -1,5 +1,10 @@
 package org.metadatacenter.server.neo4j.proxy;
 
+import java.util.HashMap;
+import java.util.Collection;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
+import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
+import org.metadatacenter.server.GraphReadBatch;
 import org.metadatacenter.server.neo4j.VersionChainTransaction;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -33,6 +38,25 @@ import java.util.Map;
 import java.util.OptionalLong;
 
 public class Neo4JProxyCategory extends AbstractNeo4JProxy {
+
+  Map<String, CedarNodeMaterializedCategories> getMaterializedCategoriesBatch(
+      Collection<CedarArtifactId> ids) {
+    var identifiers = GraphReadBatch.identifiers(ids);
+    if (identifiers.isEmpty()) return Map.of();
+    var params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID_LIST, identifiers);
+    var query = new CypherQueryWithParameters(CypherQueryBuilderCategory.getMaterializedCategoriesBatch(), params);
+    return executeInReadTransaction(tx -> {
+      var result = new HashMap<String, CedarNodeMaterializedCategories>();
+      for (var row : run(tx, query).list()) {
+        var id = row.get("id").asString();
+        var categories = new CedarNodeMaterializedCategories(id);
+        row.get("categories").asList(value -> value.asString()).forEach(categories::addCategory);
+        result.put(id, categories);
+      }
+      return result;
+    }, "materializing category batch");
+  }
 
   Neo4JProxyCategory(Neo4JProxies proxies, CedarConfig cedarConfig) {
     super(proxies, cedarConfig);

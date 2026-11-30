@@ -33,6 +33,9 @@ public interface FolderServiceSession {
 
   List<FolderServerResourceExtract> findAllNodes(int limit, int offset, List<String> sortList);
 
+  /** Internal index enumeration in immutable identifier order, strictly after the supplied id. */
+  List<FileSystemResource> findAllNodesAfter(String afterId, int limit);
+
   long findAllNodesCount();
 
   FolderServerArtifact findArtifactById(CedarArtifactId artifactId);
@@ -115,6 +118,9 @@ public interface FolderServiceSession {
 
   List<FolderServerResourceExtract> findNodePathExtract(FileSystemResource node);
 
+  /** Parent IDs for at most {@link GraphReadBatch#MAX_SIZE} resources, omitting those without a root-connected parent. */
+  Map<String, String> findParentFolderIds(Collection<CedarFilesystemResourceId> resourceIds);
+
   List<FileSystemResource> findFolderContentsFiltered(CedarFolderId folderId, List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                                                       ResourcePublicationStatusFilter publicationStatus, int limit, int offset,
                                                       List<String> sortList);
@@ -130,6 +136,9 @@ public interface FolderServiceSession {
   void addPathAndParentId(FolderServerFolder folder);
 
   void addPathAndParentId(FolderServerArtifact resource);
+
+  /** Reuse an already read root-to-resource path when assembling a response. */
+  void addPathAndParentId(FileSystemResource resource, List<FolderServerResourceExtract> path);
 
   boolean moveResource(CedarArtifactId sourceArtifactId, CedarFolderId targetFolderId);
 

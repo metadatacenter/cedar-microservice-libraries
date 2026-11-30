@@ -177,6 +177,23 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     return getPathString(p);
   }
 
+  @Override
+  public void addPathAndParentId(FileSystemResource resource, List<FolderServerResourceExtract> path) {
+    if (resource == null || path == null) return;
+    StringBuilder text = new StringBuilder();
+    boolean separator = false;
+    String parent = null;
+    for (var entry : path) {
+      parent = text.length() == 0 ? null : text.toString();
+      if (separator) text.append(proxies.pathUtil.getSeparator());
+      if (entry instanceof FolderServerFolderExtract folder
+          && !folder.isRoot()) separator = true;
+      text.append(entry.getName());
+    }
+    resource.setPath(text.length() == 0 ? null : text.toString());
+    resource.setParentPath(parent);
+  }
+
   private String getPathString(List<? extends FileSystemResource> path) {
     StringBuilder sb = new StringBuilder();
     boolean addSeparator = false;
@@ -228,6 +245,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   @Override
   public List<FolderServerResourceExtract> findAllNodes(int limit, int offset, List<String> sortList) {
     return proxies.resource().findAllNodes(limit, offset, sortList);
+  }
+
+  @Override
+  public List<FileSystemResource> findAllNodesAfter(String afterId, int limit) {
+    return proxies.resource().findAllNodesAfter(afterId, limit);
   }
 
   @Override
@@ -346,6 +368,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     } else {
       return proxies.filesystemResource().findFilesystemResourcePathExtractById(node.getResourceId());
     }
+  }
+
+  @Override
+  public Map<String, String> findParentFolderIds(Collection<CedarFilesystemResourceId> resourceIds) {
+    return proxies.filesystemResource().findParentFolderIds(resourceIds);
   }
 
   @Override

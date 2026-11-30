@@ -113,8 +113,10 @@ public class NodeIndexingService extends AbstractIndexingService {
   private void mirrorRemoval(CedarFilesystemResourceId resourceId) {
     mirror().ifPresent(worker -> {
       try {
-        worker.removeAllFromIndex(resourceId);
+        // Announce before deleting. A rebuild bulk that lands after the deletion must see the
+        // marker in its post-bulk check; a later deletion will itself remove the bulk's document.
         IndexRebuildRegistry.recordLiveDelete(resourceId.getId());
+        worker.removeAllFromIndex(resourceId);
       } catch (Exception e) {
         log.error("The resource could not be removed from the index being rebuilt, so it will reappear"
             + " in search once that index is promoted. Remove it afterwards. Resource:" + resourceId, e);
@@ -145,7 +147,6 @@ public class NodeIndexingService extends AbstractIndexingService {
                                                       CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
                                                       boolean isIndexRegenerationTask, FolderServiceSession folderSession)
       throws CedarProcessingException {
-    IndexingDocumentDocument ir = new IndexingDocumentDocument(node.getId());
     // Set node's path info.
     //
     // The undecorated path: the only thing read back off it is the parent folder's identifier, in
@@ -155,23 +156,39 @@ public class NodeIndexingService extends AbstractIndexingService {
     // They were also the wrong answers to store: they describe what the user running the rebuild may
     // do, in a document every user searches.
     node.setPathInfo(PathInfoBuilder.getResourcePath(folderSession, node));
-    ir.setInfo(FolderServerNodeInfo.fromNode(node));
+    return createIndexDocument(node, permissions, categories, requestContext, isIndexRegenerationTask,
+        FolderServerNodeInfo.fromNode(node));
+  }
+
+  /** Rebuild workers use the parent identifier already read with their bounded graph-fact batch. */
+  public IndexingDocumentDocument createIndexDocumentWithParent(FileSystemResource node,
+      CedarNodeMaterializedPermissions permissions, CedarNodeMaterializedCategories categories,
+      CedarRequestContext requestContext, String parentId) throws CedarProcessingException {
+    var info = FolderServerNodeInfo.fromNode(node);
+    info.setParentFolderId(parentId);
+    return createIndexDocument(node, permissions, categories, requestContext, true, info);
+  }
+
+  private IndexingDocumentDocument createIndexDocument(FileSystemResource node,
+      CedarNodeMaterializedPermissions permissions, CedarNodeMaterializedCategories categories,
+      CedarRequestContext requestContext, boolean isIndexRegenerationTask, FolderServerNodeInfo info)
+      throws CedarProcessingException {
+    IndexingDocumentDocument ir = new IndexingDocumentDocument(node.getId());
+    ir.setInfo(info);
     ir.setMaterializedPermissions(permissions);
     ir.setMaterializedCategories(categories);
     ir.setSummaryText(getSummaryText(node));
-    // Index field names and (when appropriate) their values
-    if (node.getType().equals(CedarResourceType.INSTANCE) || node.getType().equals(CedarResourceType.TEMPLATE)
-        || node.getType().equals(CedarResourceType.ELEMENT) || node.getType().equals(CedarResourceType.FIELD)) {
-      ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
-    }
-
-    if (node.getType().equals(CedarResourceType.FIELD)) {
-      List<String> valueSetURIs = instanceContentExtractor.generateValueSetsURIs(node, requestContext);
+    if (node.getType() == CedarResourceType.FIELD) {
+      var content = instanceContentExtractor.generateSchemaContent(node, requestContext);
+      ir.setInfoFields(content.infoFields());
       PossibleValues possibleValues = ValueSetsExtractor.getInstance()
-          .extractPossibleValues(valueSetURIs, nciCADSRValueSetsOntologyFilePath);
+          .extractPossibleValues(content.valueSetURIs(), nciCADSRValueSetsOntologyFilePath);
       if (!possibleValues.getValueLabels().isEmpty() || !possibleValues.getValueConcepts().isEmpty()) {
         ir.setPossibleValues(possibleValues);
       }
+    } else if (node.getType() == CedarResourceType.INSTANCE || node.getType() == CedarResourceType.TEMPLATE
+        || node.getType() == CedarResourceType.ELEMENT) {
+      ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
     }
     return ir;
   }
@@ -343,7 +360,10 @@ public class NodeIndexingService extends AbstractIndexingService {
   }
 
   public void indexBatch(List<IndexingDocumentDocument> currentBatch) throws CedarProcessingException {
-    indexWorker.addBatch(currentBatch);
+    indexWorker.addRebuildBatch(currentBatch);
+    var deleted = IndexRebuildRegistry.store().snapshot().deleted();
+    indexWorker.removeRebuildBatch(currentBatch.stream().map(IndexingDocumentDocument::getCid)
+        .filter(deleted::contains).toList());
   }
 
   private String getSummaryText(FileSystemResource node) {

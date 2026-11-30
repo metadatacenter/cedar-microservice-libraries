@@ -1,5 +1,10 @@
 package org.metadatacenter.server.neo4j.proxy;
 
+import java.util.HashMap;
+import java.util.Collection;
+import java.util.Map;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
+import org.metadatacenter.server.GraphReadBatch;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.id.CedarFilesystemResourceId;
 import org.metadatacenter.model.CedarResource;
@@ -19,6 +24,25 @@ import org.metadatacenter.server.neo4j.parameter.CypherParameters;
 import java.util.List;
 
 public class Neo4JProxyFilesystemResource extends AbstractNeo4JProxy {
+
+  Map<String, String> findParentFolderIds(Collection<CedarFilesystemResourceId> ids) {
+    var identifiers = GraphReadBatch.identifiers(ids);
+    if (identifiers.isEmpty()) return Map.of();
+    var params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID_LIST, identifiers);
+    params.put(ParameterPlaceholder.NAME, proxies.pathUtil.getRootPath());
+    var query = new CypherQueryWithParameters(CypherQueryBuilderFilesystemResource.getParentFolderIds(), params);
+    return executeInReadTransaction(tx -> {
+      var result = new HashMap<String, String>();
+      for (var row : tx.run(query.getRunnableQuery(), query.getParameterMap()).list()) {
+        var previous = result.put(row.get("id").asString(), row.get("parentId").asString());
+        if (previous != null && !previous.equals(row.get("parentId").asString())) {
+          throw new IllegalStateException("Resource has more than one parent folder");
+        }
+      }
+      return result;
+    }, "reading parent folder batch");
+  }
 
   Neo4JProxyFilesystemResource(Neo4JProxies proxies, CedarConfig cedarConfig) {
     super(proxies, cedarConfig);

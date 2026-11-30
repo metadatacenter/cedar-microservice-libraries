@@ -103,30 +103,14 @@ public class TemplateInstanceContentExtractor {
   public List<String> generateValueSetsURIs(FileSystemResource folderServerNode, CedarRequestContext requestContext)
     throws CedarProcessingException {
 
-    if (folderServerNode.getType().equals(CedarResourceType.FIELD)) {
-
-      List<String> valueSetsURIs = new ArrayList<>();
-      // Retrieve the template field and parse and return URIs of value sets if present
-      Optional<JsonNode> schema =
-          extractionUtils.getArtifactById(folderServerNode.getId(), folderServerNode.getType(), requestContext);
-      if (schema.isEmpty()) {
-        log.warn("The field is not in the artifact server, so it contributes no value sets to the index. Field:"
-            + folderServerNode.getId());
-        return List.of();
-      }
-      List<TemplateNode> schemaNodes = templateContentExtractor.getTemplateNodes(schema.get(), folderServerNode.getType());
-
-      for (TemplateNode node : schemaNodes) {
-        if (node.getType().equals(CedarResourceType.FIELD)) {
-          List<String> valueSetURIs = node.getValueSetURIs();
-          valueSetsURIs.addAll(valueSetURIs);
-        }
-      }
-      return valueSetsURIs;
-    } else {
+    if (!folderServerNode.getType().equals(CedarResourceType.FIELD)) {
       throw new CedarProcessingException(
-        "The artifact must be a Template Field, but it is a " + folderServerNode.getType().name());
+          "The artifact must be a Template Field, but it is a " + folderServerNode.getType().name());
     }
+    return generateSchemaContent(folderServerNode, requestContext).valueSetURIs();
+  }
+
+  public record SchemaContent(List<InfoField> infoFields, List<String> valueSetURIs) {
   }
 
   /**
@@ -229,31 +213,28 @@ public class TemplateInstanceContentExtractor {
   private List<InfoField> generateInfoFieldsFromSchema(FileSystemResource folderServerNode,
                                                        CedarRequestContext requestContext) throws CedarProcessingException {
 
-    if (folderServerNode.getType().equals(CedarResourceType.TEMPLATE) ||
-        folderServerNode.getType().equals(CedarResourceType.ELEMENT) ||
-        folderServerNode.getType().equals(CedarResourceType.FIELD)) {
+    return generateSchemaContent(folderServerNode, requestContext).infoFields();
+  }
 
-      List<InfoField> infoFields = new ArrayList<>();
-      // Retrieve the template/element/field and parse it to extract its nodes
-      Optional<JsonNode> schema =
-          extractionUtils.getArtifactById(folderServerNode.getId(), folderServerNode.getType(), requestContext);
-      if (schema.isEmpty()) {
-        return noContentFor(folderServerNode.getId());
-      }
-      List<TemplateNode> schemaNodes = templateContentExtractor.getTemplateNodes(schema.get(), folderServerNode.getType());
-
-      for (TemplateNode node : schemaNodes) {
-        if (node.getType().equals(CedarResourceType.FIELD)) {
-          List<String> fieldValues = node.getValueSetURIs();
-          infoFields.add(new InfoField(node.getName(), node.getPrefLabel(), node.generatePathBracketNotation(), null, null));
-        }
-      }
-      return infoFields;
-
-    } else {
+  /** Fetch and parse a schema once for both its searchable fields and its possible-value sources. */
+  public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext)
+      throws CedarProcessingException {
+    if (resource.getType() != CedarResourceType.TEMPLATE && resource.getType() != CedarResourceType.ELEMENT
+        && resource.getType() != CedarResourceType.FIELD) {
       throw new CedarProcessingException("The artifact must be a Template, an Element, or a Field, but it is a "
-          + folderServerNode.getType().name());
+          + resource.getType().name());
     }
+    Optional<JsonNode> schema = extractionUtils.getArtifactById(resource.getId(), resource.getType(), requestContext);
+    if (schema.isEmpty()) return new SchemaContent(noContentFor(resource.getId()), List.of());
+    List<InfoField> fields = new ArrayList<>();
+    List<String> valueSets = new ArrayList<>();
+    for (TemplateNode node : templateContentExtractor.getTemplateNodes(schema.get(), resource.getType())) {
+      if (node.getType() == CedarResourceType.FIELD) {
+        fields.add(new InfoField(node.getName(), node.getPrefLabel(), node.generatePathBracketNotation(), null, null));
+        valueSets.addAll(node.getValueSetURIs());
+      }
+    }
+    return new SchemaContent(fields, valueSets);
   }
 
   /**

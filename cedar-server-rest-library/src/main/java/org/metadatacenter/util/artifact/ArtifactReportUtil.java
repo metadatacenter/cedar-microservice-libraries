@@ -16,6 +16,8 @@ import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
+import org.metadatacenter.server.ResourceAccess;
+import org.metadatacenter.server.GraphReadPhaseEvent;
 import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
 
 import java.util.ArrayList;
@@ -65,6 +67,14 @@ public final class ArtifactReportUtil {
     return resourceReport;
   }
 
+  public static FolderServerArtifactReport getArtifactReport(CedarRequestContext c, FolderServerArtifact artifact,
+      FolderServiceSession folderSession, ResourcePermissionServiceSession permissionSession,
+      CategoryServiceSession categorySession, ResourceAccess access) {
+    return getArtifactReport(c, artifact, folderSession, permissionSession, categorySession,
+        (context, permissions, report) -> GraphDbPermissionReader.decorateResourceWithCurrentUserPermissions(
+            context, report, access));
+  }
+
   @FunctionalInterface
   interface PermissionDecorator {
     void decorate(CedarRequestContext context, ResourcePermissionServiceSession permissionSession,
@@ -72,7 +82,9 @@ public final class ArtifactReportUtil {
   }
 
   private static void decorateResourceWithNumberOfInstances(FolderServiceSession folderSession, FolderServerTemplateReport templateReport) {
-    templateReport.setNumberOfInstances(folderSession.getNumberOfInstances((CedarTemplateId) templateReport.getResourceId()));
+    try (var phase = GraphReadPhaseEvent.start("report-instance-count", 1)) {
+      templateReport.setNumberOfInstances(folderSession.getNumberOfInstances((CedarTemplateId) templateReport.getResourceId()));
+    }
   }
 
   private static void decorateResourceWithIsBasedOn(FolderServiceSession folderSession, ResourcePermissionServiceSession permissionServiceSession,
@@ -109,13 +121,19 @@ public final class ArtifactReportUtil {
   }
 
   private static void decorateResourceWithCategories(CategoryServiceSession serviceSession, FolderServerArtifactReport artifactReport) {
-    List<List<FolderServerCategoryExtract>> categories = serviceSession.getAttachedCategoryPaths(artifactReport.getResourceId());
-    artifactReport.setCategories(categories);
+    try (var phase = GraphReadPhaseEvent.start("report-categories", 1)) {
+      List<List<FolderServerCategoryExtract>> categories = serviceSession.getAttachedCategoryPaths(artifactReport.getResourceId());
+      artifactReport.setCategories(categories);
+    }
   }
 
   private static void decorateResourceWithVersionHistory(FolderServiceSession folderSession, FolderServerSchemaArtifactReport resourceReport) {
-    List<FolderServerArtifactExtract> allVersions = folderSession.getVersionHistory(resourceReport.getResourceId());
-    List<FolderServerArtifactExtract> allVersionsWithPermission = folderSession.getVersionHistoryWithPermission(resourceReport.getResourceId());
+    List<FolderServerArtifactExtract> allVersions;
+    List<FolderServerArtifactExtract> allVersionsWithPermission;
+    try (var phase = GraphReadPhaseEvent.start("report-version-history", 1)) {
+      allVersions = folderSession.getVersionHistory(resourceReport.getResourceId());
+      allVersionsWithPermission = folderSession.getVersionHistoryWithPermission(resourceReport.getResourceId());
+    }
     Map<String, FolderServerArtifactExtract> accessibleMap = new HashMap<>();
     for (FolderServerArtifactExtract e : allVersionsWithPermission) {
       accessibleMap.put(e.getId(), e);

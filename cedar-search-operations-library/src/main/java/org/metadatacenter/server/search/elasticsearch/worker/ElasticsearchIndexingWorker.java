@@ -9,15 +9,13 @@ import org.metadatacenter.search.IndexingDocumentDocument;
 import org.metadatacenter.server.search.IndexedDocumentId;
 import org.metadatacenter.util.json.JsonMapper;
 import org.opensearch.OpenSearchStatusException;
-import org.opensearch.action.update.UpdateRequest;
-import org.opensearch.script.Script;
-import org.opensearch.script.ScriptType;
 import org.opensearch.action.bulk.BulkRequest;
 import org.opensearch.action.bulk.BulkResponse;
 import org.opensearch.action.delete.DeleteRequest;
 import org.opensearch.action.delete.DeleteResponse;
 import org.opensearch.action.index.IndexRequest;
 import org.opensearch.action.index.IndexResponse;
+import org.opensearch.action.update.UpdateRequest;
 import org.opensearch.client.RequestOptions;
 import org.opensearch.client.RestHighLevelClient;
 import org.opensearch.client.core.CountRequest;
@@ -27,10 +25,14 @@ import org.opensearch.core.rest.RestStatus;
 import org.opensearch.index.query.QueryBuilders;
 import org.opensearch.index.reindex.BulkByScrollResponse;
 import org.opensearch.index.reindex.DeleteByQueryRequest;
+import org.opensearch.script.Script;
+import org.opensearch.script.ScriptType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -293,6 +295,16 @@ public class ElasticsearchIndexingWorker {
   }
 
   public void addBatch(List<IndexingDocumentDocument> currentBatch) throws CedarProcessingException {
+    addBatch(currentBatch, false);
+  }
+
+  /** A snapshot may fill an absent document, but must never replace a newer mirrored live write. */
+  public void addRebuildBatch(List<IndexingDocumentDocument> currentBatch) throws CedarProcessingException {
+    addBatch(currentBatch, true);
+  }
+
+  private void addBatch(List<IndexingDocumentDocument> currentBatch, boolean createOnly)
+      throws CedarProcessingException {
     if (currentBatch == null || currentBatch.isEmpty()) {
       return;
     }
@@ -302,7 +314,8 @@ public class ElasticsearchIndexingWorker {
       JsonNode jsonResource = JsonMapper.STRICT_MAPPER.convertValue(ir, JsonNode.class);
       try {
         IndexRequest indexRequest = new IndexRequest(indexName)
-            .source(JsonMapper.STRICT_MAPPER.writeValueAsString(jsonResource), XContentType.JSON);
+            .source(JsonMapper.STRICT_MAPPER.writeValueAsString(jsonResource), XContentType.JSON)
+            .create(createOnly);
         // Index under the CEDAR id, so a resource that appears twice in a regeneration run
         // ends up as one document rather than two
         if (ir.getCid() != null) {
@@ -317,11 +330,31 @@ public class ElasticsearchIndexingWorker {
     try {
       BulkResponse bulkResponse = client.bulk(bulkRequest, RequestOptions.DEFAULT);
       if (bulkResponse.hasFailures()) {
-        throw new CedarProcessingException("Failure when processing bulk request: " +
-            bulkResponse.buildFailureMessage());
+        // Only a create conflict is expected: a live write won the race. Every other item failure
+        // still aborts the rebuild so a partial index cannot be promoted.
+        if (!createOnly || Arrays.stream(bulkResponse.getItems())
+            .anyMatch(item -> item.isFailed() && item.status() != RestStatus.CONFLICT)) {
+          throw new CedarProcessingException("Failure when processing bulk request: " +
+              bulkResponse.buildFailureMessage());
+        }
       }
     } catch (IOException e) {
       throw new CedarProcessingException("Error executing bulk request", e);
+    }
+  }
+
+  /** Remove resources deleted while this rebuild batch was being assembled or written. */
+  public void removeRebuildBatch(Collection<String> ids) throws CedarProcessingException {
+    if (ids.isEmpty()) return;
+    BulkRequest request = new BulkRequest();
+    ids.forEach(id -> request.add(new DeleteRequest(indexName, id)));
+    try {
+      BulkResponse response = client.bulk(request, RequestOptions.DEFAULT);
+      if (response.hasFailures()) {
+        throw new CedarProcessingException("Failure removing deleted rebuild documents: " + response.buildFailureMessage());
+      }
+    } catch (IOException e) {
+      throw new CedarProcessingException("Error removing deleted rebuild documents", e);
     }
   }
 }

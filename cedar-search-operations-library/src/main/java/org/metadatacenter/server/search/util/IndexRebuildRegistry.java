@@ -104,10 +104,9 @@ public final class IndexRebuildRegistry {
    *
    * <p>A rebuild reads this periodically and consults its own copy, rather than asking per resource:
    * against a Redis-backed store, a question per resource would be a round trip per resource, several
-   * hundred thousand of them, for an answer that is almost always no. Reading it every batch instead
-   * leaves a window in which a resource written live is not yet known to the rebuild and may be
-   * overwritten with the version the rebuild started with — the race that existed before any of this,
-   * now narrowed to one batch.
+   * hundred thousand of them, for an answer that is almost always no. This skips unnecessary work;
+   * correctness also covers changes after this read. The rebuild bulk only creates absent documents,
+   * leaving mirrored saves intact, and removes documents marked deleted after the bulk returns.
    */
   public static Set<String> liveTouched() {
     IndexRebuildStore.Snapshot snapshot = store.snapshot();
