@@ -9,9 +9,13 @@ import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 
 import java.util.List;
+import java.util.Collection;
 import java.util.Map;
 
 public interface CategoryServiceSession {
+
+  /** Category ancestors for at most {@link GraphReadBatch#MAX_SIZE} artifacts; missing artifacts are omitted. */
+  Map<String, CedarNodeMaterializedCategories> getArtifactsMaterializedCategories(Collection<CedarArtifactId> ids);
 
   FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier);
 

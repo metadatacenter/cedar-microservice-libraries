@@ -147,7 +147,6 @@ public class NodeIndexingService extends AbstractIndexingService {
                                                       CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
                                                       boolean isIndexRegenerationTask, FolderServiceSession folderSession)
       throws CedarProcessingException {
-    IndexingDocumentDocument ir = new IndexingDocumentDocument(node.getId());
     // Set node's path info.
     //
     // The undecorated path: the only thing read back off it is the parent folder's identifier, in
@@ -157,7 +156,25 @@ public class NodeIndexingService extends AbstractIndexingService {
     // They were also the wrong answers to store: they describe what the user running the rebuild may
     // do, in a document every user searches.
     node.setPathInfo(PathInfoBuilder.getResourcePath(folderSession, node));
-    ir.setInfo(FolderServerNodeInfo.fromNode(node));
+    return createIndexDocument(node, permissions, categories, requestContext, isIndexRegenerationTask,
+        FolderServerNodeInfo.fromNode(node));
+  }
+
+  /** Rebuild workers use the parent identifier already read with their bounded graph-fact batch. */
+  public IndexingDocumentDocument createIndexDocumentWithParent(FileSystemResource node,
+      CedarNodeMaterializedPermissions permissions, CedarNodeMaterializedCategories categories,
+      CedarRequestContext requestContext, String parentId) throws CedarProcessingException {
+    var info = FolderServerNodeInfo.fromNode(node);
+    info.setParentFolderId(parentId);
+    return createIndexDocument(node, permissions, categories, requestContext, true, info);
+  }
+
+  private IndexingDocumentDocument createIndexDocument(FileSystemResource node,
+      CedarNodeMaterializedPermissions permissions, CedarNodeMaterializedCategories categories,
+      CedarRequestContext requestContext, boolean isIndexRegenerationTask, FolderServerNodeInfo info)
+      throws CedarProcessingException {
+    IndexingDocumentDocument ir = new IndexingDocumentDocument(node.getId());
+    ir.setInfo(info);
     ir.setMaterializedPermissions(permissions);
     ir.setMaterializedCategories(categories);
     ir.setSummaryText(getSummaryText(node));

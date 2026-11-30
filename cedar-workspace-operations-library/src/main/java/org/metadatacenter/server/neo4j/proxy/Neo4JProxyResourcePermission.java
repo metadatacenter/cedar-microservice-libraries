@@ -1,5 +1,6 @@
 package org.metadatacenter.server.neo4j.proxy;
 
+import org.metadatacenter.server.GraphReadBatch;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.id.CedarFilesystemResourceId;
@@ -271,5 +272,47 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
       }
     }
     return perm;
+  }
+
+  Map<String, CedarNodeMaterializedPermissions> getMaterializedPermissionsBatch(
+      Collection<CedarFilesystemResourceId> resourceIds) {
+    var ids = GraphReadBatch.identifiers(resourceIds);
+    if (ids.isEmpty()) return Map.of();
+    var byId = new HashMap<String, CedarFilesystemResourceId>();
+    resourceIds.forEach(id -> byId.put(id.getId(), id));
+    var params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID_LIST, ids);
+    var query = new CypherQueryWithParameters(
+        CypherQueryBuilderFilesystemResourcePermission.getMaterializedPermissionsBatch(), params);
+    return executeInReadTransaction(tx -> {
+      var result = new HashMap<String, CedarNodeMaterializedPermissions>();
+      for (var row : run(tx, query).list()) {
+        var everybody = NodeSharePermission.forValue(row.get("everybody").asString(null));
+        if (row.get("everybody").isNull()) {
+          for (var inherited : row.get("inheritedEverybody").asList(value -> NodeSharePermission.forValue(value.asString()))) {
+            if (everybody == NodeSharePermission.NONE || inherited == NodeSharePermission.WRITE) everybody = inherited;
+          }
+        }
+        var id = row.get("id").asString();
+        var permissions = new CedarNodeMaterializedPermissions(byId.get(id), everybody);
+        for (var grant : row.get("grants").values()) {
+          var role = switch (grant.get("role").asString()) {
+            case "CANREAD", "VIEWER_ROLE" -> ResourceRole.VIEWER;
+            case "EDITOR_ROLE" -> ResourceRole.EDITOR;
+            case "OWNS", "CANWRITE", "MANAGER_ROLE" -> ResourceRole.MANAGER;
+            default -> throw new IllegalStateException("Unknown materialized grant role");
+          };
+          if (role == ResourceRole.VIEWER && everybody != NodeSharePermission.NONE) continue;
+          String principal = grant.get("id").asString();
+          if (grant.get("isGroup").asBoolean()) {
+            permissions.setGroupRole(principal, ResourceRole.strongest(permissions.getGroupRoles().get(principal), role));
+          } else {
+            permissions.setUserRole(principal, ResourceRole.strongest(permissions.getUserRoles().get(principal), role));
+          }
+        }
+        result.put(id, permissions);
+      }
+      return result;
+    }, "materializing permission batch");
   }
 }

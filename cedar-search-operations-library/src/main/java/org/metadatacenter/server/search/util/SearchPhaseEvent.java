@@ -18,6 +18,9 @@ public final class SearchPhaseEvent extends Event implements AutoCloseable {
   @Label("Resources")
   public int resources;
 
+  @Label("Resource type")
+  public String resourceType;
+
   public static SearchPhaseEvent start(String phase, int resources) {
     SearchPhaseEvent event = new SearchPhaseEvent();
     event.phase = phase;

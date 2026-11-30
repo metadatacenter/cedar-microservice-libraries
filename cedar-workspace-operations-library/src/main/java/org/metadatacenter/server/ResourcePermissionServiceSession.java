@@ -34,6 +34,10 @@ public interface ResourcePermissionServiceSession {
    */
   CedarNodeMaterializedPermissions getResourceMaterializedPermission(FileSystemResource resource);
 
+  /** Full ACLs for at most {@link GraphReadBatch#MAX_SIZE} resources, omitting missing resources. */
+  Map<String, CedarNodeMaterializedPermissions> getResourceMaterializedPermissions(
+      Collection<CedarFilesystemResourceId> resourceIds);
+
   default BackendCallResult<VersionedResourcePermissions> updateResourcePermissions(
       CedarFilesystemResourceId resourceId, ResourcePermissionsRequest request) {
     return updateResourcePermissions(resourceId, request, RevisionPrecondition.any());

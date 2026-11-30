@@ -185,4 +185,38 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         RETURN parent.<PROP.ID> AS resourceId, parent.<PROP.EVERYBODY_PERMISSION> AS everybodyPermission
         """;
   }
+
+  public static String getMaterializedPermissionsBatch() {
+    return """
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
+        CALL {
+          WITH resource
+          MATCH (resource)<-[:CONTAINS*0..]-(ancestor)
+          RETURN collect(ancestor.<PROP.EVERYBODY_PERMISSION>) AS inheritedEverybody
+        }
+        CALL {
+          WITH resource
+          MATCH (resource)<-[:CONTAINS*0..]-(ancestor)
+          WITH DISTINCT ancestor
+          MATCH (principal)-[grant:OWNS|CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]->(ancestor)
+          CALL {
+            WITH principal, grant
+            WITH principal, grant WHERE principal:User
+            RETURN principal._id AS principalId, false AS isGroup, type(grant) AS role
+            UNION
+            WITH principal, grant
+            MATCH (user:User)-[:MEMBEROF]->(principal:Group)
+            WHERE type(grant) <> 'OWNS'
+            RETURN user._id AS principalId, false AS isGroup, type(grant) AS role
+            UNION
+            WITH principal, grant
+            WITH principal, grant WHERE principal:Group AND type(grant) <> 'OWNS'
+            RETURN principal._id AS principalId, true AS isGroup, type(grant) AS role
+          }
+          RETURN collect(DISTINCT {id:principalId, isGroup:isGroup, role:role}) AS grants
+        }
+        RETURN id, resource.<PROP.EVERYBODY_PERMISSION> AS everybody, inheritedEverybody, grants
+        """;
+  }
 }

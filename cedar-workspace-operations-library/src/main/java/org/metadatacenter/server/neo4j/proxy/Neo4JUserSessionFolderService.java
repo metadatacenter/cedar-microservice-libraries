@@ -371,6 +371,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
+  public Map<String, String> findParentFolderIds(Collection<CedarFilesystemResourceId> resourceIds) {
+    return proxies.filesystemResource().findParentFolderIds(resourceIds);
+  }
+
+  @Override
   public FolderServerFolder ensureUserHomeExists() {
     FolderServerFolder currentUserHomeFolder = findHomeFolderOf();
     if (currentUserHomeFolder == null) {

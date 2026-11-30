@@ -478,6 +478,40 @@ class SearchIndexLifecycleTest {
         "a create conflict must preserve the live save and still allow promotion");
   }
 
+  @Test
+  void aMoveAndRevocationAfterGraphFactsAreReadSurviveTheBatch() throws Exception {
+    String old = alias + "-2026-01-01t000000";
+    management.createSearchIndex(old);
+    management.addAlias(old, alias);
+    CedarDataServices services = dataServices(List.of(folder(F1, "First")));
+    var folders = services.getFolderServiceSession(null);
+    when(folders.findParentFolderIds(any())).thenReturn(Map.of(F1, "old-parent"));
+    IndexingProgress progress = spy(new IndexingProgress());
+    doAnswer(call -> {
+      // advance runs after this document's worker has completed, before its bulk is written.
+      var moved = folder(F1, "First");
+      when(folders.findNodePathExtract(any())).thenReturn(List.of(
+          FolderServerResourceExtract.fromNode(folder(F2, "New parent")),
+          FolderServerResourceExtract.fromNode(moved)));
+      var revoked = new CedarNodeMaterializedPermissions(moved.getResourceId(), NodeSharePermission.NONE);
+      ElasticsearchServiceFactory.getInstance(config).nodeIndexingService()
+          .updatePermissionProjection(moved, revoked, null, null);
+      return call.callRealMethod();
+    }).when(progress).advance(CedarResourceType.FOLDER);
+    try (var data = mockStatic(CedarDataServices.class)) {
+      data.when(CedarDataServices::getInstance).thenReturn(services);
+      ElasticsearchServiceFactory.getInstance(config).nodeIndexingService()
+          .indexDocument(folder(F1, "First"), grants(F1), null, null);
+      new RegenerateSearchIndexTask(config).regenerateSearchIndex(true, null, progress);
+    }
+    var documents = openSearch.index(openSearch.indexNames().iterator().next()).documents;
+    assertEquals(Set.of(F1), documents.keySet());
+    assertEquals(F2, documents.get(F1).path("info").path("parentFolderId").asText(),
+        "the batch must not restore the parent it read before the move");
+    assertTrue(documents.get(F1).path("groups").isEmpty(),
+        "the batch must not restore the grant it read before revocation");
+  }
+
   /**
    * Documents are built on several workers at once and written a batch at a time, so a work list
    * longer than one batch exercises both: every resource must arrive exactly once, under its own name,
@@ -508,11 +542,16 @@ class SearchIndexLifecycleTest {
     }
     // Each phase restarts the count, so the indexing phase is counted as it advances.
     verify(progress, times(2_500)).advance(CedarResourceType.FOLDER);
+    verify(services.getResourcePermissionServiceSession(null), times(3)).getResourceMaterializedPermissions(any());
+    verify(services.getResourcePermissionServiceSession(null), org.mockito.Mockito.never())
+        .getResourceMaterializedPermission(any(FileSystemResource.class));
+    verify(services.getFolderServiceSession(null), times(3)).findParentFolderIds(any());
+    verify(services.getFolderServiceSession(null), org.mockito.Mockito.never()).findNodePathExtract(any());
   }
 
   /** A document a worker cannot build stops the rebuild, names its resource, and promotes nothing. */
   @Test
-  void aResourceWhoseDocumentCannotBeBuiltFailsTheRebuildAndNamesIt() throws Exception {
+  void aFailedGraphFactBatchFailsTheRebuildAndNamesItsCause() throws Exception {
     String old = alias + "-2026-01-01t000000";
     management.createSearchIndex(old);
     management.addAlias(old, alias);
@@ -523,13 +562,14 @@ class SearchIndexLifecycleTest {
     String broken = "https://repo.metadatacenter.orgx/folders/many-1234";
     CedarDataServices services = dataServices(graph);
     ResourcePermissionServiceSession permissions = services.getResourcePermissionServiceSession(null);
-    when(permissions.getResourceMaterializedPermission(any(FileSystemResource.class))).thenAnswer(call -> {
-      String id = call.<FileSystemResource>getArgument(0).getId();
-      if (id.equals(broken)) {
-        throw new IllegalStateException("the graph refused");
+    doAnswer(call -> {
+      Map<String, CedarNodeMaterializedPermissions> facts = new HashMap<>();
+      for (CedarFilesystemResourceId id : call.<List<CedarFilesystemResourceId>>getArgument(0)) {
+        if (id.getId().equals(broken)) throw new IllegalStateException("the graph refused " + broken);
+        facts.put(id.getId(), grants(id.getId()));
       }
-      return grants(id);
-    });
+      return facts;
+    }).when(permissions).getResourceMaterializedPermissions(any());
 
     CedarProcessingException failure;
     try (var data = mockStatic(CedarDataServices.class)) {
@@ -642,6 +682,13 @@ class SearchIndexLifecycleTest {
     ResourcePermissionServiceSession permissions = mock(ResourcePermissionServiceSession.class);
     when(permissions.getResourceMaterializedPermission(any(FileSystemResource.class)))
         .thenAnswer(call -> grants(call.<FileSystemResource>getArgument(0).getId()));
+    when(permissions.getResourceMaterializedPermissions(any())).thenAnswer(call -> {
+      Map<String, CedarNodeMaterializedPermissions> facts = new HashMap<>();
+      for (CedarFilesystemResourceId id : call.<List<CedarFilesystemResourceId>>getArgument(0)) {
+        if (!deleted.contains(id.getId())) facts.put(id.getId(), grants(id.getId()));
+      }
+      return facts;
+    });
     CedarDataServices services = mock(CedarDataServices.class);
     when(services.getFolderServiceSession(any())).thenReturn(folders);
     when(services.getResourcePermissionServiceSession(any())).thenReturn(permissions);

@@ -118,6 +118,9 @@ public interface FolderServiceSession {
 
   List<FolderServerResourceExtract> findNodePathExtract(FileSystemResource node);
 
+  /** Parent IDs for at most {@link GraphReadBatch#MAX_SIZE} resources, omitting those without a root-connected parent. */
+  Map<String, String> findParentFolderIds(Collection<CedarFilesystemResourceId> resourceIds);
+
   List<FileSystemResource> findFolderContentsFiltered(CedarFolderId folderId, List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                                                       ResourcePublicationStatusFilter publicationStatus, int limit, int offset,
                                                       List<String> sortList);

@@ -11,6 +11,8 @@ import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.IndexingDocumentDocument;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.GraphReadPhaseEvent;
+import org.metadatacenter.server.GraphReadBatch;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
 import org.metadatacenter.server.search.elasticsearch.service.ElasticsearchManagementService;
 import org.metadatacenter.server.search.elasticsearch.service.NodeIndexingService;
@@ -40,7 +42,7 @@ public class RegenerateSearchIndexTask {
 
   private static final Logger log = LoggerFactory.getLogger(RegenerateSearchIndexTask.class);
 
-  private final static int BATCH_SIZE = 1000;
+  private final static int BATCH_SIZE = GraphReadBatch.MAX_SIZE;
 
   /**
    * How many resources have their documents built at once. The work waits on the graph and the
@@ -156,10 +158,8 @@ public class RegenerateSearchIndexTask {
         progress.setTotalByType(countByType(resources));
 
         // Build each batch's documents on a pool of workers, then write the batch from this thread.
-        // Building a document is a chain of small reads: the permissions, categories and folder path
-        // from the graph, the content from the artifact server. Done one resource at a time, the
-        // rebuild waited on each in turn and managed tens of resources a second, which at production
-        // size is hours. The resources are independent of one another, so the reads can overlap.
+        // Graph facts are read in bounded batches; the workers fetch and extract artifact content.
+        // These content reads are independent, so they can overlap without holding a graph transaction.
         // Progress and the batch writes stay on this thread, in work-list order.
         int count = 1;
         int skipped = 0;
@@ -170,17 +170,19 @@ public class RegenerateSearchIndexTask {
             // Refreshed every batch rather than asked per resource: against a shared store that would be
             // a round trip for every resource in the repository, for an answer that is almost always no.
             Set<String> liveTouched = IndexRebuildRegistry.liveTouched();
+            GraphFacts facts = readGraphFacts(batch.stream()
+                .filter(node -> !liveTouched.contains(node.getId())).toList(),
+                permissionSession, categorySession, folderSession);
             List<Future<IndexingDocumentDocument>> built = new ArrayList<>(batch.size());
             for (FileSystemResource node : batch) {
               // A live write has already put a current version of this resource into the new index, or
               // removed it. This work list was read before that happened, so writing from it now would
               // replace the newer document with the one this rebuild started with.
-              if (liveTouched.contains(node.getId())) {
+              if (liveTouched.contains(node.getId()) || !facts.permissions().containsKey(node.getId())) {
                 built.add(null);
               } else {
                 NodeIndexingService indexingService = nodeIndexingService;
-                built.add(workers.submit(() -> buildDocument(node, indexingService, permissionSession,
-                    categorySession, folderSession, requestContext)));
+                built.add(workers.submit(() -> buildDocument(node, indexingService, facts, requestContext)));
               }
             }
             List<IndexingDocumentDocument> documents = new ArrayList<>(batch.size());
@@ -200,7 +202,9 @@ public class RegenerateSearchIndexTask {
             }
             if (!documents.isEmpty()) {
               log.info(String.format("Batch progress: %d", from / BATCH_SIZE + 1));
-              nodeIndexingService.indexBatch(documents);
+              try (var phase = SearchPhaseEvent.start("rebuild-bulk", documents.size())) {
+                nodeIndexingService.indexBatch(documents);
+              }
             }
           }
         } finally {
@@ -239,24 +243,37 @@ public class RegenerateSearchIndexTask {
   }
 
   private static IndexingDocumentDocument buildDocument(FileSystemResource node, NodeIndexingService indexingService,
-                                                        ResourcePermissionServiceSession permissionSession,
-                                                        CategoryServiceSession categorySession,
-                                                        FolderServiceSession folderSession,
+                                                        GraphFacts facts,
                                                         CedarRequestContext requestContext)
       throws CedarProcessingException {
-    CedarNodeMaterializedPermissions perm;
-    try (var phase = SearchPhaseEvent.start("rebuild-permissions", 1)) {
-      perm = permissionSession.getResourceMaterializedPermission(node);
-    }
-    CedarNodeMaterializedCategories categories = null;
-    if (node instanceof FolderServerArtifact) {
-      try (var phase = SearchPhaseEvent.start("rebuild-categories", 1)) {
-        categories = categorySession.getArtifactMaterializedCategories((CedarArtifactId) node.getResourceId());
-      }
-    }
     try (var phase = SearchPhaseEvent.start("rebuild-document", 1)) {
-      return indexingService.createIndexDocument(node, perm, categories, requestContext, true, folderSession);
+      phase.resourceType = node.getType().getValue();
+      return indexingService.createIndexDocumentWithParent(node, facts.permissions().get(node.getId()),
+          facts.categories().get(node.getId()), requestContext, facts.parents().get(node.getId()));
     }
+  }
+
+  record GraphFacts(Map<String, CedarNodeMaterializedPermissions> permissions,
+                    Map<String, CedarNodeMaterializedCategories> categories, Map<String, String> parents) {}
+
+  static GraphFacts readGraphFacts(List<FileSystemResource> nodes, ResourcePermissionServiceSession permissionSession,
+                                   CategoryServiceSession categorySession, FolderServiceSession folderSession) {
+    var ids = nodes.stream().map(FileSystemResource::getResourceId).toList();
+    Map<String, CedarNodeMaterializedPermissions> permissions;
+    try (var phase = GraphReadPhaseEvent.start("rebuild-permissions", nodes.size())) {
+      permissions = permissionSession.getResourceMaterializedPermissions(ids);
+    }
+    Map<String, CedarNodeMaterializedCategories> categories;
+    var artifactIds = nodes.stream().filter(FolderServerArtifact.class::isInstance)
+        .map(node -> (CedarArtifactId) node.getResourceId()).toList();
+    try (var phase = GraphReadPhaseEvent.start("rebuild-categories", artifactIds.size())) {
+      categories = categorySession.getArtifactsMaterializedCategories(artifactIds);
+    }
+    Map<String, String> parents;
+    try (var phase = GraphReadPhaseEvent.start("rebuild-parents", nodes.size())) {
+      parents = folderSession.findParentFolderIds(ids);
+    }
+    return new GraphFacts(permissions, categories, parents);
   }
 
   /** A worker's document, or the failure that stops the rebuild, naming the resource it was for. */

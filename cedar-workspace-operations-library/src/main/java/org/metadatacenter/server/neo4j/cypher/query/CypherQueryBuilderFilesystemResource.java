@@ -66,6 +66,18 @@ public class CypherQueryBuilderFilesystemResource extends AbstractCypherQueryBui
         " RETURN path";
   }
 
+  public static String getParentFolderIds() {
+    return """
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
+        MATCH (parent:<LABEL.FOLDER>)-[:<REL.CONTAINS>]->(resource)
+        WHERE EXISTS {
+          MATCH (root:<LABEL.FOLDER> {<PROP.NAME>:{<PH.NAME>}})-[:<REL.CONTAINS>*0..]->(parent)
+        }
+        RETURN id, parent.<PROP.ID> AS parentId
+        """;
+  }
+
   public static String getSharedWithEverybodyLookupQuery(ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                                          List<String> sortList) {
     return getSharedWithEverybodyLookupQuery(version, publicationStatus, sortList, ModifiedDateRange.ALL);

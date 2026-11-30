@@ -199,4 +199,10 @@ public class Neo4JUserSessionResourcePermissionService extends AbstractNeo4JUser
     }
   }
 
+  @Override
+  public Map<String, CedarNodeMaterializedPermissions> getResourceMaterializedPermissions(
+      Collection<CedarFilesystemResourceId> ids) {
+    return proxies.permission().getMaterializedPermissionsBatch(ids);
+  }
+
 }
