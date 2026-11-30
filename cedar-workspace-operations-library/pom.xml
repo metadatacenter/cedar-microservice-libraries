@@ -112,6 +112,13 @@
       <artifactId>neo4j-configuration</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Neo4j's LZ4 implementation, at the coordinates the project moved to. cedar-parent excludes
+         the old org.lz4 coordinates from the harness. See transitive.lz4.version there. -->
+    <dependency>
+      <groupId>at.yawk.lz4</groupId>
+      <artifactId>lz4-java</artifactId>
+      <scope>test</scope>
+    </dependency>
 
     <dependency>
       <groupId>commons-codec</groupId>

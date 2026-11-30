@@ -125,6 +125,12 @@
       <groupId>org.neo4j</groupId>
       <artifactId>neo4j-configuration</artifactId>
     </dependency>
+    <!-- Neo4j's LZ4 implementation, at the coordinates the project moved to. cedar-parent excludes
+         the old org.lz4 coordinates from the harness. See transitive.lz4.version there. -->
+    <dependency>
+      <groupId>at.yawk.lz4</groupId>
+      <artifactId>lz4-java</artifactId>
+    </dependency>
 
     <!--
       In-process MariaDB for backend-free tests of the MySQL-backed servers; MySQL-compatible.
