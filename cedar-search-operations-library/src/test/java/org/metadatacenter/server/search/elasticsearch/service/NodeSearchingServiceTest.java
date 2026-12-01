@@ -12,17 +12,23 @@ import org.junit.jupiter.api.Test;
 import org.metadatacenter.bridge.CedarDataServices;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.config.OpensearchConfig;
+import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.error.CedarErrorReasonKey;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.http.CedarResponseStatus;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
+import org.metadatacenter.constant.HttpConstants;
+import org.metadatacenter.model.CedarResourceType;
+import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
+import org.metadatacenter.model.folderserver.extract.FolderServerArtifactExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.search.elasticsearch.FakeOpenSearch;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
+import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
@@ -80,6 +86,8 @@ class NodeSearchingServiceTest {
   private static final String INDEX = "cedar-search";
   private static final String READER = "user-1|viewer";
   private static final String URL = "https://resource.metadatacenter.orgx/search-deep";
+  private static final String FOLDER_ID = "https://repo.metadatacenter.org/folders/44444444-4444-4444-4444-444444444444";
+  private static final String CATEGORY_ID = "https://repo.metadatacenter.org/categories/55555555-5555-5555-5555-555555555555";
 
   private CedarConfig config;
   private RestHighLevelClient client;
@@ -157,6 +165,98 @@ class NodeSearchingServiceTest {
         "another user's grant gives the searching user nothing");
     assertFalse(results.get(1).getCurrentUserPermissions().isCanRead());
     assertEquals("kidney", listing.getRequest().getQ());
+  }
+
+  /**
+   * A folder result is judged by the folder rules, so a manager may create in it but not copy it. An
+   * artifact result is judged by the artifact rules, which offer copying and never creating inside.
+   */
+  @Test
+  void aFolderResultIsJudgedByTheFolderRulesAndAnArtifactByTheArtifactRules() throws Exception {
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(2, typedHit(0, "folder", FOLDER_ID, "user-1|manager", null),
+            typedHit(1, "template", TEMPLATE_ID, "user-1|manager", null)));
+
+    List<? extends FolderServerResourceExtract> results = search(List.of("folder", "template")).getResources();
+
+    var folder = results.get(0).getCurrentUserPermissions();
+    var template = results.get(1).getCurrentUserPermissions();
+    assertTrue(folder.getCapabilities().contains(ResourceCapability.CREATE_IN_FOLDER), folder.getCapabilities()::toString);
+    assertFalse(folder.isCanCopy());
+    assertFalse(template.getCapabilities().contains(ResourceCapability.CREATE_IN_FOLDER),
+        template.getCapabilities()::toString);
+    assertTrue(template.isCanCopy());
+    assertEquals(null, folder.getCreateDraftErrorKey(), "a folder is not versioned, so no versioning answer applies");
+    assertEquals(CedarErrorKey.VERSIONING_ONLY_BY_OWNER, template.getCreateDraftErrorKey());
+  }
+
+  /** An artifact in a trusted folder names who trusts it; one elsewhere names nobody. */
+  @Test
+  void anArtifactInATrustedFolderNamesWhoTrustsIt() throws Exception {
+    when(config.getTrustedFolders().getFoldersMap()).thenReturn(Map.of(FOLDER_ID + "-trusted", "CEDAR"));
+    service = new NodeSearchingService(config, client);
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(2, typedHit(0, "template", TEMPLATE_ID, "user-1|viewer", FOLDER_ID + "-trusted"),
+            typedHit(1, "template", TEMPLATE_ID, "user-1|viewer", FOLDER_ID + "-other")));
+
+    List<? extends FolderServerResourceExtract> results = search(List.of("template")).getResources();
+
+    assertEquals("CEDAR", ((FolderServerArtifactExtract) results.get(0)).getTrustedBy());
+    assertEquals(null, ((FolderServerArtifactExtract) results.get(1)).getTrustedBy());
+  }
+
+  /** The response repeats the request it answers, names the category searched and links its pages. */
+  @Test
+  void aSearchResponseRepeatsItsRequestAndLinksItsPages() throws Exception {
+    FolderServerCategory category = new FolderServerCategory();
+    category.setName("Clinical");
+    CategoryServiceSession categories = mock(CategoryServiceSession.class);
+    when(categories.getCategoryById(any())).thenReturn(category);
+    when(categories.getCategoryPath(any())).thenReturn(List.of());
+    when(CedarDataServices.getInstance().getCategoryServiceSession(any())).thenReturn(categories);
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(7, hit(0, "user-1|viewer"), hit(1, "user-1|viewer")));
+    ModifiedDateRange modified = new ModifiedDateRange(100L, 400L);
+
+    FolderServerNodeListResponse listing = service.search(context, "kidney", "search-1", List.of("template", "field"),
+        ResourceVersionFilter.LATEST, ResourcePublicationStatusFilter.DRAFT, CATEGORY_ID, List.of("name"), 2, 2, URL,
+        modified, SearchSharingFilter.ALL);
+
+    var request = listing.getRequest();
+    assertEquals(List.of(CedarResourceType.TEMPLATE, CedarResourceType.FIELD), request.getResourceTypes());
+    assertEquals(ResourceVersionFilter.LATEST, request.getVersion());
+    assertEquals(ResourcePublicationStatusFilter.DRAFT, request.getPublicationStatus());
+    assertEquals(CATEGORY_ID, request.getCategoryId());
+    assertEquals(2, request.getLimit());
+    assertEquals(2, request.getOffset());
+    assertEquals(List.of("name"), request.getSort());
+    assertEquals("search-1", request.getId());
+    assertEquals(modified, request.getModified());
+    assertEquals(7, listing.getTotalCount());
+    assertEquals(2, listing.getCurrentOffset());
+    assertTrue(listing.getPaging().containsKey(HttpConstants.HEADER_LINK_TYPE_NEXT), listing.getPaging()::toString);
+    assertTrue(listing.getPaging().containsKey(HttpConstants.HEADER_LINK_TYPE_PREV), listing.getPaging()::toString);
+    assertEquals("Clinical", listing.getCategoryName());
+    assertEquals(List.of(), listing.getCategoryPath());
+  }
+
+  /** A deep search and each page of a walk repeat the modification range they were asked for. */
+  @Test
+  void deepSearchesRepeatTheirModificationRange() throws Exception {
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(2, hit(0, "user-1|viewer"), hit(1, "user-1|viewer")));
+    ModifiedDateRange modified = new ModifiedDateRange(100L, 400L);
+
+    FolderServerNodeListResponse deep = service.searchDeep(context, "kidney", null, List.of("template"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0, URL, modified,
+        SearchSharingFilter.ALL);
+    DeepSearchPageResponse walk = service.searchDeepPage(context, "kidney", null, List.of("template"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 2, 4, 0, null, null, URL, modified,
+        SearchSharingFilter.ALL);
+
+    assertEquals(modified, deep.getRequest().getModified());
+    assertEquals(modified, walk.response().getRequest().getModified());
+    assertEquals(4, walk.response().getCurrentOffset());
   }
 
   /**
@@ -374,6 +474,24 @@ class NodeSearchingServiceTest {
                   "ownedBy": "https://metadatacenter.org/users/owner"},
          "users": ["%3$s"]}
         """.formatted(docId, TEMPLATE_ID, grant)));
+    hit.sortValues(new Object[]{1.0f, "cid-" + docId}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
+    return hit;
+  }
+
+  private FolderServerNodeListResponse search(List<String> resourceTypes) throws CedarException {
+    return service.search(context, "kidney", null, resourceTypes, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 10, 0, URL, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+  }
+
+  private static SearchHit typedHit(int docId, String type, String id, String grant, String parentFolderId) {
+    SearchHit hit = new SearchHit(docId);
+    String parent = parentFolderId == null ? "" : ", \"parentFolderId\": \"" + parentFolderId + "\"";
+    hit.sourceRef(new BytesArray("""
+        {"cid": "cid-%1$d",
+         "info": {"@id": "%2$s-%1$d", "resourceType": "%3$s", "schema:name": "Kidney %1$d",
+                  "ownedBy": "https://metadatacenter.org/users/owner"%5$s},
+         "users": ["%4$s"]}
+        """.formatted(docId, id, type, grant, parent)));
     hit.sortValues(new Object[]{1.0f, "cid-" + docId}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
     return hit;
   }

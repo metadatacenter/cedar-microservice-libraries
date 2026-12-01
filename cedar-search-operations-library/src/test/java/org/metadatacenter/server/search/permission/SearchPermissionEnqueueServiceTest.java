@@ -1,8 +1,11 @@
 package org.metadatacenter.server.search.permission;
 
 import org.junit.jupiter.api.Test;
+import org.metadatacenter.id.CedarFolderId;
+import org.metadatacenter.id.CedarTemplateId;
 import org.metadatacenter.server.queue.util.PermissionQueueService;
 import org.metadatacenter.server.search.SearchPermissionQueueEvent;
+import org.metadatacenter.server.search.SearchPermissionQueueEventType;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -31,6 +34,36 @@ class SearchPermissionEnqueueServiceTest {
     verify(outbox).append(any());
     verifyNoMoreInteractions(outbox);
     verifyNoInteractions(queue);
+  }
+
+  /**
+   * Every access change records the event that re-projects the resource it names, so the search
+   * index catches up with a move, a permission change or a group change.
+   */
+  @Test
+  void eachAccessChangeRecordsTheEventThatReprojectsItsResource() {
+    InMemoryOutbox outbox = new InMemoryOutbox();
+    SearchPermissionEnqueueService service = new SearchPermissionEnqueueService(mock(PermissionQueueService.class), outbox);
+    String folder = "https://repo.metadatacenter.org/folders/11111111-1111-1111-1111-111111111111";
+    String template = "https://repo.metadatacenter.org/templates/22222222-2222-2222-2222-222222222222";
+
+    service.resourceMoved(template);
+    service.resourcePermissionsChanged(CedarTemplateId.build(template));
+    service.folderMoved(folder);
+    service.folderPermissionsChanged(CedarFolderId.build(folder));
+    service.groupMembersUpdated("group-1");
+    service.groupDeleted("group-2");
+
+    List<String> recorded = outbox.pending(100).stream()
+        .map(entry -> entry.event().getEventType() + " " + entry.event().getId()).toList();
+    assertEquals(List.of(
+        SearchPermissionQueueEventType.RESOURCE_MOVED + " " + template,
+        SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED + " " + template,
+        SearchPermissionQueueEventType.FOLDER_MOVED + " " + folder,
+        SearchPermissionQueueEventType.FOLDER_PERMISSION_CHANGED + " " + folder,
+        SearchPermissionQueueEventType.GROUP_MEMBERS_UPDATED + " group-1",
+        SearchPermissionQueueEventType.GROUP_DELETED + " group-2"), recorded);
+    assertEquals(6, service.getPendingEventCount());
   }
 
   @Test

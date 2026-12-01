@@ -60,6 +60,14 @@ class IndexDocumentGraphFactsTest {
       assertEquals(JsonMapper.STRICT_MAPPER.valueToTree(scalar), JsonMapper.STRICT_MAPPER.valueToTree(batched));
       verifyNoInteractions(folders);
       assertEquals("parent", batched.getInfo().getParentFolderId());
+      // The document carries the access and categories search filters by, and the content of
+      // every artifact but a folder. A field with no value set carries no possible values.
+      assertEquals(List.of("user|viewer", "user|editor", "user|manager"), batched.getUsers());
+      assertEquals(List.of("group|viewer", "group|editor"), batched.getGroups());
+      assertEquals(NodeSharePermission.READ, batched.getComputedEverybodyPermission());
+      assertEquals(List.of("category"), batched.getCategories());
+      assertEquals(type == CedarResourceType.FOLDER ? null : fields, batched.getInfoFields());
+      assertEquals(null, batched.getPossibleValues());
     }
   }
 }

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.error.CedarErrorKey;
@@ -302,6 +303,18 @@ class CurrentUserPermissionUpdaterForSearchTest {
     assertTrue(output.getCapabilities().contains(ResourceCapability.CREATE_IN_FOLDER));
     assertTrue(output.getCapabilities().contains(ResourceCapability.COPY_INTO_FOLDER));
     assertFalse(output.isCanCopy());
+  }
+
+  /** A folder its manager may share offers to change its open view, in the direction it can go. */
+  @ParameterizedTest
+  @CsvSource({"false, ENABLE_OPENVIEW", "true, DISABLE_OPENVIEW"})
+  void aManagedFolderOffersToChangeItsOpenView(boolean open, ResourceAction expected) {
+    when(document.getUsers()).thenReturn(List.of(key(ResourceRole.MANAGER)));
+    when(info.getIsOpen()).thenReturn(open);
+
+    CurrentUserResourcePermissions output = updateFolder();
+
+    assertEquals(java.util.Set.of(expected), output.getAvailableActions());
   }
 
   @Test
