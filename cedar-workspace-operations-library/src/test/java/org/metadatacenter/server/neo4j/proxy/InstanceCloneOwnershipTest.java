@@ -100,6 +100,32 @@ class InstanceCloneOwnershipTest {
     }
   }
 
+  /**
+   * Once the compensating delete for a clone's job has begun, the clone may no longer register in the
+   * graph: its document is being deleted, so a registered node would point at nothing.
+   */
+  @Test
+  void aCloneWhoseCleanupHasBegunIsNotRegistered() {
+    try (var outbox = new org.metadatacenter.server.neo4j.ArtifactCreateCleanupOutbox(
+        GraphDatabase.driver(ScratchNeo4j.boltURI(), AuthTokens.none()), 0)) {
+      String job = outbox.prepare(org.metadatacenter.model.CedarResourceType.INSTANCE, "worker-clone");
+      outbox.created(job, "clone", "\"7\"");
+      try (var session = database.session()) {
+        session.run("MATCH (j:CedarArtifactCreateCleanup {jobId:$job}) SET j.cleanupStarted=true",
+            java.util.Map.of("job", job)).consume();
+      }
+      var copy = new FolderServerInstance();
+      copy.setId("clone"); copy.setName("Cloned instance"); copy.setCreatedByTotal(OWNER);
+      copy.setIsBasedOn(CedarTemplateId.build("new-template"));
+
+      RuntimeException refused = assertThrows(RuntimeException.class,
+          () -> new Repository().createInstanceCloneAsChildOfId(copy, SOURCE, DESTINATION, OWNER, job));
+
+      assertTrue(String.valueOf(refused.getMessage()).contains(job), refused::toString);
+      assertEquals(0, copies());
+    }
+  }
+
   @ParameterizedTest @ValueSource(strings = {"source", "destination"})
   void transferAfterEnumerationPreventsACloneForTheFormerOwner(String id) {
     try (var session = database.session()) { session.writeTransaction(tx -> { transfer(tx,id); return null; }); }

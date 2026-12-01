@@ -12,8 +12,10 @@ import org.metadatacenter.error.CedarErrorType;
 import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.SystemComponent;
 import org.metadatacenter.server.result.BackendCallResult;
+import org.metadatacenter.server.security.model.auth.CedarPermission;
 import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.user.CedarUserApiKey;
+import org.metadatacenter.server.security.model.user.CedarUserRole;
 import org.metadatacenter.server.security.model.user.CedarUserUIPreferences;
 import org.metadatacenter.server.security.model.user.SortDirection;
 import org.metadatacenter.server.security.model.user.ViewMode;
@@ -292,6 +294,84 @@ public class UserServiceContractTest {
     CedarUserId nobody = CedarUserId.build("https://metadatacenter.org/users/" + UUID.randomUUID());
     assertRefused(service.patchUser(nobody, patch(Map.of("uiPreferences.stylesheet", "high-contrast"))),
         CedarErrorType.NOT_FOUND, "a user that does not exist");
+  }
+
+  /** Registering a user answers with the user as it is now held. */
+  @ParameterizedTest
+  @MethodSource("implementations")
+  public void registeringAUserAnswersWithTheUserItHolds(Registrar registrar) {
+    UserService service = registrar.register(userWith(key("live", true)));
+    CedarUser another = userWith(key("live", true));
+
+    CedarUser registered = service.createUser(another);
+
+    Assertions.assertNotNull(registered, "registering a user must answer with it");
+    Assertions.assertEquals(another.getId(), registered.getId());
+    Assertions.assertEquals(another.getEmail(), registered.getEmail());
+    Assertions.assertEquals(another.getId(), service.findUser(another.getResourceId()).getId());
+  }
+
+  /**
+   * Each write to a user answers with the user as written, and a later read sees the same. The user
+   * server returns that answer to the caller, so an empty answer would hide a write that happened.
+   */
+  @ParameterizedTest
+  @MethodSource("implementations")
+  public void eachWriteToAUserAnswersWithTheUserAsWritten(Registrar registrar) {
+    CedarUser user = withProvisionedPreferences(userWith(key("live", true)));
+    UserService service = registrar.register(user);
+    CedarUserId id = user.getResourceId();
+    String home = "https://repo.metadatacenter.org/folders/" + UUID.randomUUID();
+    CedarUserUIPreferences preferences = withProvisionedPreferences(userWith()).getUiPreferences();
+    preferences.setStylesheet("high-contrast");
+
+    BackendCallResult<CedarUser> homed = service.setHomeFolderId(id, home);
+    BackendCallResult<CedarUser> roled = service.replaceRolesAndPermissions(id,
+        List.of(CedarUserRole.TEMPLATE_CREATOR), List.of(CedarPermission.TEMPLATE_CREATE.getPermissionName()));
+    BackendCallResult<CedarUser> styled = service.replaceUiPreferences(id, preferences);
+
+    Assertions.assertFalse(homed.isError());
+    Assertions.assertEquals(home, homed.getPayload().getHomeFolderId());
+    Assertions.assertFalse(roled.isError());
+    Assertions.assertEquals(List.of(CedarUserRole.TEMPLATE_CREATOR), roled.getPayload().getRoles());
+    Assertions.assertTrue(roled.getPayload().has(CedarPermission.TEMPLATE_CREATE));
+    Assertions.assertFalse(styled.isError());
+    Assertions.assertEquals("high-contrast", styled.getPayload().getUiPreferences().getStylesheet());
+    CedarUser stored = service.findUser(id);
+    Assertions.assertEquals(home, stored.getHomeFolderId());
+    Assertions.assertEquals(List.of(CedarUserRole.TEMPLATE_CREATOR), stored.getRoles());
+    Assertions.assertEquals("high-contrast", stored.getUiPreferences().getStylesheet());
+  }
+
+  @ParameterizedTest
+  @MethodSource("implementations")
+  public void aWriteToAUserThatDoesNotExistIsNotFound(Registrar registrar) {
+    UserService service = registrar.register(userWith(key("live", true)));
+    CedarUserId nobody = CedarUserId.build("https://metadatacenter.org/users/" + UUID.randomUUID());
+
+    assertRefused(service.setHomeFolderId(nobody, "https://repo.metadatacenter.org/folders/x"),
+        CedarErrorType.NOT_FOUND, "a home folder for a user that does not exist");
+    assertRefused(service.replaceRolesAndPermissions(nobody, List.of(), List.of()),
+        CedarErrorType.NOT_FOUND, "roles for a user that does not exist");
+    assertRefused(service.replaceUiPreferences(nobody, new CedarUserUIPreferences()),
+        CedarErrorType.NOT_FOUND, "preferences for a user that does not exist");
+  }
+
+  /** A regenerated key carries the moment it was regenerated, which the key list shows its owner. */
+  @ParameterizedTest
+  @MethodSource("implementations")
+  public void aRegeneratedKeyCarriesItsNewCreationDate(Registrar registrar) {
+    CedarUser user = userWith(key("live", true), key("rotated", true));
+    UserService service = registrar.register(user);
+    OffsetDateTime regenerated = OffsetDateTime.parse("2031-05-06T07:08:09Z");
+
+    BackendCallResult<CedarUser> result = service.regenerateApiKey(user.getResourceId(), idOf(user, "rotated"),
+        "rotated-" + UUID.randomUUID(), regenerated);
+
+    Assertions.assertFalse(result.isError());
+    Assertions.assertEquals(regenerated.toInstant(), keyNamed(result.getPayload(), "rotated").getCreationDate().toInstant());
+    Assertions.assertEquals(regenerated.toInstant(),
+        keyNamed(service.findUser(user.getResourceId()), "rotated").getCreationDate().toInstant());
   }
 
   private static void assertRefused(BackendCallResult<CedarUser> result, CedarErrorType expected, String what) {
