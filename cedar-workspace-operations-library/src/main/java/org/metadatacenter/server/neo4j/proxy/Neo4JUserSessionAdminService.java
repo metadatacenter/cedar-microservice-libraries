@@ -82,6 +82,8 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       addAdminToEverybody = true;
     } else {
       log.info("Everybody Group found");
+      // An admin user created above joins the group that already exists.
+      everybodyGroupId = everybody.getResourceId();
     }
 
     if (addAdminToEverybody) {
