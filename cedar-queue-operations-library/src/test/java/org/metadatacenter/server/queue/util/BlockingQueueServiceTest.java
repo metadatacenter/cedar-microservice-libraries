@@ -13,12 +13,16 @@ import org.metadatacenter.server.search.SearchPermissionQueueEventType;
 import org.metadatacenter.util.json.JsonMapper;
 import redis.clients.jedis.Jedis;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -269,6 +273,146 @@ class BlockingQueueServiceTest {
     assertEquals(1, permissionQueue.inFlightCount());
     assertTrue(permissionQueue.acknowledge(rawMessage));
     assertEquals(0, permissionQueue.inFlightCount());
+  }
+
+  /**
+   * Acknowledging reports whether a claim was removed. A message that is not in flight, because it
+   * was never claimed or was acknowledged already, removes nothing.
+   */
+  @Test
+  void acknowledgingAMessageThatIsNotInFlightReportsNothingRemoved() {
+    permissionQueue.enqueueEvent(
+        new SearchPermissionQueueEvent("done", SearchPermissionQueueEventType.RESOURCE_MOVED));
+    permissionQueue.initializeBlockingQueue();
+    String rawMessage = permissionQueue.waitForMessages().get(1);
+    assertTrue(permissionQueue.acknowledge(rawMessage));
+
+    assertFalse(permissionQueue.acknowledge(rawMessage), "a second acknowledgement removes nothing");
+    assertFalse(permissionQueue.acknowledge("{\"never\":\"claimed\"}"));
+    assertFalse(permissionQueue.acknowledge(null));
+  }
+
+  /** Only a message in flight can be parked. One that was never claimed stays out of the dead-letter queue. */
+  @Test
+  void aMessageThatIsNotInFlightCannotBeParked() {
+    permissionQueue.initializeBlockingQueue();
+
+    assertFalse(permissionQueue.deadLetter("{\"never\":\"claimed\"}"));
+    assertEquals(0, permissionQueue.deadLetterCount());
+  }
+
+  /**
+   * The clone queue tracks its own claims. A message this service never claimed, or no message at
+   * all, cannot be acknowledged or parked by it, and the dead-letter queue stays empty.
+   */
+  @Test
+  void theCloneQueueParksAndAcknowledgesOnlyWhatItClaimed() {
+    CloneInstancesQueueService cloneQueue = new CloneInstancesQueueService(config);
+    try {
+      cloneQueue.initializeBlockingQueue();
+
+      assertFalse(cloneQueue.acknowledge(null));
+      assertFalse(cloneQueue.deadLetter(null));
+      assertFalse(cloneQueue.deadLetter("{\"never\":\"claimed\"}"));
+      assertEquals(0, cloneQueue.deadLetterCount());
+    } finally {
+      cloneQueue.close();
+    }
+  }
+
+  /** A batch claim takes from zero to 512 messages, and refuses any other limit before claiming. */
+  @Test
+  void aBatchClaimTakesBetweenZeroAnd512Messages() {
+    permissionQueue.enqueueEvent(
+        new SearchPermissionQueueEvent("a", SearchPermissionQueueEventType.RESOURCE_MOVED));
+    permissionQueue.enqueueEvent(
+        new SearchPermissionQueueEvent("b", SearchPermissionQueueEventType.RESOURCE_MOVED));
+    permissionQueue.initializeBlockingQueue();
+
+    assertThrows(IllegalArgumentException.class, () -> permissionQueue.claimAvailableMessages(-1));
+    assertThrows(IllegalArgumentException.class, () -> permissionQueue.claimAvailableMessages(513));
+    assertEquals(List.of(), permissionQueue.claimAvailableMessages(0));
+    assertEquals(0, permissionQueue.inFlightCount(), "a refused or empty claim takes nothing");
+
+    assertEquals(List.of("a", "b"), permissionQueue.claimAvailableMessages(512).stream()
+        .map(BlockingQueueServiceTest::readEvent).map(SearchPermissionQueueEvent::getId).toList());
+    assertEquals(2, permissionQueue.inFlightCount());
+  }
+
+  /**
+   * An idle turn waits one interval before it returns, so a consumer looping on an empty queue does
+   * not keep Redis and a core busy.
+   */
+  @Test
+  void anIdleTurnWaitsBeforeItReturns() {
+    permissionQueue.initializeBlockingQueue();
+
+    long started = System.nanoTime();
+    assertEquals(List.of(), permissionQueue.waitForMessages());
+    long waitedMillis = Duration.ofNanos(System.nanoTime() - started).toMillis();
+
+    assertTrue(waitedMillis >= 900, "an idle turn returned after " + waitedMillis + " ms");
+  }
+
+  /** A shutdown interrupts the consumer. The idle turn ends at once and the interrupt stays set. */
+  @Test
+  void anInterruptedIdleTurnReturnsAndKeepsTheInterrupt() {
+    permissionQueue.initializeBlockingQueue();
+
+    Thread.currentThread().interrupt();
+    List<String> claimed;
+    try {
+      claimed = permissionQueue.waitForMessages();
+    } finally {
+      assertTrue(Thread.interrupted(), "the interrupt must be preserved for the caller's loop");
+    }
+    assertEquals(List.of(), claimed);
+  }
+
+  /**
+   * Interrupting a wait releases the connection the consumer holds. Before the consumer has one,
+   * there is nothing to release.
+   */
+  @Test
+  void interruptingAWaitReleasesTheHeldConnection() {
+    assertDoesNotThrow(() -> permissionQueue.interruptWait());
+
+    permissionQueue.initializeBlockingQueue();
+    assertEquals(1, permissionQueue.pool.getNumActive());
+
+    permissionQueue.interruptWait();
+    assertEquals(0, permissionQueue.pool.getNumActive());
+  }
+
+  @Test
+  void closingDisconnectsTheHeldConnection() {
+    permissionQueue.initializeBlockingQueue();
+    assertTrue(permissionQueue.blockingQueue.isConnected());
+
+    permissionQueue.close();
+
+    assertFalse(permissionQueue.blockingQueue.isConnected(), "the consumer's connection must not outlive the service");
+    permissionQueue = new PermissionQueueService(config);
+  }
+
+  /**
+   * Enqueueing runs on request threads, so the pool is a small bulkhead with a deadline on
+   * borrowing. Once eight connections are lent, the next request fails within the deadline instead
+   * of waiting for one to come back.
+   */
+  @Test
+  void anExhaustedPoolRefusesAnotherConnectionWithinItsDeadline() {
+    List<Jedis> lent = new ArrayList<>();
+    try {
+      for (int i = 0; i < 8; i++) {
+        lent.add(permissionQueue.pool.getResource());
+      }
+      assertTimeoutPreemptively(Duration.ofSeconds(5),
+          () -> assertThrows(Exception.class, () -> permissionQueue.pool.getResource()),
+          "a ninth borrower must be refused, not left waiting");
+    } finally {
+      lent.forEach(Jedis::close);
+    }
   }
 
   private static SearchPermissionQueueEvent readEvent(String json) {

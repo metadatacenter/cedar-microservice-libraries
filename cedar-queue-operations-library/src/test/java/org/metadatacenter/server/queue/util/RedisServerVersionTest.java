@@ -45,6 +45,18 @@ class RedisServerVersionTest {
     assertTrue(new RedisServerVersion(2, 6, 0).isAtLeast(new RedisServerVersion(2, 6, 0)));
     assertFalse(new RedisServerVersion(6, 0, 16).isAtLeast(new RedisServerVersion(6, 2, 0)));
     assertFalse(new RedisServerVersion(2, 5, 9).isAtLeast(new RedisServerVersion(2, 6, 0)));
+    assertFalse(new RedisServerVersion(5, 9, 9).isAtLeast(new RedisServerVersion(6, 0, 0)));
+    assertFalse(new RedisServerVersion(2, 6, 0).isAtLeast(new RedisServerVersion(2, 6, 1)));
+  }
+
+  @Test
+  void comparingTwoVersionsGivesTheSignOfTheirOrder() {
+    assertTrue(new RedisServerVersion(7, 0, 0).compareTo(new RedisServerVersion(6, 9, 9)) > 0);
+    assertTrue(new RedisServerVersion(6, 9, 9).compareTo(new RedisServerVersion(7, 0, 0)) < 0);
+    assertTrue(new RedisServerVersion(6, 2, 0).compareTo(new RedisServerVersion(6, 0, 16)) > 0);
+    assertTrue(new RedisServerVersion(6, 0, 16).compareTo(new RedisServerVersion(6, 0, 15)) > 0);
+    assertTrue(new RedisServerVersion(6, 0, 15).compareTo(new RedisServerVersion(6, 0, 16)) < 0);
+    assertEquals(0, new RedisServerVersion(6, 0, 16).compareTo(new RedisServerVersion(6, 0, 16)));
   }
 
   @Test
