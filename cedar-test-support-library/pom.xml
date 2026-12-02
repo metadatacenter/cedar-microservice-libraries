@@ -99,19 +99,8 @@
     </dependency>
 
     <dependency>
-      <groupId>org.neo4j.test</groupId>
-      <artifactId>neo4j-harness</artifactId>
-      <exclusions>
-        <!-- Neo4j drags in slf4j-nop to silence its own logging. It was inert under slf4j 1.7
-             (no 1.7-style StaticLoggerBinder), but with the slf4j 2.0 ServiceLoader binding that
-             Dropwizard 4 requires, slf4j-nop competes with logback as the SLF4JServiceProvider and
-             can win, leaving Dropwizard unable to acquire its LoggerContext at boot. Excluding it
-             lets logback be the sole provider. -->
-        <exclusion>
-          <groupId>org.slf4j</groupId>
-          <artifactId>slf4j-nop</artifactId>
-        </exclusion>
-      </exclusions>
+      <groupId>org.metadatacenter</groupId>
+      <artifactId>cedar-neo4j-harness-library</artifactId>
     </dependency>
     <dependency>
       <groupId>org.neo4j</groupId>
@@ -124,12 +113,6 @@
     <dependency>
       <groupId>org.neo4j</groupId>
       <artifactId>neo4j-configuration</artifactId>
-    </dependency>
-    <!-- Neo4j's LZ4 implementation, at the coordinates the project moved to. cedar-parent excludes
-         the old org.lz4 coordinates from the harness. See transitive.lz4.version there. -->
-    <dependency>
-      <groupId>at.yawk.lz4</groupId>
-      <artifactId>lz4-java</artifactId>
     </dependency>
 
     <!--
