@@ -494,10 +494,23 @@ public final class FakeOpenSearch implements AutoCloseable {
       ((ObjectNode) result.path("hits")).remove("total");
     }
     JsonNode source = request.path("_source");
+    List<Map.Entry<String, JsonNode>> named = new ArrayList<>();
+    namedQueries(request.path("query"), named);
     for (int i = 0; i < page.size(); i++) {
       ObjectNode hit = (ObjectNode) result.path("hits").path("hits").get(i);
       if (source.isBoolean() && !source.asBoolean()) {
         hit.remove("_source");
+      } else if (source.isObject()) {
+        hit.set("_source", included(source, page.get(i).getValue()));
+      }
+      ArrayNode matched = JSON.createArrayNode();
+      for (Map.Entry<String, JsonNode> query : named) {
+        if (matches(query.getValue(), page.get(i).getKey(), page.get(i).getValue())) {
+          matched.add(query.getKey());
+        }
+      }
+      if (!matched.isEmpty()) {
+        hit.set("matched_queries", matched);
       }
       if (!sort.isEmpty()) {
         ArrayNode values = hit.putArray("sort");
@@ -633,6 +646,58 @@ public final class FakeOpenSearch implements AutoCloseable {
       list.addObject().put("_index", index).put("_id", hit.getKey()).put("_score", 1.0).set("_source", hit.getValue());
     }
     return result;
+  }
+
+  /**
+   * The source a hit returns when a search names the fields it wants. Only top-level field names are
+   * understood, which is all the worker asks for, and anything else is refused rather than guessed at.
+   */
+  private static ObjectNode included(JsonNode source, ObjectNode document) {
+    if (!asArray(source.path("excludes")).isEmpty()) {
+      throw new UnsupportedOperationException("_source excludes: " + source);
+    }
+    ObjectNode kept = JSON.createObjectNode();
+    for (JsonNode field : asArray(source.path("includes"))) {
+      String name = field.asText();
+      if (name.contains(".") || name.contains("*")) {
+        throw new UnsupportedOperationException("a _source include that is not a top-level field: " + name);
+      }
+      if (document.has(name)) {
+        kept.set(name, document.get(name).deepCopy());
+      }
+    }
+    return kept;
+  }
+
+  /**
+   * Every query clause a search names, with its name. OpenSearch reports, for each hit, the names of the
+   * clauses that match it, wherever in the query they stand.
+   */
+  private static void namedQueries(JsonNode query, List<Map.Entry<String, JsonNode>> named) {
+    if (!query.isObject() || query.isEmpty()) {
+      return;
+    }
+    Map.Entry<String, JsonNode> only = query.fields().next();
+    JsonNode spec = only.getValue();
+    String name = spec.path("_name").asText(null);
+    if (name == null) {
+      // A term or match query carries its name beside the value, inside the field it reads.
+      for (JsonNode field : spec) {
+        if (field.isObject() && field.has("_name")) {
+          name = field.get("_name").asText();
+        }
+      }
+    }
+    if (name != null) {
+      named.add(Map.entry(name, query));
+    }
+    if (only.getKey().equals("bool")) {
+      for (String occurrence : List.of("must", "filter", "should", "must_not")) {
+        for (JsonNode clause : asArray(spec.path(occurrence))) {
+          namedQueries(clause, named);
+        }
+      }
+    }
   }
 
   // ---- queries -----------------------------------------------------------------------------------

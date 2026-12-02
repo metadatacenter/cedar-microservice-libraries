@@ -82,6 +82,26 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   /** One ledger for the process, since every worker opens contexts against the same cluster. */
   private static volatile OpenWalkLedger sharedOpenWalks;
 
+  /**
+   * The fields a search result is assembled from. A document's users and groups name every principal
+   * that may read it. A document shared with a large group lists thousands of keys and can weigh more
+   * than a megabyte, while a result reads only the searching user's own keys, which each hit reports by
+   * name instead ({@link #roleKeyProbe}). Without users and groups, a page of results weighs about as
+   * much as what it shows.
+   */
+  static final String[] RESULT_FIELDS = {"info", COMPUTED_EVERYBODY_PERMISSION};
+
+  /** The prefix of the name under which the role key probe asks about each of the searching user's keys. */
+  public static final String ROLE_KEY_QUERY = "role-key:";
+
+  /** What a page brings back for each hit it matches. */
+  enum Fetch {
+    /** The fields a result is assembled from, and which of the searching user's role keys the hit holds. */
+    RESULTS,
+    /** Nothing but the hit's sort values, which is all a skipped page is read for. */
+    POSITIONS
+  }
+
   public ElasticsearchPermissionEnabledContentSearchingWorker(OpensearchConfig config, RestHighLevelClient client) {
     this(config, client, sharedOpenWalks(config));
   }
@@ -118,8 +138,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
 
     try {
-      SearchSourceBuilder searchSourceBuilder =
-          getSearchSourceBuilder(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, modified, sharing);
+      SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
+          publicationStatus, categoryId, sortList, modified, sharing, Fetch.RESULTS);
       SearchRequest searchRequest = new SearchRequest(indexName).source(searchSourceBuilder);
 
       // Set pagination parameters
@@ -159,7 +179,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       pointInTimeId = openPointInTime();
 
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, Fetch.POSITIONS);
       searchSourceBuilder.trackTotalHits(true);
 
       // A point in time carries the indices it was opened on, and OpenSearch rejects a request naming both.
@@ -172,7 +192,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       long skipped = 0;
       while (skipped < offset) {
         int pageSize = (int) Math.min(deepPageSize, offset - skipped);
-        SearchHits hits = executePage(searchRequest, searchSourceBuilder, pageSize, false, searchAfter);
+        SearchHits hits = executePage(searchRequest, searchSourceBuilder, pageSize, searchAfter);
         if (totalCount < 0) {
           totalCount = hits.getTotalHits().value;
         }
@@ -189,7 +209,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         searchSourceBuilder.trackTotalHits(false);
       }
 
-      SearchHits hits = executePage(searchRequest, searchSourceBuilder, limit, true, searchAfter);
+      // The requested page is the one page that brings results back, so it alone is asked for them.
+      SearchSourceBuilder resultsSource = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, Fetch.RESULTS);
+      resultsSource.trackTotalHits(totalCount < 0);
+      SearchHits hits = executePage(new SearchRequest().source(resultsSource), resultsSource, limit, searchAfter);
       if (totalCount < 0) {
         totalCount = hits.getTotalHits().value;
       }
@@ -233,13 +257,13 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     try {
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing);
+          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, Fetch.RESULTS);
       // Only the first page counts the result set. Every page after it is handed the total the walk
       // began with, which is also what makes the pages agree with each other.
       searchSourceBuilder.trackTotalHits(walkStarts);
       SearchRequest searchRequest = new SearchRequest().source(searchSourceBuilder);
 
-      SearchHits hits = executePage(searchRequest, searchSourceBuilder, limit, true, searchAfter);
+      SearchHits hits = executePage(searchRequest, searchSourceBuilder, limit, searchAfter);
       SearchResponseResult result = new SearchResponseResult();
       if (walkStarts) {
         result.setTotalCount(hits.getTotalHits().value);
@@ -285,9 +309,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                          List<String> resourceTypes, ResourceVersionFilter version,
                                                          ResourcePublicationStatusFilter publicationStatus,
                                                          String categoryId, List<String> sortList,
-                                                         String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
-    SearchSourceBuilder searchSourceBuilder =
-        getSearchSourceBuilder(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, modified, sharing);
+                                                         String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                                         Fetch fetch) throws CedarProcessingException {
+    SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
+        publicationStatus, categoryId, sortList, modified, sharing, fetch);
     searchSourceBuilder.pointInTimeBuilder(new PointInTimeBuilder(pointInTimeId).setKeepAlive(pointInTimeKeepAlive));
     return searchSourceBuilder;
   }
@@ -321,9 +346,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   private SearchHits executePage(SearchRequest searchRequest, SearchSourceBuilder searchSourceBuilder, int size,
-                                 boolean withDocuments, Object[] searchAfter) throws IOException {
+                                 Object[] searchAfter) throws IOException {
     searchSourceBuilder.size(size);
-    searchSourceBuilder.fetchSource(withDocuments);
     if (searchAfter != null) {
       searchSourceBuilder.searchAfter(searchAfter);
     }
@@ -337,7 +361,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                      ResourceVersionFilter version,
                                                      ResourcePublicationStatusFilter publicationStatus,
                                                      String categoryId, List<String> sortList, ModifiedDateRange modified,
-                                                     SearchSharingFilter sharing) throws CedarProcessingException {
+                                                     SearchSharingFilter sharing, Fetch fetch) throws CedarProcessingException {
 
     SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();
 
@@ -441,6 +465,12 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       if (modified.before() != null) range.lt(modified.before());
       mainQuery.filter(range);
     }
+    if (fetch == Fetch.RESULTS) {
+      mainQuery.filter(roleKeyProbe(userId));
+      searchSourceBuilder.fetchSource(RESULT_FIELDS, null);
+    } else {
+      searchSourceBuilder.fetchSource(false);
+    }
     searchSourceBuilder.query(mainQuery);
 
     // Sort by field
@@ -468,6 +498,32 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     searchSourceBuilder.sort(SortBuilders.fieldSort(DOCUMENT_CEDAR_ID).order(SortOrder.ASC));
     return searchSourceBuilder;
+  }
+
+  /**
+   * A filter that every document passes, with each key that can give the searching user a role named
+   * inside it. OpenSearch then reports, for every hit, which of the named keys the hit's users hold. The
+   * filter changes neither which documents match nor how they score, and a result reads its role from
+   * these keys, so the users list itself never has to travel with the result.
+   */
+  private static QueryBuilder roleKeyProbe(String userId) {
+    BoolQueryBuilder probe = QueryBuilders.boolQuery().should(QueryBuilders.matchAllQuery());
+    for (String key : accessibleRoleKeys(userId, ResourceRole.VIEWER)) {
+      probe.should(QueryBuilders.termQuery(USERS, key).queryName(ROLE_KEY_QUERY + key));
+    }
+    return probe;
+  }
+
+  /** The searching user's role keys that a hit's users hold, as the role key probe reported them. */
+  public static List<String> roleKeys(SearchHit hit) {
+    String[] matched = hit.getMatchedQueries();
+    if (matched == null) {
+      return List.of();
+    }
+    return java.util.Arrays.stream(matched)
+        .filter(name -> name.startsWith(ROLE_KEY_QUERY))
+        .map(name -> name.substring(ROLE_KEY_QUERY.length()))
+        .toList();
   }
 
   private boolean enclosedByQuotes(String keyword) {

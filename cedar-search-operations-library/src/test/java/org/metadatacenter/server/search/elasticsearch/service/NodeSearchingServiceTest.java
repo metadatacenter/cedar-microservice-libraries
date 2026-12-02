@@ -28,6 +28,7 @@ import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.search.elasticsearch.FakeOpenSearch;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
+import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
 import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
@@ -152,7 +153,7 @@ class NodeSearchingServiceTest {
   @Test
   void eachResultCarriesWhatTheSearchingUserMayDoWithIt() throws Exception {
     when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
-        .thenReturn(response(2, hit(0, "user-1|editor"), hit(1, "user-2|manager")));
+        .thenReturn(response(2, hit(0, "user-1|editor"), hit(1, null)));
 
     FolderServerNodeListResponse listing = page(null, 0, 0, null).response();
 
@@ -162,7 +163,7 @@ class NodeSearchingServiceTest {
     assertTrue(results.get(0).getCurrentUserPermissions().isCanEdit());
     assertFalse(results.get(0).getCurrentUserPermissions().isCanWrite());
     assertEquals(null, results.get(1).getCurrentUserPermissions().getRole(),
-        "another user's grant gives the searching user nothing");
+        "a result that holds none of the searching user's keys gives the searching user nothing");
     assertFalse(results.get(1).getCurrentUserPermissions().isCanRead());
     assertEquals("kidney", listing.getRequest().getQ());
   }
@@ -347,6 +348,41 @@ class NodeSearchingServiceTest {
   }
 
   /**
+   * A result's role comes from the searching user's own keys, which the cluster reports by name, and
+   * not from the document's users list, which the answer leaves out. The role is the same on every
+   * kind of search and however many other principals the list names.
+   */
+  @Test
+  void aResultsRoleComesFromTheSearchersOwnKeysHoweverLongTheUsersList() throws Exception {
+    startCluster();
+    List<String> crowd = new java.util.ArrayList<>();
+    for (int i = 0; i < 2000; i++) {
+      crowd.add("https://metadatacenter.org/users/member-" + i + "|manager");
+    }
+    List<String> withReader = new java.util.ArrayList<>(crowd);
+    withReader.addAll(List.of("user-1|editor", "user-1|viewer"));
+    indexGranted("Kidney Crowded", null, withReader);
+    indexGranted("Kidney Everybody", "write", crowd);
+
+    List<FolderServerNodeListResponse> listings = List.of(
+        clusterService.search(context, "kidney", null, List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0, URL, ModifiedDateRange.ALL,
+            SearchSharingFilter.ALL),
+        clusterService.searchDeep(context, "kidney", null, List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0, URL, ModifiedDateRange.ALL,
+            SearchSharingFilter.ALL),
+        clusterPage(null, 0, 0, null).response());
+
+    for (FolderServerNodeListResponse listing : listings) {
+      List<? extends FolderServerResourceExtract> results = listing.getResources();
+      assertEquals(List.of("Kidney Crowded", "Kidney Everybody"), names(listing));
+      assertSame(ResourceRole.EDITOR, results.get(0).getCurrentUserPermissions().getRole());
+      assertSame(ResourceRole.MANAGER, results.get(1).getCurrentUserPermissions().getRole(),
+          "a resource everybody may write gives the searching user the manager's role, as before");
+    }
+  }
+
+  /**
    * A search reads the Boolean grammar and the quotes a user writes, and every other character as
    * literal text. A slash would otherwise open a regular expression in the cluster's query_string
    * grammar, and malformed grammar is the caller's error rather than the server's.
@@ -428,14 +464,17 @@ class NodeSearchingServiceTest {
 
   /** Indexes a template under its name, granted to one principal or shared with everybody. */
   private void index(String name, String grant, String everybodyPermission) throws Exception {
+    indexGranted(name, everybodyPermission, grant == null ? List.of() : List.of(grant));
+  }
+
+  /** Indexes a template under its name, with the given users list, and shared with everybody or not. */
+  private void indexGranted(String name, String everybodyPermission, List<String> grants) throws Exception {
     String cid = "cid-" + name.toLowerCase(Locale.ROOT).replace(' ', '-');
     ObjectNode document = new ObjectMapper().createObjectNode().put("cid", cid);
     document.putObject("info").put("@id", TEMPLATE_ID + "-" + cid).put("resourceType", "template")
         .put("schema:name", name).put("ownedBy", "https://metadatacenter.org/users/owner");
     ArrayNode users = document.putArray("users");
-    if (grant != null) {
-      users.add(grant);
-    }
+    grants.forEach(users::add);
     if (everybodyPermission != null) {
       document.put("computedEverybodyPermission", everybodyPermission);
     }
@@ -466,16 +505,24 @@ class NodeSearchingServiceTest {
         "https://resource.metadatacenter.orgx/search-deep", ModifiedDateRange.ALL, SearchSharingFilter.ALL);
   }
 
-  private static SearchHit hit(int docId, String grant) {
+  /**
+   * A hit as OpenSearch answers a results page: the fields a result is built from, and the one role key
+   * of the searching user that the hit's users hold, or none.
+   */
+  private static SearchHit hit(int docId, String roleKey) {
     SearchHit hit = new SearchHit(docId);
     hit.sourceRef(new BytesArray("""
-        {"cid": "cid-%1$d",
-         "info": {"@id": "%2$s-%1$d", "resourceType": "template", "schema:name": "Kidney %1$d",
-                  "ownedBy": "https://metadatacenter.org/users/owner"},
-         "users": ["%3$s"]}
-        """.formatted(docId, TEMPLATE_ID, grant)));
+        {"info": {"@id": "%2$s-%1$d", "resourceType": "template", "schema:name": "Kidney %1$d",
+                  "ownedBy": "https://metadatacenter.org/users/owner"}}
+        """.formatted(docId, TEMPLATE_ID)));
+    reportRoleKey(hit, roleKey);
     hit.sortValues(new Object[]{1.0f, "cid-" + docId}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
     return hit;
+  }
+
+  private static void reportRoleKey(SearchHit hit, String roleKey) {
+    hit.matchedQueries(roleKey == null ? new String[0]
+        : new String[]{ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY + roleKey});
   }
 
   private FolderServerNodeListResponse search(List<String> resourceTypes) throws CedarException {
@@ -483,15 +530,14 @@ class NodeSearchingServiceTest {
         ResourcePublicationStatusFilter.ALL, null, null, 10, 0, URL, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
   }
 
-  private static SearchHit typedHit(int docId, String type, String id, String grant, String parentFolderId) {
+  private static SearchHit typedHit(int docId, String type, String id, String roleKey, String parentFolderId) {
     SearchHit hit = new SearchHit(docId);
     String parent = parentFolderId == null ? "" : ", \"parentFolderId\": \"" + parentFolderId + "\"";
     hit.sourceRef(new BytesArray("""
-        {"cid": "cid-%1$d",
-         "info": {"@id": "%2$s-%1$d", "resourceType": "%3$s", "schema:name": "Kidney %1$d",
-                  "ownedBy": "https://metadatacenter.org/users/owner"%5$s},
-         "users": ["%4$s"]}
-        """.formatted(docId, id, type, grant, parent)));
+        {"info": {"@id": "%2$s-%1$d", "resourceType": "%3$s", "schema:name": "Kidney %1$d",
+                  "ownedBy": "https://metadatacenter.org/users/owner"%4$s}}
+        """.formatted(docId, id, type, parent)));
+    reportRoleKey(hit, roleKey);
     hit.sortValues(new Object[]{1.0f, "cid-" + docId}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
     return hit;
   }

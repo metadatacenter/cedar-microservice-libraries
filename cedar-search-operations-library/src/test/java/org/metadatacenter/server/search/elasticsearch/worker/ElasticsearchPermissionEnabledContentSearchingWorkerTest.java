@@ -1,6 +1,9 @@
 package org.metadatacenter.server.search.elasticsearch.worker;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.lucene.search.TotalHits;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -683,6 +686,119 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertEquals(List.of(List.of("pit-carried")), deletedPointsInTime());
   }
 
+  /** Every key that can give user-1 a role on a resource, in the order the probe names them. */
+  private static final List<String> USER_1_ROLE_KEYS =
+      List.of("user-1|viewer", "user-1|editor", "user-1|manager", "user-1|read", "user-1|write");
+
+  /**
+   * A page that returns results asks only for the fields a result is assembled from, so a document
+   * whose users list names thousands of principals weighs no more in the answer than any other. Each of
+   * the searching user's role keys is named in the request, so each hit reports which of them it holds.
+   */
+  @Test
+  void everyPageThatReturnsResultsAsksForTheResultFieldsAndTheSearchersRoleKeys() throws Exception {
+    List<Page> pages = deepPages(response(2, hit(0), hit(1)), response(2, hit(0), hit(1)),
+        response(2, hit(0), hit(1)));
+
+    worker.search(requestContext, "kidney", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    worker.searchDeep(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    worker.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+
+    assertEquals(3, pages.size());
+    for (Page page : pages) {
+      assertEquals(List.of("info", "computedEverybodyPermission"), page.includes(), page.source());
+      assertEquals(USER_1_ROLE_KEYS, probedRoleKeys(page.source()), page.source());
+    }
+  }
+
+  /**
+   * The probe is a filter every document passes: a clause that matches everything, beside one term
+   * query per key. It therefore narrows nothing, and a filter never contributes to a hit's score.
+   */
+  @Test
+  void theRoleKeyProbeIsTheLastFilterAndEveryDocumentPassesIt() throws Exception {
+    executeSearch("kidney", List.of("template"), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 10, 0);
+
+    JsonNode filters = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/filter");
+    JsonNode probe = filters.get(filters.size() - 1).get("bool");
+    assertTrue(probe.has("should") && !probe.has("must") && !probe.has("filter") && !probe.has("must_not"),
+        probe::toString);
+    JsonNode should = probe.get("should");
+    assertTrue(should.get(0).has("match_all"), probe::toString);
+    assertEquals(USER_1_ROLE_KEYS.size() + 1, should.size(), probe::toString);
+    for (int i = 1; i < should.size(); i++) {
+      JsonNode term = should.get(i).at("/term/users");
+      assertEquals(ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY + term.get("value").asText(),
+          term.get("_name").asText(), "each clause is named after the key it asks about");
+    }
+  }
+
+  /**
+   * A skipped page is read only for where it ends, so it asks for no fields and names no keys. The page
+   * that returns results asks the same query in the same order, with the probe added.
+   */
+  @Test
+  void deepSearchSkipsRowsWithoutTheirFieldsAndAsksTheRequestedPageTheSameQueryWithTheProbe() throws Exception {
+    List<Page> pages = deepPages(response(7, hit(0), hit(1), hit(2)), response(7, hit(3), hit(4)),
+        response(7, hit(5), hit(6)));
+
+    worker.searchDeep(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of("name"), 2, 5, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL);
+
+    assertEquals(List.of(List.of(), List.of(), USER_1_ROLE_KEYS),
+        pages.stream().map(page -> probedRoleKeys(page.source())).toList());
+    assertEquals(List.of(List.of(), List.of(), List.of("info", "computedEverybodyPermission")),
+        pages.stream().map(Page::includes).toList());
+
+    JsonNode skipped = new ObjectMapper().readTree(pages.get(1).source());
+    JsonNode requested = new ObjectMapper().readTree(pages.get(2).source());
+    ObjectNode requestedBool = (ObjectNode) requested.at("/query/bool");
+    ArrayNode requestedFilters = (ArrayNode) requestedBool.get("filter");
+    requestedFilters.remove(requestedFilters.size() - 1);
+    if (requestedFilters.isEmpty()) {
+      // A query with no filters leaves the filter clause out rather than writing an empty one.
+      requestedBool.remove("filter");
+    }
+    assertEquals(skipped.get("query"), requested.get("query"),
+        "without its probe, the requested page asks exactly what the skipped pages asked");
+    assertEquals(skipped.get("sort"), requested.get("sort"));
+    assertEquals(skipped.get("pit"), requested.get("pit"));
+  }
+
+  @Test
+  void aHitsRoleKeysAreTheProbeClausesItMatchedAndNothingElse() {
+    SearchHit matched = hit(0);
+    matched.matchedQueries(new String[]{ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY
+        + "user-1|editor", "another-named-query", ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY
+        + "user-1|read"});
+
+    // OpenSearch keeps a hit's matched queries by name, in no particular order.
+    assertEquals(java.util.Set.of("user-1|editor", "user-1|read"),
+        java.util.Set.copyOf(ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(matched)));
+    assertEquals(List.of(), ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(hit(1)),
+        "a hit that matched no probe clause holds none of the searching user's keys");
+  }
+
+  /** The keys the role key probe names anywhere in a request, without their prefix, in request order. */
+  private static List<String> probedRoleKeys(String source) {
+    List<String> keys = new ArrayList<>();
+    try {
+      new ObjectMapper().readTree(source).findValues("_name").forEach(name -> {
+        if (name.asText().startsWith(ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY)) {
+          keys.add(name.asText().substring(ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY.length()));
+        }
+      });
+    } catch (IOException e) {
+      throw new IllegalStateException(e);
+    }
+    return keys;
+  }
+
   private ElasticsearchPermissionEnabledContentSearchingWorker boundedWorker(java.util.function.Supplier<Instant> clock)
       throws Exception {
     return new ElasticsearchPermissionEnabledContentSearchingWorker(config(), client,
@@ -728,13 +844,15 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
       SearchSourceBuilder source = request.source();
       seen.add(new Page(request.indices(), source.size(),
           source.fetchSource() == null || source.fetchSource().fetchSource(),
+          source.fetchSource() == null ? List.of() : List.of(source.fetchSource().includes()),
           source.searchAfter(), source.toString()));
       return remaining.poll();
     }).when(client).search(any(SearchRequest.class), any(RequestOptions.class));
     return seen;
   }
 
-  private record Page(String[] indices, int size, boolean fetchesDocuments, Object[] searchAfter, String source) {
+  private record Page(String[] indices, int size, boolean fetchesDocuments, List<String> includes,
+                      Object[] searchAfter, String source) {
   }
 
   private SearchResponseResult executeSearch(String query, List<String> resourceTypes, ResourceVersionFilter version,
