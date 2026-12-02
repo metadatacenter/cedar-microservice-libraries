@@ -100,13 +100,37 @@ class CedarParameterReadingTest {
   }
 
   @Test
-  void aNullInPlaceParameterIsMissingNullAndEmpty() {
+  void aNullInPlaceParameterIsPresentAndNull() {
     CedarParameter parameter = new CedarInPlaceParameter("id", null);
 
-    assertTrue(parameter.isMissing());
+    assertFalse(parameter.isMissing());
     assertTrue(parameter.isNull());
+    assertTrue(parameter.isPresentAndNull());
     assertTrue(parameter.isEmpty());
     assertNull(parameter.stringValue());
+    assertFalse(parameter.booleanValue());
+  }
+
+  /**
+   * A resource supplies an in-place parameter itself, so no in-place parameter is absent. A null,
+   * blank or present value leaves it present.
+   */
+  @Test
+  void anInPlaceParameterIsNeverMissing() {
+    for (Object value : new Object[]{null, "", " ", "value", 42}) {
+      CedarParameter parameter = new CedarInPlaceParameter("id", value);
+      assertFalse(parameter.isMissing(), "value " + value);
+      assertEquals(value == null, parameter.isPresentAndNull(), "value " + value);
+      assertEquals(value == null, parameter.isNull(), "value " + value);
+    }
+  }
+
+  @Test
+  void anInPlaceParameterReadsANonStringValueAsItsText() {
+    CedarParameter parameter = new CedarInPlaceParameter("version", 42);
+
+    assertEquals("42", parameter.stringValue());
+    assertFalse(parameter.isEmpty());
   }
 
   @Test
