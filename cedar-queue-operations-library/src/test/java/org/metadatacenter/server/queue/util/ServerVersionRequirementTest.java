@@ -1,5 +1,6 @@
 package org.metadatacenter.server.queue.util;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -26,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * protocol answers PING and reports whatever version a test gives it. Every other command it
  * acknowledges with OK.
  */
+@Tag("integration")
 @Timeout(30)
 class ServerVersionRequirementTest {
 
