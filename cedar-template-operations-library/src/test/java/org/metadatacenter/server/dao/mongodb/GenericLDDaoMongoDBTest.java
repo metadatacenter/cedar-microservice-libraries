@@ -167,6 +167,51 @@ class GenericLDDaoMongoDBTest {
     assertThrows(MongoWriteException.class, () -> dao.create(submitted));
   }
 
+  /**
+   * Two processes can provision the ledger entry of a legacy identifier at once, and the loser's upsert
+   * fails on the duplicate key. The entry then exists, so the loser records its revision there; any
+   * other write error is not that race and propagates.
+   */
+  @Test
+  void aLedgerEntryProvisionedConcurrentlyIsUpdatedInPlace() throws Exception {
+    MongoCollection<Document> history = conditionalDeleteOfOneDocument();
+    when(history.updateOne(any(Bson.class), any(Bson.class), any(com.mongodb.client.model.UpdateOptions.class)))
+        .thenThrow(new MongoWriteException(new WriteError(11000, "E11000 duplicate key", new BsonDocument()),
+            new ServerAddress()));
+    GenericLDDaoMongoDB dao = new GenericLDDaoMongoDB(client, "test-db", "artifacts");
+
+    dao.delete("artifact-id", 4L);
+
+    verify(history).updateOne(any(Bson.class), any(Bson.class));
+  }
+
+  @Test
+  void aLedgerWriteErrorOtherThanTheRaceIsRaised() throws Exception {
+    MongoCollection<Document> history = conditionalDeleteOfOneDocument();
+    when(history.updateOne(any(Bson.class), any(Bson.class), any(com.mongodb.client.model.UpdateOptions.class)))
+        .thenThrow(new MongoWriteException(new WriteError(121, "Document failed validation", new BsonDocument()),
+            new ServerAddress()));
+    GenericLDDaoMongoDB dao = new GenericLDDaoMongoDB(client, "test-db", "artifacts");
+
+    assertThrows(MongoWriteException.class, () -> dao.delete("artifact-id", 4L));
+  }
+
+  private MongoClient client;
+
+  /** A store whose conditional delete removes the one document it names; returns its ledger collection. */
+  @SuppressWarnings("unchecked")
+  private MongoCollection<Document> conditionalDeleteOfOneDocument() {
+    client = mock(MongoClient.class);
+    MongoDatabase database = mock(MongoDatabase.class);
+    MongoCollection<Document> collection = mock(MongoCollection.class);
+    MongoCollection<Document> history = mock(MongoCollection.class);
+    when(client.getDatabase("test-db")).thenReturn(database);
+    when(database.getCollection("artifacts")).thenReturn(collection);
+    when(database.getCollection("artifacts_revision_history")).thenReturn(history);
+    when(collection.deleteOne(any(Bson.class))).thenReturn(DeleteResult.acknowledged(1L));
+    return history;
+  }
+
   /*
    * Since release 2.9.25 the shared JSON policy reads a fractional number as a BigDecimal, which the driver
    * stores as a Decimal128. Rendered as extended JSON, that came back as {"$numberDecimal": "1E-7"}: an

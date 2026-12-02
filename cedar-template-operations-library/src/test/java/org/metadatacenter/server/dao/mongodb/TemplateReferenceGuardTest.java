@@ -269,14 +269,15 @@ class TemplateReferenceGuardTest {
         reservation("gone", "i-gone", 3),
         reservation("still-possible", "i-current", 3),
         reservation("unversioned", "i-unversioned", 0),
-        reservation("insert", "i-new", -1)),
+        reservation("insert", "i-new", -1),
+        reservation("unversioned-edited", "i-unversioned-edited", 0)),
         Map.of("i-settled", instanceAt(3L), "i-moved", instanceAt(4L), "i-current", instanceAt(3L),
-            "i-unversioned", instanceAt(null)));
+            "i-unversioned", instanceAt(null), "i-unversioned-edited", instanceAt(1L)));
     when(reservations.countDocuments(any(Bson.class))).thenReturn(3L);
 
     assertThrows(ArtifactRevisionConflictException.class, () -> guard.delete(TEMPLATE_ID, 5, dao));
 
-    assertEquals(List.of("settled", "moved-on", "gone"), deletedReservationIds());
+    assertEquals(List.of("settled", "moved-on", "gone", "unversioned-edited"), deletedReservationIds());
   }
 
   private void templateIsWritable(boolean writable) {
