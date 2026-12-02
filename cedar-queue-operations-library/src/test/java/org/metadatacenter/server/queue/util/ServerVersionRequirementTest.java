@@ -77,7 +77,7 @@ class ServerVersionRequirementTest {
 
     StubRedis(String serverSection) throws IOException {
       this.serverSection = "# Server\r\n" + serverSection;
-      listener = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+      listener = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
       acceptor = new Thread(this::accept, "queue-test-stub-redis");
       acceptor.setDaemon(true);
       acceptor.start();
