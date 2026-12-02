@@ -118,10 +118,6 @@ public final class EmbeddedCedarMongo {
   }
 
   /**
-   * Stops the child process synchronously. The JUnit launcher-session listener calls this after the
-   * suite; the JVM shutdown hook is the fallback outside a launcher session.
-   */
-  /**
    * Creates the unique `@id` index on each artifact collection, which also creates the collection.
    * Repeating it with the same options is a no-op, so a restarted server pays nothing.
    */
@@ -132,6 +128,10 @@ public final class EmbeddedCedarMongo {
     }
   }
 
+  /**
+   * Stops the child process synchronously. The JUnit launcher-session listener calls this after the
+   * suite; the JVM shutdown hook is the fallback outside a launcher session.
+   */
   static synchronized void stop() {
     if (running == null) {
       return;
