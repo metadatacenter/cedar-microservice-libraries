@@ -17,6 +17,11 @@ class ArtifactCountsTest {
     assertEquals(Long.MAX_VALUE, counts.instance);
   }
 
+  @Test void anEmptyStoreCountsZeroOfEveryKind() throws Exception {
+    var counts = ArtifactCounts.read(response(200, "{\"field\":0,\"element\":0,\"template\":0,\"instance\":0}"));
+    assertEquals(List.of(0L, 0L, 0L, 0L), List.of(counts.field, counts.element, counts.template, counts.instance));
+  }
+
   @Test void refusesPartialMalformedAndFailedResponses() {
     for (String body : List.of("", "null", "[]", "{}", "not json",
         "{\"field\":-1,\"element\":0,\"template\":0,\"instance\":0}",

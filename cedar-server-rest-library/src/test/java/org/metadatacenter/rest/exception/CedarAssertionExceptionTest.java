@@ -6,8 +6,11 @@ import org.metadatacenter.error.CedarAssertionResult;
 import org.metadatacenter.error.CedarErrorPack;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.http.CedarResponseStatus;
+import org.metadatacenter.operation.CedarOperationDescriptor;
+import org.metadatacenter.operation.CedarOperations;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -46,5 +49,17 @@ class CedarAssertionExceptionTest {
   void explicitBadRequestStillWorks() {
     assertEquals(CedarResponseStatus.BAD_REQUEST,
         new CedarAssertionException("a bad limit").badRequest().getErrorPack().getStatus());
+  }
+
+  @Test
+  @DisplayName("An assertion names the operation it failed in, and keeps the result's own when given none")
+  void theFailedOperationIsCarried() {
+    CedarOperationDescriptor lookup = CedarOperations.lookup(String.class, "id", "t1");
+    CedarOperationDescriptor create = CedarOperations.create(String.class, "id", "t2");
+    CedarAssertionResult result = new CedarAssertionResult("no such template");
+    result.getErrorPack().operation(lookup);
+
+    assertSame(lookup, new CedarAssertionException(result, null).getErrorPack().getOperation());
+    assertSame(create, new CedarAssertionException(result, create).getErrorPack().getOperation());
   }
 }

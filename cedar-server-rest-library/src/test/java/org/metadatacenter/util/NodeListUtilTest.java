@@ -14,6 +14,7 @@ import org.metadatacenter.model.folderserver.extract.FolderServerFolderExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerTemplateExtract;
 import org.metadatacenter.model.request.NodeListQueryType;
+import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.NodeListRequest;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.server.FolderServiceSession;
@@ -88,6 +89,14 @@ class NodeListUtilTest {
     assertEquals(limit, request.getLimit());
     assertEquals(offset, request.getOffset());
     assertSame(sort, request.getSort());
+  }
+
+  @Test
+  void theModifiedWindowOfTheQueryIsCarriedIntoTheRequest() {
+    ModifiedDateRange window = new ModifiedDateRange(1_000L, 2_000L);
+    when(query.getModified()).thenReturn(window);
+
+    assertEquals(window, NodeListUtil.buildNodeListRequest(query).getModified());
   }
 
   @Test
