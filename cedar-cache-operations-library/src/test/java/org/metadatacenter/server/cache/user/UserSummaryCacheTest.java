@@ -161,4 +161,49 @@ public class UserSummaryCacheTest {
     assertNull(UserSummaryCache.getInstance().getUser(null));
     assertEquals(0, loader.asked.size(), "a null id must not reach the loader");
   }
+
+  /**
+   * A loader that fails, rather than answering null, is remembered too. An unreachable user server
+   * fails this way, and it is the case the window exists for: each attempt waits out a socket timeout.
+   */
+  @Test
+  public void aLoaderThatThrowsIsRememberedAsUnresolvable() {
+    List<String> asked = new CopyOnWriteArrayList<>();
+    UserSummaryCache.buildForTesting(id -> {
+      asked.add(id);
+      throw new IllegalStateException("the user server is unreachable");
+    }, clock, RETENTION_SECONDS);
+
+    assertNull(UserSummaryCache.getInstance().getUser(ID), "a failed lookup has no summary");
+    assertNull(UserSummaryCache.getInstance().getUser(ID));
+    assertEquals(1, asked.size(), "an unchecked failure must not be retried inside the window");
+  }
+
+  /** The same holds for a checked failure, which Guava reports through a different exception. */
+  @Test
+  public void aLoaderThatThrowsACheckedExceptionIsRememberedAsUnresolvable() {
+    List<String> asked = new CopyOnWriteArrayList<>();
+    UserSummaryCache.buildForTesting(id -> {
+      asked.add(id);
+      throw new java.io.IOException("read timed out");
+    }, clock, RETENTION_SECONDS);
+
+    assertNull(UserSummaryCache.getInstance().getUser(ID), "a failed lookup has no summary");
+    assertNull(UserSummaryCache.getInstance().getUser(ID));
+    assertEquals(1, asked.size(), "a checked failure must not be retried inside the window");
+  }
+
+  /** The statistics count what the cache answered and what it had to load. */
+  @Test
+  public void theStatisticsCountHitsAndLoads() {
+    RecordingLoader loader = new RecordingLoader(summary(ID, "Test User"));
+    UserSummaryCache.buildForTesting(loader, clock, RETENTION_SECONDS);
+
+    UserSummaryCache.getInstance().getUser(ID);
+    UserSummaryCache.getInstance().getUser(ID);
+    UserSummaryCache.getInstance().getUser(ID);
+
+    assertEquals(1, UserSummaryCache.getInstance().getStats().missCount());
+    assertEquals(2, UserSummaryCache.getInstance().getStats().hitCount());
+  }
 }
