@@ -52,17 +52,21 @@ public class CedarInPlaceParameter extends CedarParameterNoun {
 
   @Override
   public boolean isNull() {
-    return isMissing() || value == null;
+    return value == null;
   }
 
   @Override
   public boolean isPresentAndNull() {
-    return isNull();
+    return value == null;
   }
 
+  /**
+   * A resource supplies an in-place parameter itself, so the parameter is always present. A null value
+   * makes it present and null, as a JSON body member set to null is.
+   */
   @Override
   public boolean isMissing() {
-    return value == null;
+    return false;
   }
 
   @Override
