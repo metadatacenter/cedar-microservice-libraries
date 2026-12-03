@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
  * between the graph-backed listings and the index-backed search, so the precedence matters: an
  * identifier wins over everything, a term wins over every filter, and a filter value the detector
  * does not know falls through rather than selecting a listing. An empty parameter counts as absent,
- * and a term of {@code *} is no term at all.
+ * and {@code *} selects the unfiltered view only when no other selector is supplied.
  */
 class NodeListQueryTypeDetectorTest {
 
@@ -24,8 +24,14 @@ class NodeListQueryTypeDetectorTest {
       "*,      -,   -,  -,                     -,               -,  VIEW_ALL",
       "kidney, -,   -,  shared-with-me,        special-folders, c1, SEARCH_TERM",
       "-,      -,   t2, shared-with-everybody, special-folders, c1, SEARCH_IS_BASED_ON",
-      "-,      -,   -,  shared-with-me,        special-folders, c1, VIEW_SHARED_WITH_ME",
+      "-,      -,   -,  shared-with-me,        special-folders, c1, SEARCH_CATEGORY_ID",
       "-,      -,   -,  shared-with-everybody, -,               -,  VIEW_SHARED_WITH_EVERYBODY",
+      "-,      -,   -,  shared-with-me,        -,               -,  VIEW_SHARED_WITH_ME",
+      "-,      -,   -,  shared-with-everybody, -,               c1, SEARCH_CATEGORY_ID",
+      "'',     -,   -,  shared-with-me,        -,               c1, SEARCH_CATEGORY_ID",
+      "'',     -,   -,  shared-with-everybody, -,               c1, SEARCH_CATEGORY_ID",
+      "*,      -,   -,  shared-with-me,        -,               c1, SEARCH_TERM",
+      "*,      -,   -,  shared-with-everybody, -,               c1, SEARCH_TERM",
       "-,      -,   -,  -,                     special-folders, c1, VIEW_SPECIAL_FOLDERS",
       "-,      -,   -,  -,                     other-mode,      c1, SEARCH_CATEGORY_ID",
       "-,      -,   -,  shared-with-nobody,    other-mode,      -,  UNKNOWN"})
