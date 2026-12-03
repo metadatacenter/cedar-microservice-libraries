@@ -2,6 +2,8 @@ package org.metadatacenter.rest.assertion.noun;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.exception.CedarException;
+import org.metadatacenter.error.CedarErrorKey;
+import org.metadatacenter.rest.exception.CedarAssertionException;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.rest.CedarAssertionNoun;
 
@@ -14,6 +16,21 @@ public interface CedarRequestBody extends CedarAssertionNoun {
   String asJsonString() throws CedarProcessingException;
 
   <T> T convert(Class<T> type) throws CedarException;
+
+  /** Rejects non-string values without changing absence or explicit-null semantics. */
+  default CedarRequestBody mustHaveStringValues(String... properties) throws CedarException {
+    JsonNode body = asJson();
+    for (String property : properties) {
+      JsonNode value = body == null ? null : body.get(property);
+      if (value != null && !value.isNull() && !value.isTextual()) {
+        throw new CedarAssertionException(
+            "The property " + property + " must be a string")
+            .errorKey(CedarErrorKey.INVALID_INPUT)
+            .parameter("property", property).badRequest();
+      }
+    }
+    return this;
+  }
 
   /**
    * Refuses a body carrying a property this endpoint does not accept, and returns the body so a

@@ -1,5 +1,6 @@
 package org.metadatacenter.server.logging.query;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.metadatacenter.server.logging.query.LogQuerySpec.Filter;
 import org.metadatacenter.server.logging.query.LogQuerySpec.Having;
 import org.metadatacenter.server.logging.query.LogQuerySpec.Sort;
@@ -44,9 +45,9 @@ public final class LogBoards {
                       String question,
                       String group,
                       int defaultRangeMinutes,
-                      LogQuerySpec spec,
-                      String note,
-                      String endpoint) {
+                      @Schema(ref = "#/components/schemas/NullableLogQuerySpec") LogQuerySpec spec,
+                      @Schema(nullable = true) String note,
+                      @Schema(nullable = true) String endpoint) {
 
     public Board(String id, String title, String question, String group, int defaultRangeMinutes,
                  LogQuerySpec spec, String note) {
