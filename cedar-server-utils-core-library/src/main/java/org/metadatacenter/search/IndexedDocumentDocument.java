@@ -76,6 +76,10 @@ public class IndexedDocumentDocument {
     return users;
   }
 
+  public void setUsers(List<String> users) {
+    this.users = users;
+  }
+
   public List<String> getCategories() {
     return categories;
   }

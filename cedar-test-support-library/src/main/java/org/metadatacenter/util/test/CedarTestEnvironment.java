@@ -4,6 +4,7 @@ import org.metadatacenter.config.environment.CedarConfigEnvironmentDescriptor;
 import org.metadatacenter.config.environment.CedarEnvironmentVariable;
 import org.metadatacenter.model.SystemComponent;
 
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -46,7 +47,7 @@ public final class CedarTestEnvironment {
     // fails assertGrantedVariablesSupplied before the configuration is even built.
     put(env, CEDAR_VERSION, "0.0.0-TEST");
     put(env, CEDAR_VERSION_MODIFIER, "-0");
-    put(env, CEDAR_HOME, "/tmp/cedar-test-home");
+    put(env, CEDAR_HOME, testHome());
 
     put(env, CEDAR_ARTIFACT_SERVICE_API_KEY, "test-only-artifact-service-key-not-for-prod");
     put(env, CEDAR_ARTIFACT_SERVICE_PREVIOUS_API_KEY, "");
@@ -128,6 +129,17 @@ public final class CedarTestEnvironment {
     putServer(env, CEDAR_BRIDGE_SERVER_HOST, CEDAR_BRIDGE_HTTP_PORT, CEDAR_BRIDGE_ADMIN_PORT, 9015);
 
     return env;
+  }
+
+  /**
+   * The CEDAR home of this JVM: a directory under the temporary directory named after the process.
+   * The admin tool's ImpEx tests delete and rewrite the {@code export} and {@code import} folders
+   * under it. Surefire runs several test JVMs at once, and two builds can run side by side, so a
+   * home shared between JVMs would let one class's export delete another's.
+   */
+  private static String testHome() {
+    return Path.of(System.getProperty("java.io.tmpdir"), "cedar-test-home-" + ProcessHandle.current().pid())
+        .toString();
   }
 
   /**

@@ -222,6 +222,9 @@ public class NodeSearchingService extends AbstractSearchingService {
         try {
           IndexedDocumentDocument indexedDocument = JsonMapper.TOLERANT_MAPPER.readValue(
               hitJson, IndexedDocumentDocument.class);
+          // The hit carries no users list. It reports which of the searching user's role keys the list
+          // holds, and those keys are all that the permission rules read from it.
+          indexedDocument.setUsers(ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(hit));
 
           FolderServerNodeInfo info = indexedDocument.getInfo();
           FolderServerResourceExtract folderServerNodeExtract = FolderServerResourceExtract.fromNodeInfo(info);

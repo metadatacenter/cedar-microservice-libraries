@@ -49,7 +49,10 @@ class ArtifactServiceClientTest {
       requests.add(List.of(exchange.getRequestMethod(), headers.getFirst(ArtifactServiceConfig.HEADER),
           headers.getFirst("Authorization"), headers.getFirst(CedarHeaderParameters.GLOBAL_REQUEST_ID_KEY),
           String.valueOf(headers.getFirst("If-Match")),
-          new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+          new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8),
+          String.valueOf(headers.getFirst(CedarHeaderParameters.DEBUG)),
+          String.valueOf(headers.getFirst(CedarHeaderParameters.CLIENT_SESSION_ID)),
+          String.valueOf(headers.getFirst(CedarHeaderParameters.LOCAL_REQUEST_ID_KEY))));
       if (redirect != null) exchange.getResponseHeaders().set("Location", redirect);
       exchange.sendResponseHeaders(status, -1);
       exchange.close();
@@ -63,6 +66,9 @@ class ArtifactServiceClientTest {
     user = mock(CedarRequestContext.class);
     when(user.getAuthorizationHeader()).thenReturn("Bearer original-user-token");
     when(user.getGlobalRequestIdHeader()).thenReturn("request-id");
+    when(user.getDebugHeader()).thenReturn("true");
+    when(user.getClientSessionIdHeader()).thenReturn("session-id");
+    when(user.getLocalRequestIdHeader()).thenReturn("local-request-id");
     when(user.getIfMatchHeader()).thenReturn("\"3\"");
   }
 
@@ -80,6 +86,7 @@ class ArtifactServiceClientTest {
       assertEquals(KEY, request.get(1));
       assertEquals("Bearer original-user-token", request.get(2));
       assertEquals("request-id", request.get(3));
+      assertEquals(List.of("true", "session-id", "local-request-id"), request.subList(6, 9));
     }
     assertEquals("{\"name\":\"created\"}", requests.get(1).get(5));
     assertEquals("\"3\"", requests.get(2).get(4));

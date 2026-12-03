@@ -52,6 +52,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -131,6 +132,8 @@ class GraphDbPermissionReaderTest {
     when(folderSession.findArtifactById(id)).thenReturn(template);
     ResourceAuthority viewer = new ResourceAuthority(ResourceRole.VIEWER, false);
     access.put(template.getId(), new ResourceAccess(viewer, ResourceAccessContext.ordinary(CedarResourceType.TEMPLATE)));
+    ResourceAuthority parentManager = new ResourceAuthority(ResourceRole.MANAGER, false);
+    access.put(PARENT_ID, new ResourceAccess(parentManager, ResourceAccessContext.ordinary(CedarResourceType.FOLDER)));
     VersionServiceSession versionSession = mock(VersionServiceSession.class);
     when(versionSession.userCanPerformVersioning(any()))
         .thenReturn(OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_BY_OWNER));
@@ -151,6 +154,11 @@ class GraphDbPermissionReaderTest {
     assertFalse(report.getCurrentUserPermissions().getCapabilities().contains(ResourceCapability.UPDATE_RESOURCE));
     assertSame(CedarErrorKey.VERSIONING_ONLY_BY_OWNER, report.getCurrentUserPermissions().getPublishErrorKey());
     assertEquals(List.of(PARENT_ID), report.getPathInfo().stream().map(FolderServerResourceExtract::getId).toList());
+    // The access of the artifact and of every folder on its path is read in one call, and each
+    // breadcrumb carries what the graph grants on it.
+    verify(permissionSession).getResourceAccess(List.of(template.getResourceId(), parent.getResourceId()));
+    verify(folderSession).addPathAndParentId(template, List.of(parent));
+    assertSame(ResourceRole.MANAGER, report.getPathInfo().get(0).getCurrentUserPermissions().getRole());
   }
 
   @Test

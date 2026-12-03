@@ -3,6 +3,7 @@ package org.metadatacenter.server.logging.query;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 
 import java.util.List;
 
@@ -24,16 +25,16 @@ import java.util.List;
  */
 @Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record LogQuerySpec(String table,
-                           String from,
-                           String to,
-                           List<Filter> filters,
-                           List<String> groupBy,
-                           List<String> metrics,
-                           List<Sort> orderBy,
-                           Integer limit,
-                           String cursor,
-                           List<Having> having,
-                           String source) {
+                           @Schema(nullable = true) String from,
+                           @Schema(nullable = true) String to,
+                           @ArraySchema(arraySchema = @Schema(nullable = true)) List<Filter> filters,
+                           @ArraySchema(arraySchema = @Schema(nullable = true)) List<String> groupBy,
+                           @ArraySchema(arraySchema = @Schema(nullable = true)) List<String> metrics,
+                           @ArraySchema(arraySchema = @Schema(nullable = true)) List<Sort> orderBy,
+                           @Schema(nullable = true) Integer limit,
+                           @Schema(nullable = true) String cursor,
+                           @ArraySchema(arraySchema = @Schema(nullable = true)) List<Having> having,
+                           @Schema(nullable = true) String source) {
 
   /** Convenience for the common case of no HAVING and the raw source (keeps call sites readable). */
   public LogQuerySpec(String table, String from, String to, List<Filter> filters, List<String> groupBy,
@@ -51,7 +52,7 @@ public record LogQuerySpec(String table,
    * One predicate. {@code vals} is used by {@code in}/{@code notin}/{@code between}, {@code val} by
    * everything else; {@code isnull}/{@code notnull} need neither.
    */
-  public record Filter(String col, String op, String val, List<String> vals) {
+  public record Filter(String col, String op, @Schema(nullable = true) String val, @ArraySchema(arraySchema = @Schema(nullable = true)) List<String> vals) {
   }
 
   /**

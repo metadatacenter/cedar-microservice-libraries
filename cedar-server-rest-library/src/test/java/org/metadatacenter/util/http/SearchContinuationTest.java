@@ -2,6 +2,7 @@ package org.metadatacenter.util.http;
 
 import org.junit.jupiter.api.Test;
 import org.metadatacenter.http.CedarResponseStatus;
+import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.rest.exception.CedarAssertionException;
 
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -117,5 +119,19 @@ class SearchContinuationTest {
           () -> SearchContinuation.decode(token, USER, fingerprint()));
       assertTrue(error.getMessage().contains("position"), error.getMessage());
     }
+  }
+
+  @Test
+  void aTokenBelongsToTheDateWindowItWasIssuedFor() {
+    var types = List.of("template");
+    var sort = List.of("name");
+    String june = SearchContinuation.fingerprint("*", null, types, "all", "all", null, sort,
+        new ModifiedDateRange(1_000L, 2_000L));
+    String july = SearchContinuation.fingerprint("*", null, types, "all", "all", null, sort,
+        new ModifiedDateRange(1_000L, 3_000L));
+
+    assertNotEquals(june, july);
+    assertTrue(june.matches("[0-9a-f]{16}"), june);
+    assertTrue(fingerprint().matches("[0-9a-f]{16}"), fingerprint());
   }
 }

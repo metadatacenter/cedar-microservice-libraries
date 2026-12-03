@@ -3,6 +3,7 @@ package org.metadatacenter.server.cache.user;
 import com.google.common.base.Ticker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.extract.FolderServerArtifactExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerFolderExtract;
@@ -14,6 +15,7 @@ import org.metadatacenter.model.request.inclusionsubgraph.InclusionSubgraphEleme
 import org.metadatacenter.model.request.inclusionsubgraph.InclusionSubgraphNode;
 import org.metadatacenter.model.request.inclusionsubgraph.InclusionSubgraphResponse;
 import org.metadatacenter.model.request.inclusionsubgraph.InclusionSubgraphTemplate;
+import org.metadatacenter.model.response.FolderServerCategoryListResponse;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.server.security.model.user.CedarUserSummary;
 
@@ -100,6 +102,25 @@ public class ProvenanceNameUtilTest {
 
     assertNamed(entry);
     assertNamed(pathFolder);
+  }
+
+  @Test
+  public void everyCategoryOfACategoryListingIsNamed() {
+    FolderServerCategory first = new FolderServerCategory();
+    first.setCreatedBy(CREATOR);
+    first.setLastUpdatedBy(UPDATER);
+    first.setOwnedBy(OWNER);
+    FolderServerCategory second = new FolderServerCategory();
+    second.setCreatedBy(OWNER);
+    FolderServerCategoryListResponse listing = new FolderServerCategoryListResponse();
+    listing.setCategories(List.of(first, second));
+
+    ProvenanceNameUtil.addProvenanceDisplayNames(listing);
+
+    assertEquals("Ada Creator", first.getCreatedByUserName());
+    assertEquals("Ben Updater", first.getLastUpdatedByUserName());
+    assertEquals("Cy Owner", first.getOwnedByUserName());
+    assertEquals("Cy Owner", second.getCreatedByUserName());
   }
 
   @Test

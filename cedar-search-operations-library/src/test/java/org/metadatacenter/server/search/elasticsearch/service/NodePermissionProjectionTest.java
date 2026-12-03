@@ -10,16 +10,22 @@ import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerInstance;
 import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
+import org.metadatacenter.model.folderserver.extract.FolderServerFolderExtract;
+import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
+import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.search.IndexingDocumentDocument;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
+import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.util.json.JsonMapper;
 import org.opensearch.client.RequestOptions;
 import org.opensearch.client.RestHighLevelClient;
 import org.opensearch.client.core.CountRequest;
 import org.opensearch.client.core.CountResponse;
 
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,6 +69,46 @@ class NodePermissionProjectionTest {
       var projection = service.preparePermissionProjection(resource,
           new CedarNodeMaterializedPermissions(resource.getResourceId(), NodeSharePermission.NONE), null, null);
       assertEquals(expected, projection.patch().get("summaryText").asText());
+    }
+  }
+
+  /**
+   * A permission projection replaces what the search filters by: the users and groups with their
+   * roles, the everybody permission, the categories, and the resource's place under its parent.
+   */
+  @Test
+  void aPermissionProjectionCarriesTheAccessCategoriesAndParentOfItsResource() throws Exception {
+    var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
+    when(config.getServers().getArtifact().getBase()).thenReturn("http://127.0.0.1:1");
+    var client = mock(RestHighLevelClient.class);
+    when(client.count(any(CountRequest.class), any(RequestOptions.class))).thenReturn(mock(CountResponse.class));
+    FolderServerTemplate template = new FolderServerTemplate();
+    template.setId("https://repo.metadatacenter.org/templates/11111111-1111-1111-1111-111111111111");
+    template.setName("Blood pressure");
+    var parent = new FolderServerFolderExtract();
+    parent.setId("https://repo.metadatacenter.org/folders/22222222-2222-2222-2222-222222222222");
+    var folders = mock(FolderServiceSession.class);
+    when(folders.findNodePathExtract(template)).thenReturn(List.of(parent, FolderServerResourceExtract.fromNode(template)));
+    var services = mock(CedarDataServices.class);
+    when(services.getFolderServiceSession(any())).thenReturn(folders);
+    var permissions = new CedarNodeMaterializedPermissions(template.getResourceId(), NodeSharePermission.READ);
+    permissions.setUserRole("user", ResourceRole.EDITOR);
+    permissions.setGroupRole("group", ResourceRole.VIEWER);
+    var categories = new CedarNodeMaterializedCategories(template.getId());
+    categories.addCategory("category");
+    var service = new NodeIndexingService(config, "live", client);
+
+    try (var dataServices = mockStatic(CedarDataServices.class)) {
+      dataServices.when(CedarDataServices::getInstance).thenReturn(services);
+      var patch = service.preparePermissionProjection(template, permissions, categories, null).patch();
+
+      assertEquals("[\"user|viewer\",\"user|editor\"]", patch.get("users").toString());
+      assertEquals("[\"group|viewer\"]", patch.get("groups").toString());
+      assertEquals("read", patch.get("computedEverybodyPermission").asText());
+      assertEquals("[\"category\"]", patch.get("categories").toString());
+      var info = JsonMapper.STRICT_MAPPER.treeToValue(patch.get("info"), FolderServerNodeInfo.class);
+      assertEquals(template.getId(), info.getId());
+      assertEquals(parent.getId(), info.getParentFolderId());
     }
   }
 

@@ -195,6 +195,57 @@ class InclusionSubgraphUtilTest {
   }
 
   @Test
+  void oldConstraintsWithoutRequiredValueLeaveTheReplacementWithoutConstraints() {
+    ObjectNode parent = artifact();
+    ObjectNode old = component("field-old", CedarConstants.TEMPLATE_FIELD_TYPE_URI);
+    old.withObject("_valueConstraints").put("multipleChoice", false);
+    parent.withObject("properties").set("field", old);
+    ObjectNode replacement = component("field-new", CedarConstants.TEMPLATE_FIELD_TYPE_URI);
+
+    assertTrue(InclusionSubgraphUtil.updateSubdocumentByAtId(parent, "field-old", replacement));
+    assertFalse(replacement.has("_valueConstraints"));
+  }
+
+  @Test
+  void replacementKeepsTheLabelsAndDescriptionsOfOtherFields() throws Exception {
+    ObjectNode parent = (ObjectNode) MAPPER.readTree("""
+        {
+          "properties": {
+            "diagnosis": {"@id": "field-old"}
+          },
+          "_ui": {
+            "propertyLabels": {"diagnosis": "Old label", "age": "Age"},
+            "propertyDescriptions": {"diagnosis": "Old description", "age": "Age in years"}
+          }
+        }
+        """);
+    ObjectNode replacement = component("field-new", CedarConstants.TEMPLATE_FIELD_TYPE_URI)
+        .put("schema:name", "New label")
+        .put("schema:description", "New description");
+
+    assertTrue(InclusionSubgraphUtil.updateSubdocumentByAtId(parent, "field-old", replacement));
+    assertEquals(MAPPER.readTree("{\"diagnosis\": \"New label\", \"age\": \"Age\"}"),
+        parent.at("/_ui/propertyLabels"));
+    assertEquals(MAPPER.readTree("{\"diagnosis\": \"New description\", \"age\": \"Age in years\"}"),
+        parent.at("/_ui/propertyDescriptions"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{}", "{\"propertyLabels\": \"invalid\", \"propertyDescriptions\": 3}"})
+  void replacementCreatesLabelAndDescriptionMapsThatAreAbsentOrMalformed(String ui) throws Exception {
+    ObjectNode parent = artifact();
+    parent.set("_ui", MAPPER.readTree(ui));
+    parent.withObject("properties").set("field", component("field-old", CedarConstants.TEMPLATE_FIELD_TYPE_URI));
+    ObjectNode replacement = component("field-new", CedarConstants.TEMPLATE_FIELD_TYPE_URI)
+        .put("schema:name", "New label")
+        .put("schema:description", "New description");
+
+    assertTrue(InclusionSubgraphUtil.updateSubdocumentByAtId(parent, "field-old", replacement));
+    assertEquals(MAPPER.readTree("{\"field\": \"New label\"}"), parent.at("/_ui/propertyLabels"));
+    assertEquals(MAPPER.readTree("{\"field\": \"New description\"}"), parent.at("/_ui/propertyDescriptions"));
+  }
+
+  @Test
   void replacesComponentInsideArrayItemsWrapper() {
     ObjectNode parent = artifact();
     ObjectNode array = MAPPER.createObjectNode().put("type", "array");

@@ -163,6 +163,58 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerIT {
     }
   }
 
+  /**
+   * A result carries neither the users nor the groups of its document, however many principals they
+   * name. Each hit reports instead which of the searching user's own role keys its users hold, and a
+   * document shared with everybody keeps the permission that says so. Every kind of search agrees,
+   * including a deep search that skips rows without their fields and then asks for the page with them.
+   */
+  @Test
+  void aResultLeavesOutUsersAndGroupsAndReportsTheSearchersOwnKeys() throws Exception {
+    List<String> crowd = new ArrayList<>();
+    for (int i = 0; i < 3000; i++) {
+      crowd.add(readKey("https://metadatacenter.org/users/crowd-member-" + i));
+    }
+    String editorKey = CedarNodeMaterializedPermissions.getKey(READER_ID, ResourceRole.EDITOR);
+    List<String> sharedUsers = new ArrayList<>(crowd);
+    sharedUsers.addAll(List.of(editorKey, readKey(READER_ID)));
+    List<String> groups = List.of("https://metadatacenter.org/groups/crowd|viewer");
+    index("crowd-shared", "crowdprobe shared", sharedUsers, groups, null, "template");
+    index("crowd-everybody", "crowdprobe everybody", crowd, groups, NodeSharePermission.READ.getValue(), "template");
+    refresh();
+
+    CedarRequestContext context = context(READER_ID, false);
+    List<SearchHit> plain = worker.search(context, "crowdprobe", List.of("template"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL).getHits();
+    List<SearchHit> deep = new ArrayList<>();
+    for (int offset = 0; offset < 2; offset++) {
+      deep.addAll(worker.searchDeep(context, "crowdprobe", List.of("template"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of(), 1, offset, ModifiedDateRange.ALL,
+          SearchSharingFilter.ALL).getHits());
+    }
+    List<SearchHit> walked = worker.searchDeepPage(context, "crowdprobe", List.of("template"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of(), 10, null, null,
+        ModifiedDateRange.ALL, SearchSharingFilter.ALL).result().getHits();
+
+    List<String> order = plain.stream().map(SearchHit::getId).toList();
+    assertEquals(Set.of("crowd-shared", "crowd-everybody"), new HashSet<>(order));
+    assertEquals(order, deep.stream().map(SearchHit::getId).toList(),
+        "a deep search that skips a row without its fields reaches the same row as a page that reads it");
+    assertEquals(order, walked.stream().map(SearchHit::getId).toList());
+    for (List<SearchHit> hits : List.of(plain, deep, walked)) {
+      Map<String, SearchHit> byId = new LinkedHashMap<>();
+      hits.forEach(hit -> byId.put(hit.getId(), hit));
+      SearchHit shared = byId.get("crowd-shared");
+      assertEquals(Set.of("info"), shared.getSourceAsMap().keySet());
+      assertEquals(Set.of(editorKey, readKey(READER_ID)),
+          new HashSet<>(ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(shared)));
+      SearchHit everybody = byId.get("crowd-everybody");
+      assertEquals(Set.of("info", "computedEverybodyPermission"), everybody.getSourceAsMap().keySet());
+      assertEquals(List.of(), ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(everybody));
+    }
+  }
+
   private static SearchResponseResult search(CedarRequestContext context, String query) throws Exception {
     return worker.search(context, query, List.of("template"), ResourceVersionFilter.ALL,
         ResourcePublicationStatusFilter.ALL, null, List.of(), 20, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
@@ -197,6 +249,11 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerIT {
 
   private static void index(String id, String name, List<String> users, String everybodyPermission, String type)
       throws Exception {
+    index(id, name, users, List.of(), everybodyPermission, type);
+  }
+
+  private static void index(String id, String name, List<String> users, List<String> groups,
+                            String everybodyPermission, String type) throws Exception {
     Map<String, Object> info = new LinkedHashMap<>();
     info.put("@id", "https://repo.metadatacenter.org/templates/" + id);
     info.put("resourceType", type);
@@ -206,6 +263,9 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerIT {
     document.put("cid", info.get("@id"));
     document.put("summaryText", name);
     document.put("users", users);
+    if (!groups.isEmpty()) {
+      document.put("groups", groups);
+    }
     document.put("info", info);
     if (everybodyPermission != null) {
       document.put("computedEverybodyPermission", everybodyPermission);
@@ -224,6 +284,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerIT {
           "cid":{"type":"keyword"},
           "summaryText":{"type":"text","fields":{"raw":{"type":"text","analyzer":"standard"}}},
           "users":{"type":"keyword"},
+          "groups":{"type":"keyword"},
           "computedEverybodyPermission":{"type":"keyword"},
           "info":{"properties":{
             "@id":{"type":"keyword"},

@@ -18,6 +18,7 @@ import org.metadatacenter.rest.assertion.assertiontarget.AssertionPOJOTargetFutu
 import org.metadatacenter.rest.assertion.assertiontarget.AssertionPOJOTargetPresentImpl;
 import org.metadatacenter.rest.assertion.assertiontarget.AssertionTargetFuture;
 import org.metadatacenter.rest.exception.CedarAssertionException;
+import org.metadatacenter.rest.assertion.noun.CedarInPlaceParameter;
 import org.metadatacenter.rest.assertion.noun.CedarParameterImpl;
 import org.metadatacenter.rest.assertion.noun.CedarRequestNoun;
 import org.metadatacenter.rest.assertion.noun.CedarUserNoun;
@@ -266,6 +267,26 @@ class AssertionSemanticsTest {
     assertNotNull(new NonNullAssertion().check(context, missing));
     assertNotNull(new NonNullAssertion().check(context, explicitNull));
     assertNull(new NonNullAssertion().check(context, value));
+  }
+
+  /**
+   * A null in-place parameter is present and null. The non-null assertion therefore refuses it as
+   * null, not as absent, and the null assertion accepts it.
+   */
+  @Test
+  void aNullInPlaceParameterIsRefusedAsNullNotAsAbsent() {
+    CedarInPlaceParameter explicitNull = new CedarInPlaceParameter("name", null);
+    CedarInPlaceParameter value = new CedarInPlaceParameter("name", "value");
+
+    CedarAssertionResult refused = new NonNullAssertion().check(context, explicitNull);
+    assertNotNull(refused);
+    assertEquals("The parameter named 'name' from InPlace should be not null",
+        refused.getErrorPack().getMessage());
+    assertNull(new NonNullAssertion().check(context, value));
+    assertNull(new NullAssertion().check(context, explicitNull));
+    assertNotNull(new NullAssertion().check(context, value));
+    assertNotNull(new NonEmptyAssertion().check(context, explicitNull));
+    assertNull(new NonEmptyAssertion().check(context, value));
   }
 
   /**

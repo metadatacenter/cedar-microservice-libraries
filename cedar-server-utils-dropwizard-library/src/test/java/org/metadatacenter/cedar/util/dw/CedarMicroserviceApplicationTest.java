@@ -59,11 +59,12 @@ class CedarMicroserviceApplicationTest {
   }
 
   @Test
-  void allowsOnlyTheEncodedPathSeparatorsUsedInsideArtifactIris() {
+  void allowsOnlySeparatorsAndPercentEncodingUsedInsideArtifactIris() {
     UriCompliance compliance = CedarMicroserviceApplication.cedarUriCompliance();
 
     assertTrue(compliance.allows(UriCompliance.Violation.AMBIGUOUS_PATH_SEPARATOR));
-    assertEquals(1, compliance.getAllowed().size());
+    assertTrue(compliance.allows(UriCompliance.Violation.AMBIGUOUS_PATH_ENCODING));
+    assertEquals(2, compliance.getAllowed().size());
   }
 
   @Test

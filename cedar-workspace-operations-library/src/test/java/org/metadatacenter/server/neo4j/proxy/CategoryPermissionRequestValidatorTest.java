@@ -283,6 +283,25 @@ class CategoryPermissionRequestValidatorTest {
     assertEquals(EVERYONE_ID, validator.getPermissions().getGroupPermissions().get(0).getGroup().getId());
   }
 
+  /** A grant to another group does not stand in for the Everyone group's viewer grant on the root. */
+  @Test
+  void rootAclReplacementWithAnotherGroupStillKeepsEveryoneViewer() {
+    Fixture f = new Fixture();
+    f.asRoot();
+    f.addGroup(EVERYONE_ID);
+    when(f.groups.getEverybodyGroup()).thenReturn(f.group(EVERYONE_ID));
+    CategoryPermissionRequest request = f.validRequest();
+    request.getGroupPermissions().add(new CategoryPermissionGroupPermissionPair(
+        new CategoryPermissionGroup(GROUP_ID), CategoryRole.EDITOR));
+
+    CategoryPermissionRequestValidator validator = f.validate(request);
+
+    assertTrue(validator.getCallResult().isOk());
+    List<String> granted = validator.getPermissions().getGroupPermissions().stream()
+        .map(grant -> grant.getGroup().getId() + " " + grant.getRole()).toList();
+    assertEquals(List.of(GROUP_ID + " " + CategoryRole.EDITOR, EVERYONE_ID + " " + CategoryRole.VIEWER), granted);
+  }
+
   @Test
   void rootGrantsCannotChangeWithoutTheEveryoneGroup() {
     Fixture f = new Fixture();

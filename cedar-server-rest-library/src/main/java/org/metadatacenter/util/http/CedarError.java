@@ -84,13 +84,16 @@ public final class CedarError {
   @Schema(description = "Human-readable error message.", nullable = true)
   public String message;
 
-  @Schema(description = "Named scalar values associated with the error.")
+  @Schema(description = "Named scalar values associated with the error.",
+      additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
   public Map<String, Object> parameters;
 
-  @Schema(description = "Named structured values associated with the error.")
+  @Schema(description = "Named structured values associated with the error.",
+      additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
   public Map<String, Object> objects;
 
-  @Schema(description = "Named domain entities associated with exception-mapped errors.", nullable = true)
+  @Schema(description = "Named domain entities associated with exception-mapped errors.", nullable = true,
+      additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
   public Map<String, Object> entities;
 
   @Schema(description = "Recovery action suggested to the client.", nullable = true,

@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.metadatacenter</groupId>
     <artifactId>cedar-microservice-libraries</artifactId>
-    <version>2.9.39</version>
+    <version>3.0.0</version>
   </parent>
 
   <groupId>org.metadatacenter</groupId>
@@ -92,15 +92,9 @@
     </dependency>
 
     <dependency>
-      <groupId>org.neo4j.test</groupId>
-      <artifactId>neo4j-harness</artifactId>
+      <groupId>org.metadatacenter</groupId>
+      <artifactId>cedar-neo4j-harness-library</artifactId>
       <scope>test</scope>
-      <exclusions>
-        <exclusion>
-          <groupId>org.slf4j</groupId>
-          <artifactId>slf4j-nop</artifactId>
-        </exclusion>
-      </exclusions>
     </dependency>
     <dependency>
       <groupId>org.neo4j</groupId>
@@ -110,13 +104,6 @@
     <dependency>
       <groupId>org.neo4j</groupId>
       <artifactId>neo4j-configuration</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <!-- Neo4j's LZ4 implementation, at the coordinates the project moved to. cedar-parent excludes
-         the old org.lz4 coordinates from the harness. See transitive.lz4.version there. -->
-    <dependency>
-      <groupId>at.yawk.lz4</groupId>
-      <artifactId>lz4-java</artifactId>
       <scope>test</scope>
     </dependency>
 

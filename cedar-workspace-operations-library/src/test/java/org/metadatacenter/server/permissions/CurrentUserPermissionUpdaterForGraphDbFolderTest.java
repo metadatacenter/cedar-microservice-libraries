@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.metadatacenter.id.CedarFolderId;
+import org.metadatacenter.server.ResourceAccess;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
 import org.metadatacenter.server.security.model.auth.CurrentUserResourcePermissions;
 import org.metadatacenter.server.security.model.auth.FolderWithCurrentUserPermissions;
@@ -150,6 +151,60 @@ class CurrentUserPermissionUpdaterForGraphDbFolderTest {
 
     assertTrue(output.isCanEdit());
     assertFalse(embedded.isCanEdit(), "the updater must not silently redirect output to the folder");
+  }
+
+  /**
+   * A folder page projects each folder from the access read with the page, not from another graph
+   * read. That projection follows the same rules: the role and the folder's context decide the
+   * capabilities, and the open state decides which open view transition is offered.
+   */
+  @Test
+  void aFolderProjectedFromItsReadAccessFollowsTheFolderRules() {
+    FolderWithCurrentUserPermissions folder = mock(FolderWithCurrentUserPermissions.class);
+    CurrentUserResourcePermissions embedded = new CurrentUserResourcePermissions();
+    when(folder.getCurrentUserPermissions()).thenReturn(embedded);
+    when(folder.isOpen()).thenReturn(true);
+
+    CurrentUserPermissionUpdaterForGraphDbFolder.updateFromAccess(new ResourceAccess(
+            new ResourceAuthority(ResourceRole.MANAGER, false),
+            new ResourceAccessContext(CedarResourceType.FOLDER, false)),
+        new CedarUser(), folder);
+
+    assertEquals(ResourceRole.MANAGER, embedded.getRole());
+    assertEquals(folderCapabilities(true, true, true, false), embedded.getCapabilities());
+    assertEquals(Set.of(ResourceAction.DISABLE_OPENVIEW), embedded.getAvailableActions());
+  }
+
+  @Test
+  void aProtectedFolderProjectedFromItsReadAccessKeepsItsProtection() {
+    FolderWithCurrentUserPermissions folder = mock(FolderWithCurrentUserPermissions.class);
+    CurrentUserResourcePermissions embedded = new CurrentUserResourcePermissions();
+    when(folder.getCurrentUserPermissions()).thenReturn(embedded);
+
+    CurrentUserPermissionUpdaterForGraphDbFolder.updateFromAccess(new ResourceAccess(
+            new ResourceAuthority(ResourceRole.MANAGER, false),
+            new ResourceAccessContext(CedarResourceType.FOLDER, true)),
+        new CedarUser(), folder);
+
+    assertTrue(embedded.isCanRead());
+    assertFalse(embedded.isCanManageGrants());
+    assertFalse(embedded.isCanMove());
+    assertEquals(Set.of(), embedded.getAvailableActions());
+  }
+
+  @Test
+  void aFolderWithoutReadAccessIsProjectedWithNothing() {
+    FolderWithCurrentUserPermissions folder = mock(FolderWithCurrentUserPermissions.class);
+    CurrentUserResourcePermissions embedded = new CurrentUserResourcePermissions();
+    when(folder.getCurrentUserPermissions()).thenReturn(embedded);
+    when(folder.isOpen()).thenReturn(false);
+
+    CurrentUserPermissionUpdaterForGraphDbFolder.updateFromAccess(null, new CedarUser(), folder);
+
+    assertEquals(null, embedded.getRole());
+    assertFalse(embedded.isCanRead());
+    assertEquals(Set.of(), embedded.getCapabilities());
+    assertEquals(Set.of(), embedded.getAvailableActions());
   }
 
   private static final class Fixture {

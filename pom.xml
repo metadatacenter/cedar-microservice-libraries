@@ -5,12 +5,12 @@
   <parent>
     <groupId>org.metadatacenter</groupId>
     <artifactId>cedar-parent</artifactId>
-    <version>2.9.39</version>
+    <version>3.0.0</version>
   </parent>
 
   <groupId>org.metadatacenter</groupId>
   <artifactId>cedar-microservice-libraries</artifactId>
-  <version>2.9.39</version>
+  <version>3.0.0</version>
   <packaging>pom</packaging>
 
   <name>CEDAR Microservice Libraries</name>
@@ -29,6 +29,7 @@
     <module>cedar-inclusion-subgraph-library</module>
     <module>cedar-library-integration-tests</module>
     <module>cedar-logging-operations-library</module>
+    <module>cedar-neo4j-harness-library</module>
     <module>cedar-permissions-operations-library</module>
     <module>cedar-queue-operations-library</module>
     <module>cedar-search-operations-library</module>

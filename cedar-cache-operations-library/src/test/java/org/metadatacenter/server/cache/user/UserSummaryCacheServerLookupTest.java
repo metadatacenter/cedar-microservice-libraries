@@ -142,4 +142,25 @@ public class UserSummaryCacheServerLookupTest {
 
     assertEquals(1, requests.size(), "the failed lookup is remembered: " + requests);
   }
+
+  /**
+   * A second initialization keeps the caches that already exist, and with them every summary they
+   * hold.
+   */
+  @Test
+  void initKeepsCachesThatAlreadyExist() {
+    CedarUserSummary seeded = new CedarUserSummary();
+    seeded.setId(USERS + UNKNOWN);
+    seeded.setScreenName("Seeded User");
+    UserSummaryCache.getInstance().put(seeded);
+    CedarConfig config =
+        CedarConfig.getInstance(CedarEnvironmentVariableProvider.getFor(SystemComponent.SERVER_RESOURCE));
+
+    UserSummaryCache.init(config, TestAuthUtil.getInMemoryUserService(config));
+
+    CedarUserSummary summary = UserSummaryCache.getInstance().getUser(USERS + UNKNOWN);
+    assertNotNull(summary, "the summary cached before the second init must still be served");
+    assertEquals("Seeded User", summary.getScreenName());
+    assertEquals(0, requests.size(), "and it must be served without asking the user server: " + requests);
+  }
 }

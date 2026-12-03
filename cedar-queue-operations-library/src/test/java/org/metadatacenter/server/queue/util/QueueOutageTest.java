@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.metadatacenter.config.CacheServerPersistent;
+import org.metadatacenter.id.CedarTemplateId;
+import org.metadatacenter.server.resource.CloneInstancesQueueEvent;
 import org.metadatacenter.server.search.SearchPermissionQueueEvent;
 import org.metadatacenter.server.search.SearchPermissionQueueEventType;
 import redis.clients.jedis.Jedis;
@@ -57,6 +59,20 @@ class QueueOutageTest {
       queue.enqueueEvent(event("c"));
 
       assertEquals(3, queue.getDroppedEventCount());
+    } finally {
+      queue.close();
+    }
+  }
+
+  @Test
+  void aCloneRequestThatCannotBeEnqueuedIsCountedAsDropped() {
+    CloneInstancesQueueService queue = new CloneInstancesQueueService(QueueTestConfig.onPort(UNREACHABLE_PORT));
+    try {
+      assertDoesNotThrow(() -> queue.enqueueEvent(new CloneInstancesQueueEvent(
+          CedarTemplateId.build("https://repo.metadatacenter.org/templates/old"),
+          CedarTemplateId.build("https://repo.metadatacenter.org/templates/new"), "Copies")));
+
+      assertEquals(1, queue.getDroppedEventCount());
     } finally {
       queue.close();
     }

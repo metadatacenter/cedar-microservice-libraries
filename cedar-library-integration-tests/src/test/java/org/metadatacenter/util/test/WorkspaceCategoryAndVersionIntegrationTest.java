@@ -476,6 +476,12 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
     Assertions.assertEquals(version1.getId(), historyFromOld.get(1).getId(),
         "The history should list the old version last");
 
+    // The permission-filtered variant lists every version the caller may read, newest first
+    List<FolderServerArtifactExtract> historyForOwner = user1Folders.getVersionHistoryWithPermission(version1Id);
+    Assertions.assertEquals(List.of(version2.getId(), version1.getId()),
+        historyForOwner.stream().map(FolderServerArtifactExtract::getId).toList(),
+        "The owner should see both versions in the permission-filtered history");
+
     // The permission-filtered variant hides every node the caller cannot read; user2 has no
     // access anywhere under user1's home
     List<FolderServerArtifactExtract> historyForStranger =

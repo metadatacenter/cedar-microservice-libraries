@@ -562,6 +562,49 @@ class PagedQueryValidationTest {
     assertEquals(10, query.getLimit());
   }
 
+  /** Every paged query kind reads the limit, offset and sort it was given, whichever builder set them. */
+  @Test
+  void everyPagedQueryKindReadsTheLimitOffsetAndSortItWasGiven() throws Exception {
+    PagedSortedQuery sorted = new PagedSortedQuery(config).limit(Optional.of(7)).offset(Optional.of(3))
+        .sort(Optional.of("-name"));
+    PagedSortedTypedQuery typed = typedQuery().limit(Optional.of(7)).offset(Optional.of(3))
+        .sort(Optional.of("-name"));
+    PagedSortedTypedSearchQuery search = searchQuery().sharing(Optional.empty()).limit(Optional.of(7))
+        .offset(Optional.of(3)).sort(Optional.of("-name"));
+
+    for (PagedSortedQuery query : List.of(sorted, typed, search)) {
+      query.validate();
+      assertEquals(7, query.getLimit());
+      assertEquals(3, query.getOffset());
+      assertEquals(List.of("-name"), query.getSortList());
+    }
+  }
+
+  @Test
+  void everyPagedQueryKindRefusesABadLimitOffsetOrSort() {
+    List<Consumer<PagedSortedQuery>> faults = List.of(
+        query -> query.limit(Optional.of(0)),
+        query -> query.offset(Optional.of(-1)),
+        query -> query.sort(Optional.of("bogus")));
+    for (Consumer<PagedSortedQuery> fault : faults) {
+      for (PagedSortedQuery query : List.of(new PagedSortedQuery(config), typedQuery(), searchQuery())) {
+        fault.accept(query);
+        assertBadRequest(assertThrows(CedarAssertionException.class, query::validate));
+      }
+    }
+  }
+
+  /** Without a template selector, a search reads its resource types as a listing does. */
+  @Test
+  void aSearchWithoutATemplateReadsItsResourceTypes() throws Exception {
+    PagedSortedTypedSearchQuery query = searchQuery().resourceTypes(Optional.of("template,element"));
+
+    query.validate();
+
+    assertEquals(List.of(CedarResourceType.TEMPLATE, CedarResourceType.ELEMENT), query.getResourceTypeList());
+    assertSearchBadRequest(search -> search.resourceTypes(Optional.of("bogus")), "invalidResourceTypes", "bogus");
+  }
+
   private static void assertBadRequest(CedarAssertionException error) {
     assertEquals(CedarResponseStatus.BAD_REQUEST, error.getErrorPack().getStatus());
   }

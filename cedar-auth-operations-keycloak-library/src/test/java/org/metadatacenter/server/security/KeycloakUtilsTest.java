@@ -56,6 +56,9 @@ class KeycloakUtilsTest {
     environment.put("CEDAR_ADMIN_USER_PASSWORD", "admin-password-from-the-environment");
     environment.put("CEDAR_ADMIN_USER_API_KEY", "admin-api-key-from-the-environment");
     environment.put("CEDAR_KEYCLOAK_ALLOW_INSECURE_TLS", "true");
+    // The test baseline is put back afterwards. Clearing the override instead would hand every later
+    // read in this JVM the process environment, which on a workstation is the developer's profile.
+    Map<String, String> previous = CedarEnvironmentSource.hasOverride() ? CedarEnvironmentSource.getAll() : null;
     CedarEnvironmentSource.setOverride(environment);
     try {
       CedarConfig config = CedarConfig.buildForEnvironment(CedarEnvironmentVariableProvider.getFor(SystemComponent.ADMIN_TOOL));
@@ -70,7 +73,7 @@ class KeycloakUtilsTest {
       assertEquals("https://auth.metadatacenter.test", info.getKeycloakBaseURI());
       assertTrue(info.isAllowInsecureTls());
     } finally {
-      CedarEnvironmentSource.clearOverride();
+      CedarEnvironmentSource.setOverride(previous);
     }
   }
 

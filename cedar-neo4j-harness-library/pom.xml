@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.metadatacenter</groupId>
+    <artifactId>cedar-microservice-libraries</artifactId>
+    <version>3.0.0</version>
+  </parent>
+
+  <groupId>org.metadatacenter</groupId>
+  <artifactId>cedar-neo4j-harness-library</artifactId>
+  <packaging>jar</packaging>
+
+  <name>CEDAR Neo4j Harness Library</name>
+
+  <!--
+    The Neo4j test harness, able to start beside the Lucene release OpenSearch requires. Neo4j 5.26
+    is built against Lucene 9.11, and its vector index codec extends
+    org.apache.lucene.codecs.lucene99.Lucene99Codec. Lucene 9.12 moved that class to
+    lucene-backward-codecs as org.apache.lucene.backward_codecs.lucene99.Lucene99Codec. A test
+    classpath holds one Lucene, which cedar-parent manages at the release OpenSearch names, so the
+    harness alone fails while its database creates its index providers. This library restores the
+    class at its 9.11 name. A module that starts an embedded Neo4j depends on this library rather
+    than on neo4j-harness.
+  -->
+
+  <dependencies>
+
+    <dependency>
+      <groupId>org.neo4j.test</groupId>
+      <artifactId>neo4j-harness</artifactId>
+      <exclusions>
+        <!-- Neo4j brings two SLF4J service providers: slf4j-nop, to silence its own logging, and
+             neo4j-slf4j-provider, which routes SLF4J into Neo4j's log. With the slf4j 2.0
+             ServiceLoader binding that Dropwizard 4 requires, either competes with logback as the
+             SLF4JServiceProvider and can win, leaving Dropwizard unable to acquire its
+             LoggerContext at boot. The embedded database starts without both, so excluding them
+             lets logback be the sole provider. -->
+        <exclusion>
+          <groupId>org.slf4j</groupId>
+          <artifactId>slf4j-nop</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.neo4j</groupId>
+          <artifactId>neo4j-slf4j-provider</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <dependency>
+      <groupId>org.apache.lucene</groupId>
+      <artifactId>lucene-backward-codecs</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.apache.lucene</groupId>
+      <artifactId>lucene-core</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.neo4j</groupId>
+      <artifactId>neo4j-graphdb-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+  </dependencies>
+
+</project>

@@ -27,6 +27,11 @@ public class NodeListQueryTypeDetector {
     }
 
     if (sharing != null && sharing.isPresent() && !sharing.get().isEmpty()) {
+      // Graph sharing views cannot apply categories. The index intersects both filters before paging.
+      if (("shared-with-me".equals(sharing.get()) || "shared-with-everybody".equals(sharing.get())) &&
+          categoryId != null && categoryId.isPresent() && !categoryId.get().isEmpty()) {
+        return NodeListQueryType.SEARCH_CATEGORY_ID;
+      }
       if ("shared-with-me".equals(sharing.get())) {
         return NodeListQueryType.VIEW_SHARED_WITH_ME;
       } else if ("shared-with-everybody".equals(sharing.get())) {

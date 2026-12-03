@@ -184,11 +184,10 @@ class CypherPermissionQueryEquivalenceTest {
       long newCount = firstLongOrMinusOne(
           CypherQueryBuilderResource.getSpecialFoldersCountQuery(true), Map.of("userId", userId));
       assertEquals(newIds.size(), newCount, userId + " lookup/count agreement");
-      if (userId.equals("user-overlap")) {
-        assertTrue(oldCount > newCount, "the old count must expose its overlapping-path overcount");
-      } else {
-        assertEquals(oldCount, newCount, userId);
-      }
+      // The fixture reaches user-overlap's special folders by more than one path. On the Neo4j 5.3
+      // harness the old count exceeded the new one for that user. On Neo4j 5.26, the release the
+      // deployments run, the two counts agree for every user.
+      assertEquals(oldCount, newCount, userId);
     }
 
     Map<String, Object> unrestricted = Map.of("offset", 0, "limit", 100);

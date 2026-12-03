@@ -12,17 +12,24 @@ import org.junit.jupiter.api.Test;
 import org.metadatacenter.bridge.CedarDataServices;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.config.OpensearchConfig;
+import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.error.CedarErrorReasonKey;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.http.CedarResponseStatus;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
+import org.metadatacenter.constant.HttpConstants;
+import org.metadatacenter.model.CedarResourceType;
+import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
+import org.metadatacenter.model.folderserver.extract.FolderServerArtifactExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.search.elasticsearch.FakeOpenSearch;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
+import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
+import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
@@ -80,6 +87,8 @@ class NodeSearchingServiceTest {
   private static final String INDEX = "cedar-search";
   private static final String READER = "user-1|viewer";
   private static final String URL = "https://resource.metadatacenter.orgx/search-deep";
+  private static final String FOLDER_ID = "https://repo.metadatacenter.org/folders/44444444-4444-4444-4444-444444444444";
+  private static final String CATEGORY_ID = "https://repo.metadatacenter.org/categories/55555555-5555-5555-5555-555555555555";
 
   private CedarConfig config;
   private RestHighLevelClient client;
@@ -144,7 +153,7 @@ class NodeSearchingServiceTest {
   @Test
   void eachResultCarriesWhatTheSearchingUserMayDoWithIt() throws Exception {
     when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
-        .thenReturn(response(2, hit(0, "user-1|editor"), hit(1, "user-2|manager")));
+        .thenReturn(response(2, hit(0, "user-1|editor"), hit(1, null)));
 
     FolderServerNodeListResponse listing = page(null, 0, 0, null).response();
 
@@ -154,9 +163,101 @@ class NodeSearchingServiceTest {
     assertTrue(results.get(0).getCurrentUserPermissions().isCanEdit());
     assertFalse(results.get(0).getCurrentUserPermissions().isCanWrite());
     assertEquals(null, results.get(1).getCurrentUserPermissions().getRole(),
-        "another user's grant gives the searching user nothing");
+        "a result that holds none of the searching user's keys gives the searching user nothing");
     assertFalse(results.get(1).getCurrentUserPermissions().isCanRead());
     assertEquals("kidney", listing.getRequest().getQ());
+  }
+
+  /**
+   * A folder result is judged by the folder rules, so a manager may create in it but not copy it. An
+   * artifact result is judged by the artifact rules, which offer copying and never creating inside.
+   */
+  @Test
+  void aFolderResultIsJudgedByTheFolderRulesAndAnArtifactByTheArtifactRules() throws Exception {
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(2, typedHit(0, "folder", FOLDER_ID, "user-1|manager", null),
+            typedHit(1, "template", TEMPLATE_ID, "user-1|manager", null)));
+
+    List<? extends FolderServerResourceExtract> results = search(List.of("folder", "template")).getResources();
+
+    var folder = results.get(0).getCurrentUserPermissions();
+    var template = results.get(1).getCurrentUserPermissions();
+    assertTrue(folder.getCapabilities().contains(ResourceCapability.CREATE_IN_FOLDER), folder.getCapabilities()::toString);
+    assertFalse(folder.isCanCopy());
+    assertFalse(template.getCapabilities().contains(ResourceCapability.CREATE_IN_FOLDER),
+        template.getCapabilities()::toString);
+    assertTrue(template.isCanCopy());
+    assertEquals(null, folder.getCreateDraftErrorKey(), "a folder is not versioned, so no versioning answer applies");
+    assertEquals(CedarErrorKey.VERSIONING_ONLY_BY_OWNER, template.getCreateDraftErrorKey());
+  }
+
+  /** An artifact in a trusted folder names who trusts it; one elsewhere names nobody. */
+  @Test
+  void anArtifactInATrustedFolderNamesWhoTrustsIt() throws Exception {
+    when(config.getTrustedFolders().getFoldersMap()).thenReturn(Map.of(FOLDER_ID + "-trusted", "CEDAR"));
+    service = new NodeSearchingService(config, client);
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(2, typedHit(0, "template", TEMPLATE_ID, "user-1|viewer", FOLDER_ID + "-trusted"),
+            typedHit(1, "template", TEMPLATE_ID, "user-1|viewer", FOLDER_ID + "-other")));
+
+    List<? extends FolderServerResourceExtract> results = search(List.of("template")).getResources();
+
+    assertEquals("CEDAR", ((FolderServerArtifactExtract) results.get(0)).getTrustedBy());
+    assertEquals(null, ((FolderServerArtifactExtract) results.get(1)).getTrustedBy());
+  }
+
+  /** The response repeats the request it answers, names the category searched and links its pages. */
+  @Test
+  void aSearchResponseRepeatsItsRequestAndLinksItsPages() throws Exception {
+    FolderServerCategory category = new FolderServerCategory();
+    category.setName("Clinical");
+    CategoryServiceSession categories = mock(CategoryServiceSession.class);
+    when(categories.getCategoryById(any())).thenReturn(category);
+    when(categories.getCategoryPath(any())).thenReturn(List.of());
+    when(CedarDataServices.getInstance().getCategoryServiceSession(any())).thenReturn(categories);
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(7, hit(0, "user-1|viewer"), hit(1, "user-1|viewer")));
+    ModifiedDateRange modified = new ModifiedDateRange(100L, 400L);
+
+    FolderServerNodeListResponse listing = service.search(context, "kidney", "search-1", List.of("template", "field"),
+        ResourceVersionFilter.LATEST, ResourcePublicationStatusFilter.DRAFT, CATEGORY_ID, List.of("name"), 2, 2, URL,
+        modified, SearchSharingFilter.ALL);
+
+    var request = listing.getRequest();
+    assertEquals(List.of(CedarResourceType.TEMPLATE, CedarResourceType.FIELD), request.getResourceTypes());
+    assertEquals(ResourceVersionFilter.LATEST, request.getVersion());
+    assertEquals(ResourcePublicationStatusFilter.DRAFT, request.getPublicationStatus());
+    assertEquals(CATEGORY_ID, request.getCategoryId());
+    assertEquals(2, request.getLimit());
+    assertEquals(2, request.getOffset());
+    assertEquals(List.of("name"), request.getSort());
+    assertEquals("search-1", request.getId());
+    assertEquals(modified, request.getModified());
+    assertEquals(7, listing.getTotalCount());
+    assertEquals(2, listing.getCurrentOffset());
+    assertTrue(listing.getPaging().containsKey(HttpConstants.HEADER_LINK_TYPE_NEXT), listing.getPaging()::toString);
+    assertTrue(listing.getPaging().containsKey(HttpConstants.HEADER_LINK_TYPE_PREV), listing.getPaging()::toString);
+    assertEquals("Clinical", listing.getCategoryName());
+    assertEquals(List.of(), listing.getCategoryPath());
+  }
+
+  /** A deep search and each page of a walk repeat the modification range they were asked for. */
+  @Test
+  void deepSearchesRepeatTheirModificationRange() throws Exception {
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenReturn(response(2, hit(0, "user-1|viewer"), hit(1, "user-1|viewer")));
+    ModifiedDateRange modified = new ModifiedDateRange(100L, 400L);
+
+    FolderServerNodeListResponse deep = service.searchDeep(context, "kidney", null, List.of("template"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0, URL, modified,
+        SearchSharingFilter.ALL);
+    DeepSearchPageResponse walk = service.searchDeepPage(context, "kidney", null, List.of("template"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 2, 4, 0, null, null, URL, modified,
+        SearchSharingFilter.ALL);
+
+    assertEquals(modified, deep.getRequest().getModified());
+    assertEquals(modified, walk.response().getRequest().getModified());
+    assertEquals(4, walk.response().getCurrentOffset());
   }
 
   /**
@@ -247,6 +348,41 @@ class NodeSearchingServiceTest {
   }
 
   /**
+   * A result's role comes from the searching user's own keys, which the cluster reports by name, and
+   * not from the document's users list, which the answer leaves out. The role is the same on every
+   * kind of search and however many other principals the list names.
+   */
+  @Test
+  void aResultsRoleComesFromTheSearchersOwnKeysHoweverLongTheUsersList() throws Exception {
+    startCluster();
+    List<String> crowd = new java.util.ArrayList<>();
+    for (int i = 0; i < 2000; i++) {
+      crowd.add("https://metadatacenter.org/users/member-" + i + "|manager");
+    }
+    List<String> withReader = new java.util.ArrayList<>(crowd);
+    withReader.addAll(List.of("user-1|editor", "user-1|viewer"));
+    indexGranted("Kidney Crowded", null, withReader);
+    indexGranted("Kidney Everybody", "write", crowd);
+
+    List<FolderServerNodeListResponse> listings = List.of(
+        clusterService.search(context, "kidney", null, List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0, URL, ModifiedDateRange.ALL,
+            SearchSharingFilter.ALL),
+        clusterService.searchDeep(context, "kidney", null, List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0, URL, ModifiedDateRange.ALL,
+            SearchSharingFilter.ALL),
+        clusterPage(null, 0, 0, null).response());
+
+    for (FolderServerNodeListResponse listing : listings) {
+      List<? extends FolderServerResourceExtract> results = listing.getResources();
+      assertEquals(List.of("Kidney Crowded", "Kidney Everybody"), names(listing));
+      assertSame(ResourceRole.EDITOR, results.get(0).getCurrentUserPermissions().getRole());
+      assertSame(ResourceRole.MANAGER, results.get(1).getCurrentUserPermissions().getRole(),
+          "a resource everybody may write gives the searching user the manager's role, as before");
+    }
+  }
+
+  /**
    * A search reads the Boolean grammar and the quotes a user writes, and every other character as
    * literal text. A slash would otherwise open a regular expression in the cluster's query_string
    * grammar, and malformed grammar is the caller's error rather than the server's.
@@ -328,14 +464,17 @@ class NodeSearchingServiceTest {
 
   /** Indexes a template under its name, granted to one principal or shared with everybody. */
   private void index(String name, String grant, String everybodyPermission) throws Exception {
+    indexGranted(name, everybodyPermission, grant == null ? List.of() : List.of(grant));
+  }
+
+  /** Indexes a template under its name, with the given users list, and shared with everybody or not. */
+  private void indexGranted(String name, String everybodyPermission, List<String> grants) throws Exception {
     String cid = "cid-" + name.toLowerCase(Locale.ROOT).replace(' ', '-');
     ObjectNode document = new ObjectMapper().createObjectNode().put("cid", cid);
     document.putObject("info").put("@id", TEMPLATE_ID + "-" + cid).put("resourceType", "template")
         .put("schema:name", name).put("ownedBy", "https://metadatacenter.org/users/owner");
     ArrayNode users = document.putArray("users");
-    if (grant != null) {
-      users.add(grant);
-    }
+    grants.forEach(users::add);
     if (everybodyPermission != null) {
       document.put("computedEverybodyPermission", everybodyPermission);
     }
@@ -366,14 +505,39 @@ class NodeSearchingServiceTest {
         "https://resource.metadatacenter.orgx/search-deep", ModifiedDateRange.ALL, SearchSharingFilter.ALL);
   }
 
-  private static SearchHit hit(int docId, String grant) {
+  /**
+   * A hit as OpenSearch answers a results page: the fields a result is built from, and the one role key
+   * of the searching user that the hit's users hold, or none.
+   */
+  private static SearchHit hit(int docId, String roleKey) {
     SearchHit hit = new SearchHit(docId);
     hit.sourceRef(new BytesArray("""
-        {"cid": "cid-%1$d",
-         "info": {"@id": "%2$s-%1$d", "resourceType": "template", "schema:name": "Kidney %1$d",
-                  "ownedBy": "https://metadatacenter.org/users/owner"},
-         "users": ["%3$s"]}
-        """.formatted(docId, TEMPLATE_ID, grant)));
+        {"info": {"@id": "%2$s-%1$d", "resourceType": "template", "schema:name": "Kidney %1$d",
+                  "ownedBy": "https://metadatacenter.org/users/owner"}}
+        """.formatted(docId, TEMPLATE_ID)));
+    reportRoleKey(hit, roleKey);
+    hit.sortValues(new Object[]{1.0f, "cid-" + docId}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
+    return hit;
+  }
+
+  private static void reportRoleKey(SearchHit hit, String roleKey) {
+    hit.matchedQueries(roleKey == null ? new String[0]
+        : new String[]{ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY + roleKey});
+  }
+
+  private FolderServerNodeListResponse search(List<String> resourceTypes) throws CedarException {
+    return service.search(context, "kidney", null, resourceTypes, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 10, 0, URL, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+  }
+
+  private static SearchHit typedHit(int docId, String type, String id, String roleKey, String parentFolderId) {
+    SearchHit hit = new SearchHit(docId);
+    String parent = parentFolderId == null ? "" : ", \"parentFolderId\": \"" + parentFolderId + "\"";
+    hit.sourceRef(new BytesArray("""
+        {"info": {"@id": "%2$s-%1$d", "resourceType": "%3$s", "schema:name": "Kidney %1$d",
+                  "ownedBy": "https://metadatacenter.org/users/owner"%4$s}}
+        """.formatted(docId, id, type, parent)));
+    reportRoleKey(hit, roleKey);
     hit.sortValues(new Object[]{1.0f, "cid-" + docId}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
     return hit;
   }

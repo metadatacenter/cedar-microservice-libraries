@@ -1,6 +1,9 @@
 package org.metadatacenter.server.search.elasticsearch.worker;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.lucene.search.TotalHits;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -254,6 +257,147 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     }
   }
 
+  /**
+   * Each case names one node of the compiled text query and its exact value. A bare term matches as
+   * a substring unless the caller wrote a wildcard; an escaped wildcard is literal; a quoted phrase
+   * is matched as a phrase, never as a pattern; a quoted field name keeps its quotes; a field or
+   * value written as a lone star is left out; and the closing parenthesis of a group is not part of
+   * the URI it follows.
+   */
+  static Stream<Arguments> compiledQueryNodes() {
+    return Stream.of(
+        Arguments.of("kidney", "/bool/should/0/query_string/query", "*kidney*"),
+        Arguments.of("kid*", "/bool/should/0/query_string/query", "kid*"),
+        Arguments.of("kid\\*", "/bool/should/0/query_string/query", "*kid\\**"),
+        Arguments.of("colo\\?", "/bool/should/0/query_string/query", "*colo\\?*"),
+        Arguments.of("kidney/liver", "/bool/should/0/query_string/query", "*kidney\\/liver*"),
+        Arguments.of("kidney\\/liver", "/bool/should/0/query_string/query", "*kidney\\/liver*"),
+        Arguments.of("\"kidney stone\"", "/bool/should/0/match_phrase/info.schema:name.raw/query", "kidney stone"),
+        Arguments.of("\"kidney stone\"", "/bool/should/1/match_phrase/summaryText.raw/query", "kidney stone"),
+        Arguments.of("atlas-1611", "/bool/should/2/match_phrase/info.schema:name.raw/query", "atlas-1611"),
+        Arguments.of("disease:cancer", "/nested/query/bool/must/0/query_string/query", "disease"),
+        Arguments.of("disease:cancer", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "cancer"),
+        Arguments.of("disease:\"colo*\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "colo*"),
+        Arguments.of("\"study title\":cancer", "/nested/query/bool/must/0/query_string/query", "\"study title\""),
+        Arguments.of("\"study title\":cancer", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query",
+            "cancer"),
+        Arguments.of("publisher:\"City\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "City"),
+        Arguments.of("*:cancer", "/nested/query/bool/must/0/match_phrase/infoFields.fieldValue/query", "cancer"),
+        Arguments.of(":cancer", "/nested/query/bool/must/0/match_phrase/infoFields.fieldValue/query", "cancer"),
+        Arguments.of("disease:*", "/nested/query/bool/must/0/query_string/query", "disease"),
+        Arguments.of("disease:", "/nested/query/bool/must/0/query_string/query", "disease"),
+        Arguments.of("(disease:https://example.org/a)", "/nested/query/bool/must/1/term/infoFields.fieldValueUri/value",
+            "https%3A%2F%2Fexample.org%2Fa"),
+        Arguments.of("disease:https://example.org/a_(b)", "/nested/query/bool/must/1/term/infoFields.fieldValueUri/value",
+            "https%3A%2F%2Fexample.org%2Fa_%28b%29"),
+        Arguments.of("(disease:https://example.org/a_(b))", "/nested/query/bool/must/1/term/infoFields.fieldValueUri/value",
+            "https%3A%2F%2Fexample.org%2Fa_%28b%29"),
+        Arguments.of("disease:\"x :y\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "x :y"),
+        Arguments.of("[pv]\"blood pressure\"", "/bool/should/0/match_phrase/possibleValues.valueLabels/query",
+            "blood pressure"),
+        Arguments.of("+liver", "/bool/should/0/query_string/query", "*liver*"));
+  }
+
+  @ParameterizedTest(name = "{0} at {1}")
+  @MethodSource("compiledQueryNodes")
+  void theTextQueryCompilesToTheIndexQueryItMeans(String input, String pointer, String expected) throws Exception {
+    executeSearch(input, null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+
+    var compiled = textQuery();
+    assertEquals(expected, compiled.at(pointer).asText(), compiled::toString);
+  }
+
+  /**
+   * Each case counts the clauses of one occurrence of the compiled text query. The counts state the
+   * Boolean grammar and which parts of a field search take part: a lone star leaves its side out, a
+   * quoted phrase is never also matched as a pattern, and only a hyphenated code adds phrase clauses.
+   */
+  static Stream<Arguments> compiledClauseCounts() {
+    return Stream.of(
+        Arguments.of("kidney", "/bool/should", 2),
+        Arguments.of("atlas-1611", "/bool/should", 4),
+        Arguments.of("\"kidney stone\"", "/bool/should", 2),
+        Arguments.of("kidney OR liver", "/bool/should", 2),
+        Arguments.of("kidney OR liver", "/bool/must", 0),
+        Arguments.of("kidney liver", "/bool/should", 2),
+        Arguments.of("+kidney liver", "/bool/must", 1),
+        Arguments.of("+kidney liver", "/bool/should", 1),
+        Arguments.of("kidney AND liver", "/bool/must", 2),
+        Arguments.of("kidney AND liver", "/bool/should", 0),
+        Arguments.of("kidney -liver", "/bool/should", 1),
+        Arguments.of("kidney -liver", "/bool/must_not", 1),
+        Arguments.of("NOT liver", "/bool/must_not", 1),
+        Arguments.of("-liver", "/bool/must_not", 1),
+        Arguments.of("kidney AND +liver", "/bool/must", 2),
+        Arguments.of("kidney AND +liver", "/bool/should", 0),
+        Arguments.of("disease:cancer", "/nested/query/bool/must", 2),
+        Arguments.of("publisher:\"City\"", "/nested/query/bool/must", 2),
+        Arguments.of("*:cancer", "/nested/query/bool/must", 1),
+        Arguments.of(":cancer", "/nested/query/bool/must", 1),
+        Arguments.of("disease:*", "/nested/query/bool/must", 1),
+        Arguments.of("disease:", "/nested/query/bool/must", 1),
+        Arguments.of("*:*", "/nested/query/bool/must", 0));
+  }
+
+  @ParameterizedTest(name = "{0} at {1}")
+  @MethodSource("compiledClauseCounts")
+  void theTextQueryKeepsItsBooleanGrammarAndFieldParts(String input, String pointer, int clauses) throws Exception {
+    executeSearch(input, null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+
+    var compiled = textQuery();
+    assertEquals(clauses, compiled.at(pointer).size(), compiled::toString);
+  }
+
+  @Test
+  void aQuotedPhraseIsNeverCompiledAsAPattern() throws Exception {
+    for (String input : List.of("\"kidney stone\"", "disease:\"colo*\"")) {
+      executeSearch(input, null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+
+      var compiled = textQuery();
+      assertFalse(compiled.findValues("query_string").stream()
+          .anyMatch(node -> node.get("query").asText().contains("kidney") || node.get("query").asText().contains("colo")),
+          compiled::toString);
+    }
+  }
+
+  /**
+   * A user reaches a resource through the role asked for, any stronger role, and the legacy grant
+   * keys. The legacy read key grants only viewing; the legacy write key grants managing.
+   */
+  static Stream<Arguments> acceptedRoleKeys() {
+    return Stream.of(
+        Arguments.of(ResourceRole.VIEWER,
+            List.of("user-1|viewer", "user-1|editor", "user-1|manager", "user-1|read", "user-1|write")),
+        Arguments.of(ResourceRole.EDITOR, List.of("user-1|editor", "user-1|manager", "user-1|write")),
+        Arguments.of(ResourceRole.MANAGER, List.of("user-1|manager", "user-1|write")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("acceptedRoleKeys")
+  void accessibleCountAcceptsExactlyTheKeysThatGrantTheRequestedRole(ResourceRole role, List<String> keys)
+      throws Exception {
+    worker.searchAccessibleResourceCountByUser(List.of("template"), role, user);
+
+    var json = new ObjectMapper().readTree(capturedQuery());
+    List<String> accepted = new ArrayList<>();
+    json.at("/query/bool/must/0/bool/should/0/terms/users").forEach(key -> accepted.add(key.asText()));
+    assertEquals(keys, accepted, json::toString);
+  }
+
+  @Test
+  void aSearchWithoutASortOrdersByRelevanceThenByIdentifier() throws Exception {
+    executeSearch("", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+    var unsorted = new ObjectMapper().readTree(capturedQuery()).get("sort");
+
+    executeSearch("", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0);
+    var sorted = new ObjectMapper().readTree(capturedQuery()).get("sort");
+
+    assertEquals("[{\"_score\":{\"order\":\"desc\"}},{\"cid\":{\"order\":\"asc\"}}]", unsorted.toString());
+    assertEquals(2, sorted.size(), sorted::toString);
+    assertTrue(sorted.get(0).has("info.schema:name"), sorted::toString);
+    assertTrue(sorted.get(1).has("cid"), sorted::toString);
+  }
+
   @Test
   void malformedLuceneSyntaxReturnsProcessingErrorWithoutCallingSearchBackend() {
     org.metadatacenter.exception.CedarProcessingException error = org.junit.jupiter.api.Assertions.assertThrows(
@@ -460,6 +604,224 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertEquals(List.of("pit-1"), deleteRequest.getValue().getPitIds(), "the first walk's context makes room");
   }
 
+  /** A walk that ended frees its place, so a later walk never closes its snapshot a second time. */
+  @Test
+  void anEndedWalkLeavesTheOpenWalkLedger() throws Exception {
+    when(client.createPit(any(CreatePitRequest.class), any(RequestOptions.class)))
+        .thenReturn(new CreatePitResponse("pit-1", 0L, 1, 1, 0, 0, ShardSearchFailure.EMPTY_ARRAY))
+        .thenReturn(new CreatePitResponse("pit-2", 0L, 1, 1, 0, 0, ShardSearchFailure.EMPTY_ARRAY));
+    ElasticsearchPermissionEnabledContentSearchingWorker bounded = boundedWorker(Instant::now);
+    deepPages(response(40, hit(0), hit(1)), response(0, hit(2)), response(40, hit(0), hit(1)));
+
+    DeepSearchPage first = bounded.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    bounded.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, first.pointInTimeId(), first.nextSearchAfter(),
+        ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    bounded.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+
+    assertEquals(List.of(List.of("pit-1")), deletedPointsInTime());
+  }
+
+  /** An expired continuation frees its place without closing a snapshot that no longer exists. */
+  @Test
+  void anExpiredContinuationLeavesTheOpenWalkLedger() throws Exception {
+    ElasticsearchPermissionEnabledContentSearchingWorker bounded = boundedWorker(Instant::now);
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenThrow(new OpenSearchStatusException("No search context found for id [42]", RestStatus.NOT_FOUND))
+        .thenReturn(response(40, hit(0), hit(1)));
+
+    assertThrows(CedarException.class, () -> bounded.searchDeepPage(requestContext, "kidney", null,
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 2, "pit-gone",
+        new Object[]{1.0f, "cid-1"}, ModifiedDateRange.ALL, SearchSharingFilter.ALL));
+    bounded.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+
+    verifyPointInTimeKept();
+  }
+
+  /** A walk whose keep alive has passed is closed when the next walk records a page. */
+  @Test
+  void aWalkPastItsKeepAliveIsClosedByTheNextWalk() throws Exception {
+    AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+    when(client.createPit(any(CreatePitRequest.class), any(RequestOptions.class)))
+        .thenReturn(new CreatePitResponse("pit-1", 0L, 1, 1, 0, 0, ShardSearchFailure.EMPTY_ARRAY))
+        .thenReturn(new CreatePitResponse("pit-2", 0L, 1, 1, 0, 0, ShardSearchFailure.EMPTY_ARRAY));
+    ElasticsearchPermissionEnabledContentSearchingWorker keptAlive = new ElasticsearchPermissionEnabledContentSearchingWorker(
+        config(), client, new OpenWalkLedger(10, Duration.ofSeconds(60), now::get));
+    deepPages(response(40, hit(0), hit(1)), response(40, hit(0), hit(1)));
+
+    keptAlive.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    now.set(now.get().plusSeconds(61));
+    keptAlive.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+
+    assertEquals(List.of(List.of("pit-1")), deletedPointsInTime());
+  }
+
+  @Test
+  void aWalkPageThatCannotReachTheClusterClosesItsSnapshot() throws Exception {
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class))).thenThrow(new IOException("connection reset"));
+
+    assertThrows(CedarDependencyUnavailableException.class, () -> worker.searchDeepPage(requestContext, "kidney", null,
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 2, "pit-carried",
+        new Object[]{1.0f, "cid-1"}, ModifiedDateRange.ALL, SearchSharingFilter.ALL));
+
+    assertEquals(List.of(List.of("pit-carried")), deletedPointsInTime());
+  }
+
+  /** A continuation the cluster refuses is the caller's to restart, and its snapshot is closed. */
+  @Test
+  void aRefusedContinuationIsABadRequestAndClosesItsSnapshot() throws Exception {
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
+        .thenThrow(new OpenSearchStatusException("Failed to parse search_after", RestStatus.BAD_REQUEST));
+
+    CedarException error = assertThrows(CedarException.class, () -> worker.searchDeepPage(requestContext, "kidney",
+        null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 2, "pit-carried",
+        new Object[]{"not-a-score"}, ModifiedDateRange.ALL, SearchSharingFilter.ALL));
+
+    assertEquals(CedarResponseStatus.BAD_REQUEST, error.getErrorPack().getStatus());
+    assertEquals(List.of(List.of("pit-carried")), deletedPointsInTime());
+  }
+
+  /** Every key that can give user-1 a role on a resource, in the order the probe names them. */
+  private static final List<String> USER_1_ROLE_KEYS =
+      List.of("user-1|viewer", "user-1|editor", "user-1|manager", "user-1|read", "user-1|write");
+
+  /**
+   * A page that returns results asks only for the fields a result is assembled from, so a document
+   * whose users list names thousands of principals weighs no more in the answer than any other. Each of
+   * the searching user's role keys is named in the request, so each hit reports which of them it holds.
+   */
+  @Test
+  void everyPageThatReturnsResultsAsksForTheResultFieldsAndTheSearchersRoleKeys() throws Exception {
+    List<Page> pages = deepPages(response(2, hit(0), hit(1)), response(2, hit(0), hit(1)),
+        response(2, hit(0), hit(1)));
+
+    worker.search(requestContext, "kidney", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    worker.searchDeep(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    worker.searchDeepPage(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+
+    assertEquals(3, pages.size());
+    for (Page page : pages) {
+      assertEquals(List.of("info", "computedEverybodyPermission"), page.includes(), page.source());
+      assertEquals(USER_1_ROLE_KEYS, probedRoleKeys(page.source()), page.source());
+    }
+  }
+
+  /**
+   * The probe is a filter every document passes: a clause that matches everything, beside one term
+   * query per key. It therefore narrows nothing, and a filter never contributes to a hit's score.
+   */
+  @Test
+  void theRoleKeyProbeIsTheLastFilterAndEveryDocumentPassesIt() throws Exception {
+    executeSearch("kidney", List.of("template"), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 10, 0);
+
+    JsonNode filters = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/filter");
+    JsonNode probe = filters.get(filters.size() - 1).get("bool");
+    assertTrue(probe.has("should") && !probe.has("must") && !probe.has("filter") && !probe.has("must_not"),
+        probe::toString);
+    JsonNode should = probe.get("should");
+    assertTrue(should.get(0).has("match_all"), probe::toString);
+    assertEquals(USER_1_ROLE_KEYS.size() + 1, should.size(), probe::toString);
+    for (int i = 1; i < should.size(); i++) {
+      JsonNode term = should.get(i).at("/term/users");
+      assertEquals(ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY + term.get("value").asText(),
+          term.get("_name").asText(), "each clause is named after the key it asks about");
+    }
+  }
+
+  /**
+   * A skipped page is read only for where it ends, so it asks for no fields and names no keys. The page
+   * that returns results asks the same query in the same order, with the probe added.
+   */
+  @Test
+  void deepSearchSkipsRowsWithoutTheirFieldsAndAsksTheRequestedPageTheSameQueryWithTheProbe() throws Exception {
+    List<Page> pages = deepPages(response(7, hit(0), hit(1), hit(2)), response(7, hit(3), hit(4)),
+        response(7, hit(5), hit(6)));
+
+    worker.searchDeep(requestContext, "kidney", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of("name"), 2, 5, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL);
+
+    assertEquals(List.of(List.of(), List.of(), USER_1_ROLE_KEYS),
+        pages.stream().map(page -> probedRoleKeys(page.source())).toList());
+    assertEquals(List.of(List.of(), List.of(), List.of("info", "computedEverybodyPermission")),
+        pages.stream().map(Page::includes).toList());
+
+    JsonNode skipped = new ObjectMapper().readTree(pages.get(1).source());
+    JsonNode requested = new ObjectMapper().readTree(pages.get(2).source());
+    ObjectNode requestedBool = (ObjectNode) requested.at("/query/bool");
+    ArrayNode requestedFilters = (ArrayNode) requestedBool.get("filter");
+    requestedFilters.remove(requestedFilters.size() - 1);
+    if (requestedFilters.isEmpty()) {
+      // A query with no filters leaves the filter clause out rather than writing an empty one.
+      requestedBool.remove("filter");
+    }
+    assertEquals(skipped.get("query"), requested.get("query"),
+        "without its probe, the requested page asks exactly what the skipped pages asked");
+    assertEquals(skipped.get("sort"), requested.get("sort"));
+    assertEquals(skipped.get("pit"), requested.get("pit"));
+  }
+
+  @Test
+  void aHitsRoleKeysAreTheProbeClausesItMatchedAndNothingElse() {
+    SearchHit matched = hit(0);
+    matched.matchedQueries(new String[]{ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY
+        + "user-1|editor", "another-named-query", ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY
+        + "user-1|read"});
+
+    // OpenSearch keeps a hit's matched queries by name, in no particular order.
+    assertEquals(java.util.Set.of("user-1|editor", "user-1|read"),
+        java.util.Set.copyOf(ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(matched)));
+    assertEquals(List.of(), ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(hit(1)),
+        "a hit that matched no probe clause holds none of the searching user's keys");
+  }
+
+  /** The keys the role key probe names anywhere in a request, without their prefix, in request order. */
+  private static List<String> probedRoleKeys(String source) {
+    List<String> keys = new ArrayList<>();
+    try {
+      new ObjectMapper().readTree(source).findValues("_name").forEach(name -> {
+        if (name.asText().startsWith(ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY)) {
+          keys.add(name.asText().substring(ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY.length()));
+        }
+      });
+    } catch (IOException e) {
+      throw new IllegalStateException(e);
+    }
+    return keys;
+  }
+
+  private ElasticsearchPermissionEnabledContentSearchingWorker boundedWorker(java.util.function.Supplier<Instant> clock)
+      throws Exception {
+    return new ElasticsearchPermissionEnabledContentSearchingWorker(config(), client,
+        new OpenWalkLedger(1, Duration.ofSeconds(60), clock));
+  }
+
+  private static OpensearchConfig config() throws Exception {
+    return new ObjectMapper().readValue(
+        "{\"indexes\":{\"searchIndex\":{\"name\":\"cedar-search\"}},\"maxResultWindow\":3,\"searchContextKeepAlive\":60000}",
+        OpensearchConfig.class);
+  }
+
+  private List<List<String>> deletedPointsInTime() throws Exception {
+    ArgumentCaptor<DeletePitRequest> deleteRequest = ArgumentCaptor.forClass(DeletePitRequest.class);
+    verify(client, org.mockito.Mockito.atLeast(0)).deletePit(deleteRequest.capture(), any(RequestOptions.class));
+    return deleteRequest.getAllValues().stream().map(DeletePitRequest::getPitIds).toList();
+  }
+
+  /** The compiled text query, the first clause the search must satisfy. */
+  private com.fasterxml.jackson.databind.JsonNode textQuery() throws Exception {
+    return new ObjectMapper().readTree(capturedQuery()).at("/query/bool/must/0");
+  }
+
   private void verifyPointInTimeKept() throws Exception {
     verify(client, never()).deletePit(any(DeletePitRequest.class), any(RequestOptions.class));
   }
@@ -482,13 +844,15 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
       SearchSourceBuilder source = request.source();
       seen.add(new Page(request.indices(), source.size(),
           source.fetchSource() == null || source.fetchSource().fetchSource(),
+          source.fetchSource() == null ? List.of() : List.of(source.fetchSource().includes()),
           source.searchAfter(), source.toString()));
       return remaining.poll();
     }).when(client).search(any(SearchRequest.class), any(RequestOptions.class));
     return seen;
   }
 
-  private record Page(String[] indices, int size, boolean fetchesDocuments, Object[] searchAfter, String source) {
+  private record Page(String[] indices, int size, boolean fetchesDocuments, List<String> includes,
+                      Object[] searchAfter, String source) {
   }
 
   private SearchResponseResult executeSearch(String query, List<String> resourceTypes, ResourceVersionFilter version,

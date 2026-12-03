@@ -311,6 +311,42 @@ class SearchIndexLifecycleTest {
   }
 
   /**
+   * The index being rebuilt can lack a resource the live index holds. A permission change then writes
+   * the whole document into it, and a delete racing that change must not leave the document there,
+   * where it would become searchable when the rebuilt index is promoted.
+   */
+  @Test
+  void aPermissionChangeRacingADeleteLeavesNothingInTheIndexBeingRebuilt() throws Exception {
+    String live = alias + "-2026-01-01t000000";
+    String rebuilding = alias + "-2026-02-01t000000";
+    management.createSearchIndex(live);
+    management.addAlias(live, alias);
+    management.createSearchIndex(rebuilding);
+    ElasticsearchIndexingWorker liveWorker = new ElasticsearchIndexingWorker(live, client);
+    for (String id : List.of(T1, T2, T3)) {
+      liveWorker.addToIndex(withContent(id), id);
+    }
+    NodeIndexingService indexing = spy(ElasticsearchServiceFactory.getInstance(config).nodeIndexingService());
+    doAnswer(call -> whole(call.getArgument(0), call.getArgument(1)))
+        .when(indexing).createIndexDocument(any(), any(), any(), any(), anyBoolean());
+
+    CedarDataServices services = dataServices(List.of(), Set.of(T2, T3));
+    try (var data = mockStatic(CedarDataServices.class)) {
+      data.when(CedarDataServices::getInstance).thenReturn(services);
+      IndexRebuildRegistry.begin(rebuilding);
+      indexing.updatePermissionProjections(List.of(granted(T1), granted(T2)));
+      FolderServerTemplate single = new FolderServerTemplate();
+      single.setId(T3);
+      indexing.updatePermissionProjection(single, grants(T3), null, null);
+      IndexRebuildRegistry.end(rebuilding);
+    }
+
+    assertEquals(Set.of(T1), openSearch.index(rebuilding).documents.keySet(),
+        "only the resource the graph still holds may be written into the index being rebuilt");
+    assertEquals("whole", openSearch.index(rebuilding).documents.get(T1).path("summaryText").asText());
+  }
+
+  /**
    * One resource's permission change takes the same care as a batch. The search permission executor
    * sends single changes this way, and a resource the index lacks would otherwise stay unsearchable
    * after the change that should have made it visible.
