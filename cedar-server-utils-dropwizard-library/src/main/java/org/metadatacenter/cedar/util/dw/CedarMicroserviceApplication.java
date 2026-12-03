@@ -191,14 +191,7 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     HttpConnectorFactory applicationConnector =
         (HttpConnectorFactory) serverFactory.getApplicationConnectors().get(0);
     applicationConnector.setPort(getApplicationHttpPort(configuration));
-    // Artifact identifiers are IRIs carried as one percent-encoded path parameter, so their
-    // encoded "https://" contains %2F by design. Jetty 12 rejects encoded separators by default;
-    // allow precisely that case without enabling its broader Jetty 11 or legacy URI modes.
-    applicationConnector.setUriCompliance(cedarUriCompliance());
-    // Jetty's EE10 Servlet layer has its own guard for ambiguous paths. It must permit decoding
-    // before Jersey can expose the encoded IRI as a path parameter; the connector-level mode above
-    // remains the security boundary and admits only encoded separators.
-    environment.getApplicationContext().getServletHandler().setDecodeAmbiguousURIs(true);
+    configureIdentifierPaths(applicationConnector, environment);
     HttpConnectorFactory adminConnector = (HttpConnectorFactory) serverFactory.getAdminConnectors().get(0);
     adminConnector.setPort(getApplicationAdminPort(configuration));
     // The admin connector answers /metrics and /threads to anyone who reaches it — no credentials, a
@@ -250,9 +243,19 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     return configuration.getTestPort().orElse(serverConfig.getHttpPort());
   }
 
+  /** Admit encoded IRIs only where the REST resource explicitly owns decoding. */
+  public static void configureIdentifierPaths(HttpConnectorFactory connector, Environment environment) {
+    connector.setUriCompliance(cedarUriCompliance());
+    environment.getApplicationContext().getServletHandler().setDecodeAmbiguousURIs(true);
+    environment.servlets().addFilter("CedarEncodedIdentifierServlet", new EncodedIdentifierPathFilter.ServletGuard())
+        .addMappingForUrlPatterns(EnumSet.allOf(DispatcherType.class), false, "/*");
+    environment.jersey().register(EncodedIdentifierPathFilter.class);
+  }
+
   static UriCompliance cedarUriCompliance() {
     return UriCompliance.DEFAULT.with(
-        "CEDAR_ARTIFACT_IRI_PATHS", UriCompliance.Violation.AMBIGUOUS_PATH_SEPARATOR);
+        "CEDAR_ARTIFACT_IRI_PATHS", UriCompliance.Violation.AMBIGUOUS_PATH_SEPARATOR,
+        UriCompliance.Violation.AMBIGUOUS_PATH_ENCODING);
   }
 
   private Integer getApplicationAdminPort(T configuration) {
