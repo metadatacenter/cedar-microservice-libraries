@@ -174,8 +174,7 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
   private void validateTemplateId() throws CedarException {
     if (isBasedOnInput.isPresent()) {
-      if (isBasedOnInput.get() != null
-          && !isBasedOnInput.get().isEmpty()
+      if (!isBasedOnInput.get().isEmpty()
           && isValidURL(isBasedOnInput.get())) {
         isBasedOn = isBasedOnInput.get();
       } else {
@@ -232,7 +231,7 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
   public void validateQ() throws CedarException {
     if (qInput.isPresent()) {
-      if (qInput.get() == null || qInput.get().trim().isEmpty()) {
+      if (qInput.get().trim().isEmpty()) {
         throw new CedarAssertionException("You must pass in a valid search query as 'q'!")
             .badRequest()
             .parameter("q", qInput.get());
@@ -246,7 +245,7 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
   public void validateId() throws CedarException {
     if (idInput.isPresent()) {
-      if (idInput.get() == null || idInput.get().trim().isEmpty()) {
+      if (idInput.get().trim().isEmpty()) {
         throw new CedarAssertionException("You must pass in a valid 'id'!")
             .badRequest()
             .parameter("id", idInput.get());
@@ -260,7 +259,7 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
   public void validateCategoryId() throws CedarException {
     if (categoryIdInput.isPresent()) {
-      if (categoryIdInput.get() == null || categoryIdInput.get().trim().isEmpty()) {
+      if (categoryIdInput.get().trim().isEmpty()) {
         throw new CedarAssertionException("You must pass in a valid 'categoryId'!")
             .badRequest()
             .parameter("categoryId", categoryIdInput.get());
@@ -274,7 +273,7 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
   public void validateMode() throws CedarException {
     if (modeInput.isPresent()) {
-      if (modeInput.get() == null || modeInput.get().trim().isEmpty()) {
+      if (modeInput.get().trim().isEmpty()) {
         throw new CedarAssertionException("You must pass in a valid 'modeInput'!")
             .badRequest()
             .parameter("modeInput", modeInput.get());

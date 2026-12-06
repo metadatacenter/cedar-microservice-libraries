@@ -159,8 +159,8 @@ public final class HttpTimeouts {
     }
 
     void close() {
-      try { noRedirects.close(); } catch (IOException ignored) { }
-      try { redirects.close(); } catch (IOException ignored) { }
+      try { noRedirects.close(); } catch (IOException ignored) { /* Best-effort close on shutdown. */ }
+      try { redirects.close(); } catch (IOException ignored) { /* Best-effort close on shutdown. */ }
     }
   }
 
