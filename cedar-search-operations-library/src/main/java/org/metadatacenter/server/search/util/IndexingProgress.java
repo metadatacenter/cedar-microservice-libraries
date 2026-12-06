@@ -63,7 +63,7 @@ public final class IndexingProgress {
    * The current phase's own counter and denominator. Reset when the phase changes, because what is
    * being counted changes with it.
    */
-  private volatile long processed;
+  private final AtomicLong processed = new AtomicLong();
   private volatile long total = UNKNOWN;
 
   /**
@@ -115,7 +115,7 @@ public final class IndexingProgress {
     synchronized (samples) {
       samples.clear();
     }
-    processed = 0;
+    processed.set(0);
     total = UNKNOWN;
     phase = next;
     lastUpdatedAt = clock.get();
@@ -150,7 +150,7 @@ public final class IndexingProgress {
 
   /** One more, of a known type, so the per-type breakdown advances with the total. */
   public void advance(CedarResourceType type) {
-    long done = ++processed;
+    long done = processed.incrementAndGet();
     if (type != null) {
       processedByType.get(type).incrementAndGet();
     }
@@ -211,7 +211,7 @@ public final class IndexingProgress {
 
   public Snapshot snapshot() {
     IndexingPhase currentPhase = phase;
-    long done = processed;
+    long done = processed.get();
     long denominator = total;
     Double rate = ratePerSecond();
 
