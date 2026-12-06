@@ -10,7 +10,6 @@ import org.metadatacenter.server.security.model.auth.FilesystemResourceWithCurre
 public abstract class FolderServerArtifactCurrentUserReport extends FolderServerResourceCurrentUserReport implements FilesystemResourceWithCurrentUserPermissions, ResourceWithDerivedFromData {
 
   protected DerivedFromGroup derivedFromGroup;
-  protected boolean open;
 
   public FolderServerArtifactCurrentUserReport(CedarResourceType resourceType) {
     super(resourceType);

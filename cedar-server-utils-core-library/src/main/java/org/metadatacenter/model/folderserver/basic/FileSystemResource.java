@@ -33,7 +33,6 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
 
   private static final Logger log = LoggerFactory.getLogger(FileSystemResource.class);
 
-  protected NameDescriptionIdentifierGroup nameDescriptionIdentifierGroup;
   protected ParentPathInfoGroup parentPathInfoGroup;
   protected UsersDataGroup usersData;
   protected UserNamesDataGroup userNamesData;
@@ -42,7 +41,6 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
 
   protected FileSystemResource(CedarResourceType resourceType) {
     super();
-    this.nameDescriptionIdentifierGroup = new NameDescriptionIdentifierGroup();
     this.parentPathInfoGroup = new ParentPathInfoGroup();
     this.usersData = new UsersDataGroup();
     this.userNamesData = new UserNamesDataGroup();

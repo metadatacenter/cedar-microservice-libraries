@@ -24,7 +24,6 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
 
   private static final Logger log = LoggerFactory.getLogger(InclusionSubgraphNode.class);
 
-  protected NameDescriptionIdentifierGroup nameDescriptionIdentifierGroup;
   protected UsersDataGroup usersData;
   protected UserNamesDataGroup userNamesData;
 
@@ -34,14 +33,12 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
 
   public InclusionSubgraphNode() {
     super();
-    this.nameDescriptionIdentifierGroup = new NameDescriptionIdentifierGroup();
     this.usersData = new UsersDataGroup();
     this.userNamesData = new UserNamesDataGroup();
   }
 
   protected InclusionSubgraphNode(CedarResourceType resourceType) {
     super();
-    this.nameDescriptionIdentifierGroup = new NameDescriptionIdentifierGroup();
     this.usersData = new UsersDataGroup();
     this.userNamesData = new UserNamesDataGroup();
     this.setType(resourceType);

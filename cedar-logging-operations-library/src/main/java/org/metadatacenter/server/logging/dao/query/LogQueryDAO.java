@@ -1,6 +1,7 @@
 package org.metadatacenter.server.logging.dao.query;
 
 import io.dropwizard.hibernate.AbstractDAO;
+import java.nio.charset.StandardCharsets;
 import org.hibernate.SessionFactory;
 import org.hibernate.query.NativeQuery;
 import org.metadatacenter.server.logging.dao.LogSqlTime;
@@ -478,7 +479,7 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
       return b.stripTrailingZeros().scale() <= 0 ? (Object) b.longValue() : (Object) b.doubleValue();
     }
     if (o instanceof byte[] b) {
-      return new String(b);
+      return new String(b, StandardCharsets.UTF_8);
     }
     return o;
   }
