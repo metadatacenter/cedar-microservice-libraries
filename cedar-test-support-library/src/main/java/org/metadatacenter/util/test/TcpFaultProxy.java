@@ -107,8 +107,8 @@ public final class TcpFaultProxy implements AutoCloseable {
         resetAndClose(upstream);
         return;
       }
-      workers.submit(() -> copy(client, upstream));
-      workers.submit(() -> copy(upstream, client));
+      workers.execute(() -> copy(client, upstream));
+      workers.execute(() -> copy(upstream, client));
     } catch (IOException e) {
       resetAndClose(client);
       resetAndClose(upstream);
