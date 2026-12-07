@@ -73,7 +73,7 @@ class ArtifactStoreTest {
       client.close();
     }
     if (mongod != null) {
-      mongod.close();
+      EmbeddedMongodShutdown.close(mongod);
     }
   }
 

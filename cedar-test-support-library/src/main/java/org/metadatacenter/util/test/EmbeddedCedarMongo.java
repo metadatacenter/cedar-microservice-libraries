@@ -12,6 +12,8 @@ import de.flapdoodle.embed.mongo.transitions.RunningMongodProcess;
 import org.bson.Document;
 import org.metadatacenter.config.environment.CedarEnvironmentSource;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +79,7 @@ public final class EmbeddedCedarMongo {
         createArtifactIdIndexes(client);
       } catch (RuntimeException e) {
         try {
-          closeProcess(started);
+          shutDown(started);
         } catch (RuntimeException closing) {
           e.addSuppressed(closing);
         }
@@ -137,12 +139,33 @@ public final class EmbeddedCedarMongo {
       return;
     }
     try {
-      closeProcess(running);
+      shutDown(running);
     } finally {
       running = null;
       userName = null;
       password = null;
     }
+  }
+
+  /**
+   * Stops mongod with the current form of the shutdown command before closing the process.
+   * Flapdoodle's own stop first sends the legacy OP_QUERY form, which MongoDB 6.0 and later answer
+   * with an error. Flapdoodle logs that answer at ERROR level and then sends the current form, which
+   * succeeds. Sent here, the current form goes alone, and Flapdoodle only waits for the process to
+   * exit, destroying it if it does not. If the command fails, Flapdoodle's own stop runs.
+   */
+  static void shutDown(TransitionWalker.ReachedState<RunningMongodProcess> process) {
+    RunningMongodProcess mongod = process.current();
+    ServerAddress address = mongod.getServerAddress();
+    try {
+      InetAddress host = InetAddress.getByName(address.getHost());
+      if (de.flapdoodle.embed.mongo.runtime.Mongod.sendShutdown(host, address.getPort())) {
+        mongod.shutDownCommandAlreadyExecuted();
+      }
+    } catch (UnknownHostException e) {
+      // Flapdoodle's own stop runs when the process is closed
+    }
+    closeProcess(process);
   }
 
   static void closeProcess(AutoCloseable process) {
