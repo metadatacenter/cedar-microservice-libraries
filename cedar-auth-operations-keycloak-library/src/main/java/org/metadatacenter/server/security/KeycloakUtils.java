@@ -72,6 +72,10 @@ public class KeycloakUtils {
       int expiration = (jwt != null && jwt.getExp() != null) ? jwt.getExp().intValue() : 0;
       throw new AccessTokenExpiredException(expiration);
     } catch (VerificationException e) {
+      // The 401 the client receives says only that the token is invalid, and the exception mapper logs
+      // a client error at debug level, so this line is the one place the reason reaches the log. The
+      // verifier's message names the check that failed, such as the expected issuer, never the token.
+      log.warn("Refused an access token that failed verification: {}", e.getMessage());
       throw new InvalidOfflineAccessTokenException(e);
     }
   }

@@ -41,7 +41,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -142,6 +144,28 @@ class AuthorizationKeycloakAndApiKeyResolverTest {
         new JWSBuilder().jsonContent(token()).none(), "not-a-token")) {
       assertThrows(InvalidOfflineAccessTokenException.class,
           () -> resolver.getUser(linkedDataUtil, bearer(token), userService), token);
+    }
+  }
+
+  /**
+   * The verifier's message is logged as the reason a token was refused, so it has to state the failed
+   * check without carrying any part of the token itself.
+   */
+  @Test
+  void theReasonForARefusedTokenNamesTheCheckAndNotTheToken() throws Exception {
+    AccessToken otherRealm = token();
+    otherRealm.issuer(deployment.getRealmInfoUrl().replace("/realms/CEDAR", "/realms/OTHER"));
+    for (String token : List.of(signed(token(), keyPair()), signed(otherRealm, realmKey),
+        new JWSBuilder().jsonContent(token()).none(), "not-a-token")) {
+      InvalidOfflineAccessTokenException refused = assertThrows(InvalidOfflineAccessTokenException.class,
+          () -> resolver.getUser(linkedDataUtil, bearer(token), userService), token);
+      String reason = refused.getCause().getMessage();
+      assertNotNull(reason, token);
+      for (String part : token.split("\\.")) {
+        if (!part.isEmpty()) {
+          assertFalse(reason.contains(part), () -> "The reason \"" + reason + "\" carries part of the token");
+        }
+      }
     }
   }
 
