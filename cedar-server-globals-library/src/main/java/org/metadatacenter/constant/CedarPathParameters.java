@@ -15,10 +15,7 @@ public final class CedarPathParameters {
   // The identifier of a parent the path passes through, as in /users/{user_id}/api-keys/{id}.
   public static final String PP_USER_ID = "user_id";
 
-  public static final String PP_JOB_ID = "jobId";
   public static final String PP_AUTHORITY = "authority";
-  public static final String PP_ONTOLOGY = "ontology";
-  public static final String PP_VS = "vs";
   public static final String PP_VS_COLLECTION = "vs_collection";
   public static final String PP_COLUMN = "column";
 

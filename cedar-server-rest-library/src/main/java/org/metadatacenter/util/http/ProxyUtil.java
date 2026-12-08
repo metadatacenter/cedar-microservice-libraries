@@ -115,14 +115,25 @@ public class ProxyUtil {
   }
 
   public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content) throws CedarProcessingException {
-    return proxyPatch(url, context, content, HttpTimeouts.INTERACTIVE);
+    return proxyPatch(url, context, content, context.getIfMatchHeader(), HttpTimeouts.INTERACTIVE);
+  }
+
+  public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content, String ifMatch)
+      throws CedarProcessingException {
+    return proxyPatch(url, context, content, ifMatch, HttpTimeouts.INTERACTIVE);
   }
 
   public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content,
                                               HttpTimeouts timeouts) throws CedarProcessingException {
+    return proxyPatch(url, context, content, context.getIfMatchHeader(), timeouts);
+  }
+
+  public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content, String ifMatch,
+                                              HttpTimeouts timeouts) throws CedarProcessingException {
     Request proxyRequest = Request.patch(url)
         .bodyString(content, ContentType.APPLICATION_JSON);
     copyHeaders(proxyRequest, context);
+    copyHeader(proxyRequest, HttpHeaders.IF_MATCH, ifMatch);
     try {
       return timeouts.withoutRedirects().execute(proxyRequest);
     } catch (IOException e) {

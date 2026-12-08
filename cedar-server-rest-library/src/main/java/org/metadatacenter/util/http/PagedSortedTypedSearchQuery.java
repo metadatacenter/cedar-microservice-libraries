@@ -180,7 +180,7 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
       } else {
         throw new CedarAssertionException("You must pass in 'is_based_on' as a valid artifact identifier!")
             .badRequest()
-            .parameter("template_id", isBasedOnInput.get());
+            .parameter("is_based_on", isBasedOnInput.get());
       }
     }
   }
@@ -260,9 +260,9 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
   public void validateCategoryId() throws CedarException {
     if (categoryIdInput.isPresent()) {
       if (categoryIdInput.get().trim().isEmpty()) {
-        throw new CedarAssertionException("You must pass in a valid 'categoryId'!")
+        throw new CedarAssertionException("You must pass in a valid 'category_id'!")
             .badRequest()
-            .parameter("categoryId", categoryIdInput.get());
+            .parameter("category_id", categoryIdInput.get());
       } else {
         categoryId = categoryIdInput.get();
       }
@@ -274,9 +274,9 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
   public void validateMode() throws CedarException {
     if (modeInput.isPresent()) {
       if (modeInput.get().trim().isEmpty()) {
-        throw new CedarAssertionException("You must pass in a valid 'modeInput'!")
+        throw new CedarAssertionException("You must pass in a valid 'mode'!")
             .badRequest()
-            .parameter("modeInput", modeInput.get());
+            .parameter("mode", modeInput.get());
       } else {
         mode = modeInput.get();
       }

@@ -11,13 +11,16 @@ public final class LogExplorerResults {
   private LogExplorerResults() {
   }
 
-  public record RequestRow(@Schema(nullable = true) String globalRequestId, String requestTime, String component,
+  public record RequestRow(@Schema(nullable = true) String globalRequestId,
+                           @Schema(format = "date-time") String requestTime,
+                           String component,
                            String httpMethod, String path, @Schema(nullable = true) String handler, @Schema(nullable = true) String userId,
                            @Schema(nullable = true) String authSource, @Schema(nullable = true) String apiKeyHash, @Schema(nullable = true) Integer status, long durationNanos,
                            @Schema(nullable = true) String errorPack) {
   }
 
-  public record CypherRow(String logTime, String component, String operation, String runnableHash,
+  public record CypherRow(@Schema(format = "date-time") String logTime,
+                          String component, String operation, String runnableHash,
                           long durationNanos, String runnable, String parameters, @Schema(nullable = true) String handler) {
   }
 }

@@ -1,6 +1,7 @@
 package org.metadatacenter.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.metadatacenter.id.CedarResourceId;
 import org.metadatacenter.model.folderserver.datagroup.BaseDataGroup;
 import org.metadatacenter.model.folderserver.datagroup.NameDescriptionIdentifierGroup;
@@ -38,6 +39,7 @@ public abstract class AbstractCedarResource<T extends CedarResourceId> implement
   }
 
   @JsonProperty(NodeProperty.Label.CREATED_ON)
+  @Schema(type = "string", format = "date-time")
   public ProvenanceTime getCreatedOn() {
     return baseDataGroup.getCreatedOn();
   }
@@ -48,6 +50,7 @@ public abstract class AbstractCedarResource<T extends CedarResourceId> implement
   }
 
   @JsonProperty(NodeProperty.Label.LAST_UPDATED_ON)
+  @Schema(type = "string", format = "date-time")
   public ProvenanceTime getLastUpdatedOn() {
     return baseDataGroup.getLastUpdatedOn();
   }

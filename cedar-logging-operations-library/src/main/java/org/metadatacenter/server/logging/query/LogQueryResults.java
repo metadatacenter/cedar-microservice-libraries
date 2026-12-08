@@ -75,7 +75,7 @@ public final class LogQueryResults {
                           String label,
                           String detail,
                           Integer status,
-                          String startedAt,
+                          @io.swagger.v3.oas.annotations.media.Schema(format = "date-time") String startedAt,
                           long offsetMs,
                           double durationMs,
                           String localRequestId) {
