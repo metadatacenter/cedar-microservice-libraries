@@ -13,6 +13,7 @@ import jakarta.persistence.*;
 import org.hibernate.Length;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 @Entity
@@ -131,6 +132,37 @@ public class ApplicationRequestLog {
   // the row held when it was folded; see AppLoggerExecutorService.
   private Instant aggregatedAt;
 
+  /**
+   * Every column the log writer sets, which is every column but {@code aggregatedAt}: the aggregator sets that one, and
+   * the writer holds the row's lock while it writes, so the value it read is still the stored one.
+   */
+  public static final List<LogColumn<ApplicationRequestLog>> WRITTEN_COLUMNS = List.of(
+      new LogColumn<>("id", Long.class, l -> l.id),
+      new LogColumn<>("globalRequestId", String.class, l -> l.globalRequestId),
+      new LogColumn<>("localRequestId", String.class, l -> l.localRequestId),
+      new LogColumn<>("systemComponentName", String.class, l -> l.systemComponentName),
+      new LogColumn<>("type", String.class, l -> l.type),
+      new LogColumn<>("subType", String.class, l -> l.subType),
+      new LogColumn<>("globalRequestIdSource", String.class, l -> l.globalRequestIdSource),
+      new LogColumn<>("userId", String.class, l -> l.userId),
+      new LogColumn<>("clientSessionId", String.class, l -> l.clientSessionId),
+      new LogColumn<>("jwtTokenHash", String.class, l -> l.jwtTokenHash),
+      new LogColumn<>("apiKeyHash", String.class, l -> l.apiKeyHash),
+      new LogColumn<>("authSource", String.class, l -> l.authSource),
+      new LogColumn<>("status", Integer.class, l -> l.status),
+      new LogColumn<>("requestTime", Instant.class, l -> l.requestTime),
+      new LogColumn<>("startTime", Instant.class, l -> l.startTime),
+      new LogColumn<>("endTime", Instant.class, l -> l.endTime),
+      new LogColumn<>("handlerDuration", Long.class, l -> l.handlerDuration),
+      new LogColumn<>("preHandlerDuration", Long.class, l -> l.preHandlerDuration),
+      new LogColumn<>("methodName", String.class, l -> l.methodName),
+      new LogColumn<>("className", String.class, l -> l.className),
+      new LogColumn<>("lineNumber", Integer.class, l -> l.lineNumber),
+      new LogColumn<>("httpMethod", String.class, l -> l.httpMethod),
+      new LogColumn<>("path", String.class, l -> l.path),
+      new LogColumn<>("queryParameters", String.class, l -> l.queryParameters),
+      new LogColumn<>("errorPack", String.class, l -> l.errorPack));
+
   public static ApplicationRequestLog fromAppRequestFilter(AppLogMessage appLog) {
     ApplicationRequestLog l = new ApplicationRequestLog();
     l.mergeFilterStartLog(appLog);
@@ -167,6 +199,10 @@ public class ApplicationRequestLog {
 
   public Long getId() {
     return id;
+  }
+
+  public String getLocalRequestId() {
+    return localRequestId;
   }
 
   public boolean mergeStartLog(AppLogMessage appLog) {

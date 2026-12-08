@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import jakarta.persistence.*;
 import org.hibernate.Length;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 @Entity
@@ -95,6 +96,26 @@ public class ApplicationCypherLog {
   // Set by the aggregation job (not the logging path) once this row has been folded into the hourly
   // rollups. The prune job deletes only rows where this is non-null and past the retention window.
   private Instant aggregatedAt;
+
+  /** Every column the log writer sets on a new row: all but the generated id and the aggregator's {@code aggregatedAt}. */
+  public static final List<LogColumn<ApplicationCypherLog>> WRITTEN_COLUMNS = List.of(
+      new LogColumn<>("globalRequestId", String.class, l -> l.globalRequestId),
+      new LogColumn<>("localRequestId", String.class, l -> l.localRequestId),
+      new LogColumn<>("systemComponentName", String.class, l -> l.systemComponentName),
+      new LogColumn<>("duration", Long.class, l -> l.duration),
+      new LogColumn<>("logTime", Instant.class, l -> l.logTime),
+      new LogColumn<>("startTime", Instant.class, l -> l.startTime),
+      new LogColumn<>("endTime", Instant.class, l -> l.endTime),
+      new LogColumn<>("original", String.class, l -> l.original),
+      new LogColumn<>("runnable", String.class, l -> l.runnable),
+      new LogColumn<>("interpolated", String.class, l -> l.interpolated),
+      new LogColumn<>("parameters", String.class, l -> l.parameters),
+      new LogColumn<>("methodName", String.class, l -> l.methodName),
+      new LogColumn<>("className", String.class, l -> l.className),
+      new LogColumn<>("lineNumber", Integer.class, l -> l.lineNumber),
+      new LogColumn<>("operation", String.class, l -> l.operation),
+      new LogColumn<>("runnableHash", String.class, l -> l.runnableHash),
+      new LogColumn<>("parametersHash", String.class, l -> l.parametersHash));
 
   public static ApplicationCypherLog fromAppCypherLog(AppLogMessage appLog) {
     ApplicationCypherLog l = new ApplicationCypherLog();
