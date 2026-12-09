@@ -6,7 +6,7 @@ import org.metadatacenter.server.security.model.permission.category.CategoryRole
 public class CypherQueryBuilderCategoryPermission extends AbstractCypherQueryBuilder {
 
   private static final String CATEGORY_ROLE_RELATIONS =
-      "VIEWER_ROLE|CANATTACHCATEGORY|CLASSIFIER_ROLE|EDITOR_ROLE|CANWRITECATEGORY|MANAGER_ROLE";
+      "VIEWER_ROLE|CLASSIFIER_ROLE|EDITOR_ROLE|MANAGER_ROLE";
 
   public static String getVersionedPermissions() {
     return """
@@ -77,19 +77,9 @@ public class CypherQueryBuilderCategoryPermission extends AbstractCypherQueryBui
   }
 
   public static String addRoleToCategoryForUser(CategoryRole role) {
-    String legacy = switch (role) {
-      case CLASSIFIER -> "CANATTACHCATEGORY";
-      case MANAGER -> "CANWRITECATEGORY";
-      default -> null;
-    };
-    String legacyCleanup = legacy == null ? ""
-        : " OPTIONAL MATCH (user)-[legacy:" + legacy + "]->(category)"
-            + " WITH user, category, collect(DISTINCT legacy) AS oldLegacy"
-            + " FOREACH (grant IN oldLegacy | DELETE grant)";
     return "" +
         " MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})" +
         " MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:{<PH.CATEGORY_ID>}})" +
-        legacyCleanup +
         " MERGE (user)-[:" + RelationLabel.forCategoryRole(role) + "]->(category)" +
         " SET category._cedarAclRevision = coalesce(category._cedarAclRevision, 1) + 1" +
         " RETURN user";

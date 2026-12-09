@@ -120,9 +120,7 @@ public class NodeSearchingService extends AbstractSearchingService {
     permissionQuery.should(QueryBuilders.termsQuery(GROUPS, List.of(
         CedarNodeMaterializedPermissions.getKey(groupId.getId(), ResourceRole.VIEWER),
         CedarNodeMaterializedPermissions.getKey(groupId.getId(), ResourceRole.EDITOR),
-        CedarNodeMaterializedPermissions.getKey(groupId.getId(), ResourceRole.MANAGER),
-        groupId.getId() + "|read",
-        groupId.getId() + "|write")));
+        CedarNodeMaterializedPermissions.getKey(groupId.getId(), ResourceRole.MANAGER))));
     mainQuery.must(permissionQuery);
 
     return searchWorker.findAllValuesForField("cid", mainQuery);

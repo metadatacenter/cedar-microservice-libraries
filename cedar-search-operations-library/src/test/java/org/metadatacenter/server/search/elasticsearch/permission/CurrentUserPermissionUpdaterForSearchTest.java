@@ -61,8 +61,8 @@ class CurrentUserPermissionUpdaterForSearchTest {
         Arguments.of(List.of(key(ResourceRole.MANAGER)), List.<CedarPermission>of(), ResourceRole.MANAGER),
         Arguments.of(List.of(key(ResourceRole.EDITOR)), List.<CedarPermission>of(), ResourceRole.EDITOR),
         Arguments.of(List.of(key(ResourceRole.VIEWER)), List.<CedarPermission>of(), ResourceRole.VIEWER),
-        Arguments.of(List.of("user-1|write"), List.<CedarPermission>of(), ResourceRole.MANAGER),
-        Arguments.of(List.of("user-1|read"), List.<CedarPermission>of(), ResourceRole.VIEWER),
+        Arguments.of(List.of("user-1|write"), List.<CedarPermission>of(), null),
+        Arguments.of(List.of("user-1|read"), List.<CedarPermission>of(), null),
         Arguments.of(List.of(), List.<CedarPermission>of(), null),
         Arguments.of(null, List.<CedarPermission>of(), null),
         Arguments.of(Arrays.asList((String) null), List.<CedarPermission>of(), null)
@@ -71,7 +71,7 @@ class CurrentUserPermissionUpdaterForSearchTest {
 
   @ParameterizedTest
   @MethodSource("materializedAccess")
-  void projectsNewAndLegacyRolesAndAdministrativeOverrides(List<String> users,
+  void projectsCanonicalRolesAndIgnoresLegacyKeys(List<String> users,
                                                             List<CedarPermission> globalPermissions,
                                                             ResourceRole expectedRole) {
     when(document.getUsers()).thenReturn(users);

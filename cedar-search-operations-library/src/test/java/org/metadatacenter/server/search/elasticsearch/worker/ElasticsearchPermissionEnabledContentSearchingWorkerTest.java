@@ -361,15 +361,14 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
   }
 
   /**
-   * A user reaches a resource through the role asked for, any stronger role, and the legacy grant
-   * keys. The legacy read key grants only viewing; the legacy write key grants managing.
+   * A user reaches a resource through the role asked for or any stronger canonical role key.
    */
   static Stream<Arguments> acceptedRoleKeys() {
     return Stream.of(
         Arguments.of(ResourceRole.VIEWER,
-            List.of("user-1|viewer", "user-1|editor", "user-1|manager", "user-1|read", "user-1|write")),
-        Arguments.of(ResourceRole.EDITOR, List.of("user-1|editor", "user-1|manager", "user-1|write")),
-        Arguments.of(ResourceRole.MANAGER, List.of("user-1|manager", "user-1|write")));
+            List.of("user-1|viewer", "user-1|editor", "user-1|manager")),
+        Arguments.of(ResourceRole.EDITOR, List.of("user-1|editor", "user-1|manager")),
+        Arguments.of(ResourceRole.MANAGER, List.of("user-1|manager")));
   }
 
   @ParameterizedTest
@@ -688,7 +687,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
   /** Every key that can give user-1 a role on a resource, in the order the probe names them. */
   private static final List<String> USER_1_ROLE_KEYS =
-      List.of("user-1|viewer", "user-1|editor", "user-1|manager", "user-1|read", "user-1|write");
+      List.of("user-1|viewer", "user-1|editor", "user-1|manager");
 
   /**
    * A page that returns results asks only for the fields a result is assembled from, so a document
@@ -775,10 +774,10 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     SearchHit matched = hit(0);
     matched.matchedQueries(new String[]{ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY
         + "user-1|editor", "another-named-query", ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY
-        + "user-1|read"});
+        + "user-1|viewer"});
 
     // OpenSearch keeps a hit's matched queries by name, in no particular order.
-    assertEquals(java.util.Set.of("user-1|editor", "user-1|read"),
+    assertEquals(java.util.Set.of("user-1|editor", "user-1|viewer"),
         java.util.Set.copyOf(ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(matched)));
     assertEquals(List.of(), ElasticsearchPermissionEnabledContentSearchingWorker.roleKeys(hit(1)),
         "a hit that matched no probe clause holds none of the searching user's keys");

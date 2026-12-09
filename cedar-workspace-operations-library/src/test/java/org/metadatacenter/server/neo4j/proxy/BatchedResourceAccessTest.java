@@ -36,9 +36,9 @@ class BatchedResourceAccessTest {
           + "UNWIND ['owner','viewer','editor','manager','none'] AS name "
           + "CREATE (r:Folder:FileSystemResource {_id:$prefix + name, resourceType:'folder', isUserHome:name='owner'}) "
           + "FOREACH (x IN CASE name WHEN 'owner' THEN [1] ELSE [] END | CREATE (u)-[:OWNS]->(r)) "
-          + "FOREACH (x IN CASE name WHEN 'viewer' THEN [1] ELSE [] END | CREATE (u)-[:CANREAD]->(r)) "
+          + "FOREACH (x IN CASE name WHEN 'viewer' THEN [1] ELSE [] END | CREATE (u)-[:VIEWER_ROLE]->(r)) "
           + "FOREACH (x IN CASE name WHEN 'editor' THEN [1] ELSE [] END | CREATE (u)-[:EDITOR_ROLE]->(r)) "
-          + "FOREACH (x IN CASE name WHEN 'manager' THEN [1] ELSE [] END | CREATE (u)-[:CANWRITE]->(r))",
+          + "FOREACH (x IN CASE name WHEN 'manager' THEN [1] ELSE [] END | CREATE (u)-[:MANAGER_ROLE]->(r))",
           Map.of("user", USER, "prefix", PREFIX)).consume();
       var proxies = mock(Neo4JProxies.class);
       var driverField = Neo4JProxies.class.getDeclaredField("driver");
@@ -74,7 +74,7 @@ class BatchedResourceAccessTest {
       assertTrue(ResourceCapabilityPolicy.provides(absentUserAccess.get(PREFIX + "none").authority(),
           denied.context(), admin, ResourceCapability.READ_RESOURCE));
       assertTrue(permissions.getResourceAccess(List.of()).isEmpty());
-      session.run("MATCH (u:User {_id:$user})-[grant:CANREAD]->() DELETE grant", Map.of("user", USER)).consume();
+      session.run("MATCH (u:User {_id:$user})-[grant:VIEWER_ROLE]->() DELETE grant", Map.of("user", USER)).consume();
       assertNull(permissions.getResourceAccess(ids).get(PREFIX + "viewer").authority().role(),
           "a later page reads a revocation immediately, without a permission cache");
     }

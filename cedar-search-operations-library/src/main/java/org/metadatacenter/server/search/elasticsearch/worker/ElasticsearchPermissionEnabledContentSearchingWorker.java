@@ -853,10 +853,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         keys.add(CedarNodeMaterializedPermissions.getKey(principalId, candidate));
       }
     }
-    if (requiredRole == ResourceRole.VIEWER) {
-      keys.add(principalId + "|read");
-    }
-    keys.add(principalId + "|write");
     return keys;
   }
 }

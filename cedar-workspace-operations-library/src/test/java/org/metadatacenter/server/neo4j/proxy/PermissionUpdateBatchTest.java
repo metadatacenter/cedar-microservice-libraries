@@ -54,24 +54,26 @@ class PermissionUpdateBatchTest {
   }
 
   @Test
-  void categoryQueriesReadBothLegacyAndCanonicalRelationsAndWriteCanonical() {
-    String expectedAll = "VIEWER_ROLE|CANATTACHCATEGORY|CLASSIFIER_ROLE|EDITOR_ROLE|CANWRITECATEGORY|MANAGER_ROLE";
+  void categoryQueriesUseOnlyCanonicalRelations() {
+    String expectedAll = "VIEWER_ROLE|CLASSIFIER_ROLE|EDITOR_ROLE|MANAGER_ROLE";
     assertTrue(CypherQueryBuilderCategoryPermission.getVersionedPermissions().contains(expectedAll));
     assertTrue(CypherQueryBuilderCategoryPermission.replacePermissions().contains(expectedAll));
     assertTrue(CypherQueryBuilderCategoryPermission.getAuthority().contains(expectedAll));
     assertTrue(CypherQueryBuilderCategoryPermission.transferOwnership().contains(expectedAll));
+    assertFalse(CypherQueryBuilderCategoryPermission.getVersionedPermissions().contains("CANATTACHCATEGORY"));
+    assertFalse(CypherQueryBuilderCategoryPermission.getVersionedPermissions().contains("CANWRITECATEGORY"));
 
     assertTrue(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.VIEWER)
         .contains("MERGE (user)-[:VIEWER_ROLE]->(category)"));
     assertTrue(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.CLASSIFIER)
         .contains("MERGE (user)-[:CLASSIFIER_ROLE]->(category)"));
-    assertTrue(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.CLASSIFIER)
-        .contains("OPTIONAL MATCH (user)-[legacy:CANATTACHCATEGORY]->(category)"));
+    assertFalse(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.CLASSIFIER)
+        .contains("CANATTACHCATEGORY"));
     assertTrue(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.EDITOR)
         .contains("MERGE (user)-[:EDITOR_ROLE]->(category)"));
     assertTrue(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.MANAGER)
         .contains("MERGE (user)-[:MANAGER_ROLE]->(category)"));
-    assertTrue(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.MANAGER)
-        .contains("OPTIONAL MATCH (user)-[legacy:CANWRITECATEGORY]->(category)"));
+    assertFalse(CypherQueryBuilderCategoryPermission.addRoleToCategoryForUser(CategoryRole.MANAGER)
+        .contains("CANWRITECATEGORY"));
   }
 }

@@ -194,7 +194,8 @@ class SearchIndexLifecycleTest {
     management.addAlias(alias + "-2026-01-01t000000", alias);
     ElasticsearchIndexingWorker worker = new ElasticsearchIndexingWorker(alias, client);
     ObjectNode shared = document(T1);
-    shared.putArray("groups").add(CedarGroupId.build("https://metadatacenter.org/groups/g-1").getId() + "|read");
+    shared.putArray("groups").add(CedarNodeMaterializedPermissions.getKey(
+        CedarGroupId.build("https://metadatacenter.org/groups/g-1").getId(), ResourceRole.VIEWER));
     worker.addToIndex(shared, T1);
     for (int i = 2; i <= 25; i++) {
       worker.addToIndex(document(T1 + "-" + i), T1 + "-" + i);

@@ -54,11 +54,11 @@ public abstract class AbstractCurrentUserPermissionUpdaterForSearch extends Curr
 
   private ResourceRole indexedRole() {
     ResourceRole role = null;
-    if (containsRole(indexedDocument.getUsers(), ResourceRole.MANAGER) || containsLegacyPermission("write")) {
+    if (containsRole(indexedDocument.getUsers(), ResourceRole.MANAGER)) {
       role = ResourceRole.MANAGER;
     } else if (containsRole(indexedDocument.getUsers(), ResourceRole.EDITOR)) {
       role = ResourceRole.EDITOR;
-    } else if (containsRole(indexedDocument.getUsers(), ResourceRole.VIEWER) || containsLegacyPermission("read")) {
+    } else if (containsRole(indexedDocument.getUsers(), ResourceRole.VIEWER)) {
       role = ResourceRole.VIEWER;
     }
     NodeSharePermission everyone = indexedDocument.getComputedEverybodyPermission();
@@ -72,10 +72,6 @@ public abstract class AbstractCurrentUserPermissionUpdaterForSearch extends Curr
 
   private boolean containsRole(List<String> users, ResourceRole role) {
     return containsKey(users, CedarNodeMaterializedPermissions.getKey(cedarUser.getId(), role));
-  }
-
-  private boolean containsLegacyPermission(String permission) {
-    return containsKey(indexedDocument.getUsers(), cedarUser.getId() + "|" + permission);
   }
 
   private static boolean containsKey(List<String> users, String lookup) {

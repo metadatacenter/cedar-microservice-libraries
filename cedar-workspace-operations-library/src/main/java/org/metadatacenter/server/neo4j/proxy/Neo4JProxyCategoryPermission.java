@@ -203,9 +203,9 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
   private CategoryRole roleForRelation(String relation) {
     return switch (relation) {
       case "VIEWER_ROLE" -> CategoryRole.VIEWER;
-      case "CANATTACHCATEGORY", "CLASSIFIER_ROLE" -> CategoryRole.CLASSIFIER;
+      case "CLASSIFIER_ROLE" -> CategoryRole.CLASSIFIER;
       case "EDITOR_ROLE" -> CategoryRole.EDITOR;
-      case "CANWRITECATEGORY", "MANAGER_ROLE" -> CategoryRole.MANAGER;
+      case "MANAGER_ROLE" -> CategoryRole.MANAGER;
       default -> throw new IllegalStateException("Unexpected category role relation " + relation);
     };
   }
