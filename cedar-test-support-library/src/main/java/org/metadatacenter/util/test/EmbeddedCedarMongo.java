@@ -187,7 +187,7 @@ public final class EmbeddedCedarMongo {
     }
   }
 
-  private static String valueOrDefault(String value, String defaultValue) {
+  private static String valueOrDefault(@Nullable String value, String defaultValue) {
     return value == null || value.isBlank() ? defaultValue : value;
   }
 

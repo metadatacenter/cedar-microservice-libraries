@@ -35,12 +35,12 @@ import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession implements FolderServiceSession {
 
-  private Neo4JUserSessionFolderService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu,
+  private Neo4JUserSessionFolderService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu,
                                         @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static FolderServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser,
+  public static FolderServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cedarUser,
                                          @Nullable String globalRequestId, @Nullable String localRequestId) {
     return new Neo4JUserSessionFolderService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
@@ -528,6 +528,9 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     }
     String name = CedarUserNameUtil.getDisplayName(cedarConfig, cu);
     String description = CedarUserNameUtil.getHomeFolderDescription(cedarConfig, cu);
+    if (name == null || description == null) {
+      throw new IllegalStateException("The user " + cu.getId() + " has no display name or home folder description");
+    }
     FolderServerFolder newUserHome = new FolderServerFolder();
     newUserHome.setName(name);
     newUserHome.setDescription(description);
@@ -637,7 +640,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public CedarResourceType getResourceType(CedarResourceId resourceId) {
+  public @Nullable CedarResourceType getResourceType(CedarResourceId resourceId) {
     return proxies.resource().getResourceType(resourceId, cu.getResourceId());
   }
 

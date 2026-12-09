@@ -49,7 +49,7 @@ public class CurrentUserPermissionUpdaterForGraphDbResource extends CurrentUserP
   }
 
   /** Project the access already read with the response's breadcrumbs, without re-reading its node or owner. */
-  public static void updateFromAccess(@Nullable ResourceAccess access, CedarUser user, VersionServiceSession versionSession,
+  public static void updateFromAccess(@Nullable ResourceAccess access, @Nullable CedarUser user, VersionServiceSession versionSession,
                                       FilesystemResourceWithCurrentUserPermissions resource) {
     var permissions = resource.getCurrentUserPermissions();
     var authority = access == null ? new ResourceAuthority(null, false) : access.authority();

@@ -1,5 +1,6 @@
 package org.metadatacenter.util;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -41,8 +42,7 @@ public class ModelUtil {
   }
 
   private static JsonPointerValuePair extractStringFromPointer(JsonNode jsonNode, String pointer) {
-    JsonPointerValuePair r = new JsonPointerValuePair();
-    r.setPointer(pointer);
+    JsonPointerValuePair r = new JsonPointerValuePair(pointer);
     JsonNode titleNode = jsonNode.at(r.getPointer());
     if (titleNode != null && titleNode.isTextual()) {
       r.setValue(titleNode.textValue().trim());
@@ -129,7 +129,7 @@ public class ModelUtil {
    *
    * @param storedArtifact the artifact as currently stored, or null when this write creates it
    */
-  public static List<MintedChildId> ensureFieldIdsRecursively(JsonNode genericInstance, JsonNode storedArtifact,
+  public static List<MintedChildId> ensureFieldIdsRecursively(JsonNode genericInstance, @Nullable JsonNode storedArtifact,
                                                               ProvenanceInfo pi, ProvenanceUtil provenanceUtil,
                                                               LinkedDataUtil linkedDataUtil) {
     List<MintedChildId> minted = new ArrayList<>();
@@ -137,7 +137,7 @@ public class ModelUtil {
     return minted;
   }
 
-  private static void ensureChildIdsRecursively(JsonNode artifact, JsonNode storedArtifact, String parentPath,
+  private static void ensureChildIdsRecursively(JsonNode artifact, @Nullable JsonNode storedArtifact, String parentPath,
                                                 ProvenanceInfo pi, ProvenanceUtil provenanceUtil,
                                                 LinkedDataUtil linkedDataUtil, List<MintedChildId> minted) {
     Map<String, JsonNode> storedChildren = childrenByName(storedArtifact);
@@ -166,7 +166,7 @@ public class ModelUtil {
     });
   }
 
-  private record ChildIdentity(String id, String propertyIri) {}
+  private record ChildIdentity(String id, @Nullable String propertyIri) {}
 
   /** Unique within this parent on both sides; copies never borrow another placement's history. */
   private static Map<ChildIdentity, String> uniqueChildKeys(Map<String, JsonNode> children,
@@ -187,7 +187,7 @@ public class ModelUtil {
     return keys;
   }
 
-  private static Map<String, JsonNode> renamedChildCounterparts(JsonNode artifact, JsonNode storedArtifact,
+  private static Map<String, JsonNode> renamedChildCounterparts(JsonNode artifact, @Nullable JsonNode storedArtifact,
                                                                 Map<String, JsonNode> storedChildren) {
     Map<String, JsonNode> counterparts = new HashMap<>();
     if (storedArtifact == null) return counterparts;
@@ -211,14 +211,14 @@ public class ModelUtil {
    * it altered or what they held. A null {@code replaced} means the child arrived without an identifier
    * at all, where there is nothing to lose.
    */
-  public record MintedChildId(String property, String replaced, String minted) {
+  public record MintedChildId(String property, @Nullable String replaced, String minted) {
     public boolean destroyedAValue() {
       return replaced != null && !replaced.isBlank();
     }
   }
 
   /** The direct children of an artifact, by the property that holds each one. */
-  public static Map<String, JsonNode> childrenByName(JsonNode genericInstance) {
+  public static Map<String, JsonNode> childrenByName(@Nullable JsonNode genericInstance) {
     Map<String, JsonNode> children = new HashMap<>();
     forEachChild(genericInstance, children::put);
     return children;
@@ -360,7 +360,7 @@ public class ModelUtil {
    * schemas rather than the reserved keys, unwrapped from the array that carries a multi-instance one.
    * Both the identifier logic and the checks over it walk the same shape, so they walk it once here.
    */
-  public static void forEachChild(JsonNode genericInstance, BiConsumer<String, JsonNode> visitor) {
+  public static void forEachChild(@Nullable JsonNode genericInstance, BiConsumer<String, JsonNode> visitor) {
     JsonNode properties = genericInstance == null ? null : genericInstance.get("properties");
     if (properties == null || !properties.isObject()) {
       return;
@@ -385,7 +385,7 @@ public class ModelUtil {
     }
   }
 
-  public static String extractDOIFromResourceContent(String content, CedarResourceType resourceType) throws CedarProcessingException {
+  public static @Nullable String extractDOIFromResourceContent(String content, CedarResourceType resourceType) throws CedarProcessingException {
     String doiInRequest = null;
     try {
       JsonNode folderServerNodeRequest = JsonMapper.STRICT_MAPPER.readTree(content);

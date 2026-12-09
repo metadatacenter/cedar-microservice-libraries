@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.rest.CedarAssertionNoun;
 import org.metadatacenter.rest.assertion.noun.CedarParameter;
@@ -14,7 +15,7 @@ public class NonEmptyAssertion implements CedarAssertion {
   }
 
   @Override
-  public CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
+  public @Nullable CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
     if (!(target instanceof CedarParameter) && !(target instanceof CedarRequestBody)) {
       return new CedarAssertionResult(
           "Only instances of CedarParameter and CedarRequestBody can be checked with this assertion");

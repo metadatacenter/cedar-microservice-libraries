@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.rest.CedarAssertionNoun;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.error.CedarAssertionResult;
@@ -16,7 +17,7 @@ public class SuccessfulAssertion implements CedarAssertion {
   }
 
   @Override
-  public CedarAssertionResult check(CedarRequestContext requestContext, Object target) {
+  public @Nullable CedarAssertionResult check(CedarRequestContext requestContext, Object target) {
     if (target != null) {
       if (target instanceof BackendCallResult backendCallResult) {
         if (backendCallResult.isError()) {

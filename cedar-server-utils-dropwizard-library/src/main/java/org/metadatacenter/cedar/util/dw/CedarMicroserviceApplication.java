@@ -122,7 +122,7 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
 
     log.info("********** Initializing CEDAR Config for " + getName());
     // Initialize map with environment vars that this server expects
-    SystemComponent systemComponent = SystemComponent.getFor(getServerName());
+    SystemComponent systemComponent = systemComponent();
     Map<String, String> environmentSandbox = CedarEnvironmentVariableProvider.getFor(systemComponent);
     // Initialize config
     cedarConfig = CedarConfig.getInstance(environmentSandbox);
@@ -188,7 +188,7 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     Authorization.setUserService(CedarDataServices.getInstance().getNeoUserService());
 
     appLoggerQueueService = new AppLoggerQueueService(cedarConfig.getCacheConfig().getPersistent());
-    AppLogger.initLoggerQueueService(appLoggerQueueService, SystemComponent.getFor(getServerName()));
+    AppLogger.initLoggerQueueService(appLoggerQueueService, systemComponent());
 
     //Continue with the app
     initializeApp();
@@ -408,6 +408,14 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
   protected abstract void runApp(T configuration, Environment environment);
 
   protected abstract ServerName getServerName();
+
+  private SystemComponent systemComponent() {
+    SystemComponent component = SystemComponent.getFor(getServerName());
+    if (component == null) {
+      throw new IllegalStateException("No system component is defined for the server " + getServerName());
+    }
+    return component;
+  }
 
   protected abstract void initializeWithBootstrap(Bootstrap<T> bootstrap, CedarConfig cedarConfig);
 

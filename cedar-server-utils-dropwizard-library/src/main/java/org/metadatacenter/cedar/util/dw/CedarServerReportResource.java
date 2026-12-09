@@ -87,6 +87,9 @@ public class CedarServerReportResource extends CedarMicroserviceResource {
     mustBeAllowedToReadTheServer();
 
     SystemComponent component = SystemComponent.getFor(serverName);
+    if (component == null) {
+      throw new IllegalStateException("No system component is defined for the server " + serverName);
+    }
     Map<String, String> sandbox = CedarConfig.getInstanceEnvironment();
     List<CedarEnvironmentReport.VariableEntry> variables =
         CedarEnvironmentReport.forComponent(component, sandbox);

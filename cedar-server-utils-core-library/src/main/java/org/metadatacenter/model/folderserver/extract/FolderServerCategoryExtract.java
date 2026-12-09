@@ -69,22 +69,22 @@ public class FolderServerCategoryExtract {
   }
 
   @JsonProperty(NodeProperty.Label.DESCRIPTION)
-  public String getDescription() {
+  public @Nullable String getDescription() {
     return this.nameDescriptionIdentifierGroup.getDescription();
   }
 
   @JsonProperty(NodeProperty.Label.DESCRIPTION)
-  public void setDescription(String description) {
+  public void setDescription(@Nullable String description) {
     this.nameDescriptionIdentifierGroup.setDescription(description);
   }
 
   @JsonProperty(NodeProperty.Label.IDENTIFIER)
-  public String getIdentifier() {
+  public @Nullable String getIdentifier() {
     return this.nameDescriptionIdentifierGroup.getIdentifier();
   }
 
   @JsonProperty(NodeProperty.Label.IDENTIFIER)
-  public void setIdentifier(String identifier) {
+  public void setIdentifier(@Nullable String identifier) {
     this.nameDescriptionIdentifierGroup.setIdentifier(identifier);
   }
 

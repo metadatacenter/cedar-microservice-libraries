@@ -21,7 +21,11 @@ public abstract class QueueServiceWithBlockingQueue extends QueueService {
 
   public QueueServiceWithBlockingQueue(CacheServerPersistent cacheConfig, String queueId) {
     super(cacheConfig);
-    queueName = cacheConfig.getQueueName(queueId);
+    String configuredQueueName = cacheConfig.getQueueName(queueId);
+    if (configuredQueueName == null) {
+      throw new IllegalStateException("No queue name is configured for the queue " + queueId);
+    }
+    queueName = configuredQueueName;
     processingQueueName = queueName + PROCESSING_SUFFIX;
   }
 

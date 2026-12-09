@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.rest.CedarAssertionNoun;
 import org.metadatacenter.rest.assertion.noun.CedarParameter;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -11,7 +12,7 @@ public class NonNullAssertion implements CedarAssertion {
   }
 
   @Override
-  public CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
+  public @Nullable CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
     if (target == null) {
       return new CedarAssertionResult("The object should be not null");
     } else {
@@ -35,7 +36,7 @@ public class NonNullAssertion implements CedarAssertion {
   }
 
   @Override
-  public CedarAssertionResult check(CedarRequestContext requestContext, Object target) {
+  public @Nullable CedarAssertionResult check(CedarRequestContext requestContext, Object target) {
     if (target != null) {
       return null;
     } else {

@@ -23,12 +23,12 @@ import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession implements CategoryServiceSession {
 
-  private Neo4JUserSessionCategoryService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId,
+  private Neo4JUserSessionCategoryService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu, @Nullable String globalRequestId,
                                           @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static CategoryServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId,
+  public static CategoryServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cedarUser, @Nullable String globalRequestId,
                                            @Nullable String localRequestId) {
     return new Neo4JUserSessionCategoryService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }

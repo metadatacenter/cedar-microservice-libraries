@@ -27,12 +27,12 @@ import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession implements GroupServiceSession {
 
-  private Neo4JUserSessionGroupService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu,
+  private Neo4JUserSessionGroupService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu,
                                        @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static GroupServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser,
+  public static GroupServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cedarUser,
                                         @Nullable String globalRequestId,
                                         @Nullable String localRequestId) {
     return new Neo4JUserSessionGroupService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);

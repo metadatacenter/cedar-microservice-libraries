@@ -112,22 +112,22 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   }
 
   @JsonProperty(NodeProperty.Label.DESCRIPTION)
-  public String getDescription() {
+  public @Nullable String getDescription() {
     return nameDescriptionIdentifierData.getDescription();
   }
 
   @JsonProperty(NodeProperty.Label.DESCRIPTION)
-  public void setDescription(String description) {
+  public void setDescription(@Nullable String description) {
     nameDescriptionIdentifierData.setDescription(description);
   }
 
   @JsonProperty(NodeProperty.Label.IDENTIFIER)
-  public String getIdentifier() {
+  public @Nullable String getIdentifier() {
     return nameDescriptionIdentifierData.getIdentifier();
   }
 
   @JsonProperty(NodeProperty.Label.IDENTIFIER)
-  public void setIdentifier(String identifier) {
+  public void setIdentifier(@Nullable String identifier) {
     nameDescriptionIdentifierData.setIdentifier(identifier);
   }
 
@@ -147,12 +147,12 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   }
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  public BiboStatus getPublicationStatus() {
+  public @Nullable BiboStatus getPublicationStatus() {
     return versionData.getPublicationStatus();
   }
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  public void setPublicationStatus(String s) {
+  public void setPublicationStatus(@Nullable String s) {
     versionData.setPublicationStatus(BiboStatus.forValue(s));
   }
 

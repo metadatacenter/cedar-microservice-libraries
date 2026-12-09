@@ -1,14 +1,15 @@
 package org.metadatacenter.rest.assertion.noun;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.rest.context.CedarParameterSource;
 
 public class CedarInPlaceParameter extends CedarParameterNoun {
 
   private final String name;
   private final CedarParameterSource source;
-  private final Object value;
+  private final @Nullable Object value;
 
-  public CedarInPlaceParameter(String name, Object value) {
+  public CedarInPlaceParameter(String name, @Nullable Object value) {
     this.name = name;
     this.source = CedarParameterSource.InPlace;
     this.value = value;
@@ -25,7 +26,7 @@ public class CedarInPlaceParameter extends CedarParameterNoun {
   }
 
   @Override
-  public String stringValue() {
+  public @Nullable String stringValue() {
     if (value != null) {
       return getStringValue();
     } else {
@@ -43,10 +44,14 @@ public class CedarInPlaceParameter extends CedarParameterNoun {
   }
 
   protected String getStringValue() {
+    Object present = value;
+    if (present == null) {
+      throw new IllegalStateException("The parameter " + name + " has no value");
+    }
     if (trimmed) {
-      return value.toString().trim();
+      return present.toString().trim();
     } else {
-      return value.toString();
+      return present.toString();
     }
   }
 
@@ -71,7 +76,11 @@ public class CedarInPlaceParameter extends CedarParameterNoun {
 
   @Override
   public boolean isEmpty() {
-    return isNull() || stringValue().trim().isEmpty();
+    if (isNull()) {
+      return true;
+    }
+    String value = stringValue();
+    return value == null || value.trim().isEmpty();
   }
 
 }

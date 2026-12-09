@@ -319,7 +319,7 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
     return executeReadGetLong(q);
   }
 
-  public CedarResourceType getResourceType(CedarResourceId resourceId, CedarUserId ownerId) {
+  public @Nullable CedarResourceType getResourceType(CedarResourceId resourceId, CedarUserId ownerId) {
     String cypher = CypherQueryBuilderResource.getResourceTypeById();
     CypherParameters params = CypherParamBuilderResource.matchId(resourceId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);

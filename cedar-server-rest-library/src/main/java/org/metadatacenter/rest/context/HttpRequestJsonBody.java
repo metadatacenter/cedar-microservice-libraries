@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.context;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.error.CedarErrorKey;
@@ -17,13 +18,13 @@ import java.util.Set;
 
 public class HttpRequestJsonBody implements CedarRequestBody {
 
-  private final JsonNode bodyNode;
+  private final @Nullable JsonNode bodyNode;
 
   public HttpRequestJsonBody() {
     bodyNode = null;
   }
 
-  public HttpRequestJsonBody(JsonNode bodyNode) {
+  public HttpRequestJsonBody(@Nullable JsonNode bodyNode) {
     this.bodyNode = bodyNode;
   }
 
@@ -40,7 +41,7 @@ public class HttpRequestJsonBody implements CedarRequestBody {
   }
 
   @Override
-  public JsonNode asJson() {
+  public @Nullable JsonNode asJson() {
     return bodyNode;
   }
 

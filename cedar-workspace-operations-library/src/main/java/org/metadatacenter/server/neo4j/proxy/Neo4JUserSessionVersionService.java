@@ -16,11 +16,11 @@ import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionVersionService extends AbstractNeo4JUserSession implements VersionServiceSession {
 
-  private Neo4JUserSessionVersionService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId, @Nullable String localRequestId) {
+  private Neo4JUserSessionVersionService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu, @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static VersionServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId,
+  public static VersionServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cedarUser, @Nullable String globalRequestId,
                                           @Nullable String localRequestId) {
     return new Neo4JUserSessionVersionService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
@@ -50,11 +50,21 @@ public class Neo4JUserSessionVersionService extends AbstractNeo4JUserSession imp
     if (resource instanceof ResourceWithVersionData version && !Boolean.TRUE.equals(version.isLatestVersion())) {
       return OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_ON_LATEST);
     }
-    FileSystemResource nextVersion = proxies.version().resourceWithPreviousVersion(CedarSchemaArtifactId.build(resource.getId(), resource.getType()));
+    FileSystemResource nextVersion = proxies.version().resourceWithPreviousVersion(schemaArtifactId(resource));
     if (nextVersion != null) {
       return OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_ON_LATEST);
     }
     return OutcomeWithReason.positive();
+  }
+
+  /** Only a schema artifact has versions; the callers have already checked that the type is versioned. */
+  private static CedarSchemaArtifactId schemaArtifactId(FilesystemResourceWithCurrentUserPermissions resource) {
+    CedarSchemaArtifactId id = CedarSchemaArtifactId.build(resource.getId(), resource.getType());
+    if (id == null) {
+      throw new IllegalStateException("The resource " + resource.getId() + " of type " + resource.getType()
+          + " has no versions");
+    }
+    return id;
   }
 
   @Override
@@ -71,7 +81,7 @@ public class Neo4JUserSessionVersionService extends AbstractNeo4JUserSession imp
     if (resource instanceof ResourceWithVersionData version && !Boolean.TRUE.equals(version.isLatestVersion())) {
       return OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_ON_LATEST);
     }
-    FileSystemResource nextVersion = proxies.version().resourceWithPreviousVersion(CedarSchemaArtifactId.build(resource.getId(), resource.getType()));
+    FileSystemResource nextVersion = proxies.version().resourceWithPreviousVersion(schemaArtifactId(resource));
     if (nextVersion != null) {
       return OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_ON_LATEST);
     }

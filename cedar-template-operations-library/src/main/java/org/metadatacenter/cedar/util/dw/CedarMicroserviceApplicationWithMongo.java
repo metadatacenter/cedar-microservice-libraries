@@ -43,28 +43,37 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
   private static final Logger logger = LoggerFactory.getLogger(CedarMicroserviceApplicationWithMongo.class);
   private static final long INDEX_PROBE_TIMEOUT_SECONDS = 5;
 
+  /** The collection the configuration names for a type; the packaged configuration names all four. */
+  private static String collectionName(MongoConfig config, CedarResourceType type) {
+    String name = config.getMongoCollectionName(type);
+    if (name == null) {
+      throw new IllegalStateException("No Mongo collection is configured for the type " + type);
+    }
+    return name;
+  }
+
   protected void initMongoServices(MongoClient mongoClientForDocuments, MongoConfig artifactServerConfig) {
     templateFieldService = new TemplateFieldServiceMongoDB(
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
-        artifactServerConfig.getMongoCollectionName(CedarResourceType.FIELD));
+        collectionName(artifactServerConfig, CedarResourceType.FIELD));
 
     templateElementService = new TemplateElementServiceMongoDB(
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
-        artifactServerConfig.getMongoCollectionName(CedarResourceType.ELEMENT));
+        collectionName(artifactServerConfig, CedarResourceType.ELEMENT));
 
     templateService = new TemplateServiceMongoDB(
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
-        artifactServerConfig.getMongoCollectionName(CedarResourceType.TEMPLATE),
-        artifactServerConfig.getMongoCollectionName(CedarResourceType.INSTANCE));
+        collectionName(artifactServerConfig, CedarResourceType.TEMPLATE),
+        collectionName(artifactServerConfig, CedarResourceType.INSTANCE));
 
     templateInstanceService = new TemplateInstanceServiceMongoDB(
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
-        artifactServerConfig.getMongoCollectionName(CedarResourceType.INSTANCE),
-        artifactServerConfig.getMongoCollectionName(CedarResourceType.TEMPLATE));
+        collectionName(artifactServerConfig, CedarResourceType.INSTANCE),
+        collectionName(artifactServerConfig, CedarResourceType.TEMPLATE));
 
     mongoHealthCheck = new MongoDocumentStoreHealthCheck(
         new DiagnosticsServiceMongoDB(mongoClientForDocuments, artifactServerConfig.getDatabaseName()));

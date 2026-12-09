@@ -382,7 +382,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       }
     }
 
-    String userId = rctx.getCedarUser().getId();
+    CedarUser user = rctx.getCedarUser();
+    if (user == null) {
+      throw new IllegalStateException("A search requires a user");
+    }
+    String userId = user.getId();
     // Constrain before counting, sorting and paging, never by filtering a returned page. Shared
     // searches include descendants accessible through a shared folder; ownership is still excluded.
     if (sharing == SearchSharingFilter.SHARED_WITH_EVERYBODY) {
@@ -393,7 +397,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       mainQuery.mustNot(QueryBuilders.termQuery("info.ownedBy", userId));
       mainQuery.mustNot(QueryBuilders.existsQuery(COMPUTED_EVERYBODY_PERMISSION));
     }
-    if (!rctx.getCedarUser().has(CedarPermission.READ_NOT_READABLE_NODE)) {
+    if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
       // Filter by user
       QueryBuilder userIdQuery = QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER));
       BoolQueryBuilder permissionQuery = QueryBuilders.boolQuery();

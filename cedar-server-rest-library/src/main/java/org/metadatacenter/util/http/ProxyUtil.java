@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.commons.codec.CharEncoding;
 import org.apache.hc.client5.http.fluent.Request;
@@ -77,7 +78,7 @@ public class ProxyUtil {
     return proxyDelete(url, context, context.getIfMatchHeader());
   }
 
-  public static ClassicHttpResponse proxyDelete(String url, CedarRequestContext context, String ifMatch)
+  public static ClassicHttpResponse proxyDelete(String url, CedarRequestContext context, @Nullable String ifMatch)
       throws CedarProcessingException {
     // HttpClient 5 sets Content-Length itself from the (empty) body; adding it explicitly, as the
     // HttpClient 4 code did, makes the client reject the request with "Content-Length header
@@ -118,7 +119,7 @@ public class ProxyUtil {
     return proxyPatch(url, context, content, context.getIfMatchHeader(), HttpTimeouts.INTERACTIVE);
   }
 
-  public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content, String ifMatch)
+  public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content, @Nullable String ifMatch)
       throws CedarProcessingException {
     return proxyPatch(url, context, content, ifMatch, HttpTimeouts.INTERACTIVE);
   }
@@ -128,7 +129,7 @@ public class ProxyUtil {
     return proxyPatch(url, context, content, context.getIfMatchHeader(), timeouts);
   }
 
-  public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content, String ifMatch,
+  public static ClassicHttpResponse proxyPatch(String url, CedarRequestContext context, String content, @Nullable String ifMatch,
                                               HttpTimeouts timeouts) throws CedarProcessingException {
     Request proxyRequest = Request.patch(url)
         .bodyString(content, ContentType.APPLICATION_JSON);
@@ -161,7 +162,7 @@ public class ProxyUtil {
     return proxyPut(url, context, content, context.getIfMatchHeader());
   }
 
-  public static ClassicHttpResponse proxyPut(String url, CedarRequestContext context, String content, String ifMatch)
+  public static ClassicHttpResponse proxyPut(String url, CedarRequestContext context, String content, @Nullable String ifMatch)
       throws CedarProcessingException {
     Request proxyRequest = Request.put(url)
         .bodyString(content, ContentType.APPLICATION_JSON);
@@ -199,7 +200,7 @@ public class ProxyUtil {
     }
   }
 
-  private static void copyHeader(Request proxyRequest, String headerKey, String value) {
+  private static void copyHeader(Request proxyRequest, String headerKey, @Nullable String value) {
     if (value != null) {
       proxyRequest.setHeader(headerKey, value);
     }

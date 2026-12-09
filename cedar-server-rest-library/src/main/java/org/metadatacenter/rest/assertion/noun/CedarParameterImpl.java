@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion.noun;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.rest.context.CedarParameterSource;
 
@@ -7,7 +8,7 @@ public class CedarParameterImpl extends CedarParameterNoun {
 
   private final String name;
   private final CedarParameterSource source;
-  private JsonNode jsonNode;
+  private @Nullable JsonNode jsonNode;
 
   public CedarParameterImpl(String name, CedarParameterSource source) {
     this.name = name;
@@ -29,7 +30,7 @@ public class CedarParameterImpl extends CedarParameterNoun {
   }
 
   @Override
-  public String stringValue() {
+  public @Nullable String stringValue() {
     if (jsonNode != null && !jsonNode.isMissingNode() && !jsonNode.isNull()) {
       return getStringValue();
     } else {
@@ -47,16 +48,21 @@ public class CedarParameterImpl extends CedarParameterNoun {
   }
 
   protected String getStringValue() {
+    JsonNode node = jsonNode;
+    if (node == null) {
+      throw new IllegalStateException("The parameter " + name + " has no value");
+    }
     if (trimmed) {
-      return jsonNode.asText().trim();
+      return node.asText().trim();
     } else {
-      return jsonNode.asText();
+      return node.asText();
     }
   }
 
   @Override
   public boolean isNull() {
-    return isMissing() || jsonNode.isNull();
+    JsonNode node = jsonNode;
+    return isMissing() || node == null || node.isNull();
   }
 
   @Override
@@ -71,7 +77,11 @@ public class CedarParameterImpl extends CedarParameterNoun {
 
   @Override
   public boolean isEmpty() {
-    return isNull() || stringValue().trim().isEmpty();
+    if (isNull()) {
+      return true;
+    }
+    String value = stringValue();
+    return value == null || value.trim().isEmpty();
   }
 
 }

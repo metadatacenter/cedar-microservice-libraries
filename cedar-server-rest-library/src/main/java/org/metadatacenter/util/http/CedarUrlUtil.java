@@ -12,19 +12,26 @@ import java.net.URI;
 
 public abstract class CedarUrlUtil {
 
-  public static String urlEncode(String value) {
+  public static @Nullable String urlEncode(String value) {
     return UrlUtil.urlEncode(value);
   }
 
-  public static String urlDecode(String value) {
+  public static @Nullable String urlDecode(String value) {
     return UrlUtil.urlDecode(value);
   }
 
   public static String encodeIfNeeded(String uri) throws UnsupportedEncodingException {
     String decodedUri = urlDecode(uri);
+    if (decodedUri == null) {
+      throw new IllegalArgumentException("The URI " + uri + " can not be decoded");
+    }
     // It is necessary to encode it
     if (uri.compareTo(decodedUri) == 0) {
-      return urlEncode(uri);
+      String encodedUri = urlEncode(uri);
+      if (encodedUri == null) {
+        throw new IllegalStateException("The URI " + uri + " can not be encoded");
+      }
+      return encodedUri;
     }
     // If was already encoded
     else {

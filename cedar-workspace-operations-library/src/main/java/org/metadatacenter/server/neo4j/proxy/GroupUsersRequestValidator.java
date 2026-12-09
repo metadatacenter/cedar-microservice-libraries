@@ -135,9 +135,10 @@ public class GroupUsersRequestValidator {
               .message("The user can not be found by id");
           continue;
         }
-        users.addUser(new CedarGroupUser(
-            new CedarUserExtract(userId, null, null, null), u.isAdministrator(), u.isMember())
-        );
+        // The membership change needs only the identifier. The user's name and email stay unset.
+        CedarUserExtract user = new CedarUserExtract();
+        user.setId(userId);
+        users.addUser(new CedarGroupUser(user, u.isAdministrator(), u.isMember()));
       }
     }
   }

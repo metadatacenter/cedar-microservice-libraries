@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.context;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.exception.security.CedarAccessException;
 import org.metadatacenter.rest.CedarAssertionNoun;
 import org.metadatacenter.rest.assertion.assertiontarget.AssertionNounTargetFuture;
@@ -25,23 +26,23 @@ public interface CedarRequestContext {
 
   AssertionPOJOTargetPresent must(Object... objects);
 
-  CedarUser getCedarUser();
+  @Nullable CedarUser getCedarUser();
 
-  CedarAccessException getUserCreationException();
+  @Nullable CedarAccessException getUserCreationException();
 
   LinkedDataUtil getLinkedDataUtil();
 
-  String getAuthorizationHeader();
+  @Nullable String getAuthorizationHeader();
 
   String getDebugHeader();
 
-  String getGlobalRequestIdHeader();
+  @Nullable String getGlobalRequestIdHeader();
 
-  String getLocalRequestIdHeader();
+  @Nullable String getLocalRequestIdHeader();
 
-  String getClientSessionIdHeader();
+  @Nullable String getClientSessionIdHeader();
 
-  String getSourceHashHeader();
+  @Nullable String getSourceHashHeader();
 
-  String getIfMatchHeader();
+  @Nullable String getIfMatchHeader();
 }

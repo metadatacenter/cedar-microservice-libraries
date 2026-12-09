@@ -59,8 +59,8 @@ public final class ArtifactCopyOperations {
                                                   CedarFolderId targetFolderId,
                                                   CedarResourceType resourceType,
                                                   String name,
-                                                  String description,
-                                                  String identifier,
+                                                  @Nullable String description,
+                                                  @Nullable String identifier,
                                                   @Nullable CedarTemplateId instanceTemplateOverride,
                                                   @Nullable CedarUserId ownerOverride) throws CedarException {
     return registerCopy(folderSession, oldId, newId, targetFolderId, resourceType, name, description,
@@ -69,7 +69,7 @@ public final class ArtifactCopyOperations {
 
   public static FolderServerArtifact registerCopy(FolderServiceSession folderSession, CedarArtifactId oldId,
       CedarArtifactId newId, CedarFolderId targetFolderId, CedarResourceType resourceType, String name,
-      String description, String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
+      @Nullable String description, @Nullable String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
       @Nullable CedarUserId ownerOverride, @Nullable String cleanupJobId) throws CedarException {
     return registerCopy(folderSession, oldId, newId, targetFolderId, resourceType, name, description, identifier,
         instanceTemplateOverride, ownerOverride, cleanupJobId, null);
@@ -78,7 +78,7 @@ public final class ArtifactCopyOperations {
   /** As above, with the node carrying the times the stored copy states, when given. */
   public static FolderServerArtifact registerCopy(FolderServiceSession folderSession, CedarArtifactId oldId,
       CedarArtifactId newId, CedarFolderId targetFolderId, CedarResourceType resourceType, String name,
-      String description, String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
+      @Nullable String description, @Nullable String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
       @Nullable CedarUserId ownerOverride, @Nullable String cleanupJobId, @Nullable ArtifactCreationProvenance stated) throws CedarException {
     if (CedarResourceTypeUtil.isNotValidForRestCall(resourceType)) {
       throw new CedarProcessingException("You passed an illegal resourceType:'" + resourceType.getValue() +

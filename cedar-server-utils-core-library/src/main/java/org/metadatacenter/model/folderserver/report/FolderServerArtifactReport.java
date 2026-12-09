@@ -93,7 +93,7 @@ public abstract class FolderServerArtifactReport extends FolderServerArtifactCur
   }
 
   @JsonProperty("trustedBy")
-  public void setTrustedBy(String trustedBy) {
+  public void setTrustedBy(@Nullable String trustedBy) {
     this.trustedBy = trustedBy;
   }
 

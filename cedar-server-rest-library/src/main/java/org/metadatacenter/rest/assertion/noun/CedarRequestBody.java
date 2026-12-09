@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion.noun;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.error.CedarErrorKey;
@@ -11,7 +12,7 @@ public interface CedarRequestBody extends CedarAssertionNoun {
 
   CedarParameter get(String name);
 
-  JsonNode asJson();
+  @Nullable JsonNode asJson();
 
   String asJsonString() throws CedarProcessingException;
 

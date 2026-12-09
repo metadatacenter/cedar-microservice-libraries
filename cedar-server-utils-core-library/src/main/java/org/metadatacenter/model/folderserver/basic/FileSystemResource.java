@@ -68,22 +68,22 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
   }
 
   @Override
-  public String getDescription() {
+  public @Nullable String getDescription() {
     return nameDescriptionIdentifierGroup.getDescription();
   }
 
   @Override
-  public void setDescription(String description) {
+  public void setDescription(@Nullable String description) {
     nameDescriptionIdentifierGroup.setDescription(description);
   }
 
   @Override
-  public String getIdentifier() {
+  public @Nullable String getIdentifier() {
     return nameDescriptionIdentifierGroup.getIdentifier();
   }
 
   @Override
-  public void setIdentifier(String identifier) {
+  public void setIdentifier(@Nullable String identifier) {
     nameDescriptionIdentifierGroup.setIdentifier(identifier);
   }
 
@@ -194,7 +194,12 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
   }
 
   public CedarFilesystemResourceId getResourceId() {
-    return CedarFilesystemResourceId.build(this.getId(), this.getType());
+    CedarFilesystemResourceId resourceId = CedarFilesystemResourceId.build(getId(), getType());
+    if (resourceId == null) {
+      throw new IllegalStateException(
+          "The resource " + getId() + " has the type " + getType() + ", which has no CedarFilesystemResourceId");
+    }
+    return resourceId;
   }
   @Override
   public boolean isOpen() {

@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.context;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.exception.CedarBadRequestException;
 import org.metadatacenter.rest.assertion.noun.CedarRequestBody;
@@ -16,7 +17,7 @@ import static org.metadatacenter.constant.HttpConstants.HTTP_HEADER_CONTENT_TYPE
 public class NativeHttpServletRequest extends CedarRequestNoun {
 
   private final HttpServletRequest nativeRequest;
-  private JsonNode jsonBodyNode;
+  private @Nullable JsonNode jsonBodyNode;
 
   NativeHttpServletRequest(HttpServletRequest request) {
     if (request == null) {
@@ -47,7 +48,7 @@ public class NativeHttpServletRequest extends CedarRequestNoun {
   }
 
   @Override
-  public String getContentType() {
+  public @Nullable String getContentType() {
     if (nativeRequest != null) {
       return nativeRequest.getHeader(HTTP_HEADER_CONTENT_TYPE);
     }

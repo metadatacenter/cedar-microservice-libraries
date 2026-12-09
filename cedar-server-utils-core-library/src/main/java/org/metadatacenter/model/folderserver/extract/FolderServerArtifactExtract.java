@@ -15,7 +15,7 @@ public abstract class FolderServerArtifactExtract extends FolderServerResourceEx
     return trustedBy;
   }
 
-  public void setTrustedBy(String trustedBy) {
+  public void setTrustedBy(@Nullable String trustedBy) {
     this.trustedBy = trustedBy;
   }
 

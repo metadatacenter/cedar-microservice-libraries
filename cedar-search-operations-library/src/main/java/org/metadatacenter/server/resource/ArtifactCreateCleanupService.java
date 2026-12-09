@@ -90,8 +90,12 @@ public final class ArtifactCreateCleanupService implements AutoCloseable {
   }
 
   private String url(ArtifactCreateCleanupOutbox.Job pending) {
-    return config.getMicroserviceUrlUtil().getArtifact().getArtifactTypeWithId(pending.resourceType(),
-        CedarArtifactId.build(pending.resourceId(), pending.resourceType()));
+    CedarArtifactId id = CedarArtifactId.build(pending.resourceId(), pending.resourceType());
+    if (id == null) {
+      throw new IllegalStateException("The cleanup job for " + pending.resourceId() + " has the type "
+          + pending.resourceType() + ", which is not an artifact type");
+    }
+    return config.getMicroserviceUrlUtil().getArtifact().getArtifactTypeWithId(pending.resourceType(), id);
   }
 
   public void resume() {

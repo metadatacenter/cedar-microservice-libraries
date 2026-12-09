@@ -1,5 +1,6 @@
 package org.metadatacenter.model.folderserver.basic;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.id.CedarUntypedSchemaArtifactId;
 import org.metadatacenter.model.BiboStatus;
 import org.metadatacenter.model.CedarResourceType;
@@ -73,12 +74,12 @@ public abstract class FolderServerSchemaArtifact extends FolderServerArtifact im
   }
 
   @Override
-  public BiboStatus getPublicationStatus() {
+  public @Nullable BiboStatus getPublicationStatus() {
     return versionData.getPublicationStatus();
   }
 
   @Override
-  public void setPublicationStatus(String s) {
+  public void setPublicationStatus(@Nullable String s) {
     versionData.setPublicationStatus(BiboStatus.forValue(s));
   }
 

@@ -1,5 +1,6 @@
 package org.metadatacenter.model.folderserver.datagroup;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.metadatacenter.model.BiboStatus;
 import org.metadatacenter.model.ResourceVersion;
@@ -32,9 +33,9 @@ public interface ResourceWithVersionData {
   void setLatestPublishedVersion(Boolean latestPublishedVersion);
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  BiboStatus getPublicationStatus();
+  @Nullable BiboStatus getPublicationStatus();
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  void setPublicationStatus(String s);
+  void setPublicationStatus(@Nullable String s);
 
 }
