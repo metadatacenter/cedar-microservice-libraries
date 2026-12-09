@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion.assertiontarget;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.error.CedarAssertionResult;
 import org.metadatacenter.error.CedarErrorPack;
 import org.metadatacenter.http.CedarResponseStatus;
@@ -10,6 +11,7 @@ import org.metadatacenter.rest.exception.CedarAssertionException;
 
 import java.util.Collection;
 
+@SuppressWarnings("NullAway.Init") // Each subclass constructor sets the fields.
 public abstract class AssertionTargetFutureImpl<T> implements AssertionTargetFuture {
 
   protected Collection<T> targets;
@@ -47,7 +49,7 @@ public abstract class AssertionTargetFutureImpl<T> implements AssertionTargetFut
     buildAndThrowAssertionExceptionIfNeeded(getFirstAssertionError(), errorPack, CedarResponseStatus.CONFLICT);
   }
 
-  protected CedarAssertionResult getFirstAssertionError() {
+  protected @Nullable CedarAssertionResult getFirstAssertionError() {
     CedarAssertionResult assertionError;
     for (T target : targets) {
       for (CedarAssertion assertion : assertions) {
@@ -64,7 +66,7 @@ public abstract class AssertionTargetFutureImpl<T> implements AssertionTargetFut
     return null;
   }
 
-  private void buildAndThrowAssertionExceptionIfNeeded(CedarAssertionResult assertionResult, CedarErrorPack errorPack,
+  private void buildAndThrowAssertionExceptionIfNeeded(@Nullable CedarAssertionResult assertionResult, @Nullable CedarErrorPack errorPack,
                                                        CedarResponseStatus status) throws CedarAssertionException {
     if (assertionResult == null) {
       return;

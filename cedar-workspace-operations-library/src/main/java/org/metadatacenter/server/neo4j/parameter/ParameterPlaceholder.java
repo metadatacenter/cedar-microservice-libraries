@@ -1,6 +1,7 @@
 package org.metadatacenter.server.neo4j.parameter;
 
 import org.metadatacenter.server.neo4j.cypher.CypherQueryParameter;
+import org.jspecify.annotations.Nullable;
 
 public enum ParameterPlaceholder implements CypherQueryParameter {
 
@@ -65,7 +66,7 @@ public enum ParameterPlaceholder implements CypherQueryParameter {
     return value;
   }
 
-  public static ParameterPlaceholder forValue(String type) {
+  public static @Nullable ParameterPlaceholder forValue(String type) {
     for (ParameterPlaceholder t : values()) {
       if (t.getValue().equals(type)) {
         return t;

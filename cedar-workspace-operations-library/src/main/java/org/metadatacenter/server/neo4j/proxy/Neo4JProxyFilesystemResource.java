@@ -22,6 +22,7 @@ import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyFilesystemResource extends AbstractNeo4JProxy {
 
@@ -48,14 +49,14 @@ public class Neo4JProxyFilesystemResource extends AbstractNeo4JProxy {
     super(proxies, cedarConfig);
   }
 
-  public FileSystemResource findResourceById(CedarFilesystemResourceId resourceId) {
+  public @Nullable FileSystemResource findResourceById(CedarFilesystemResourceId resourceId) {
     String cypher = CypherQueryBuilderResource.getResourceById();
     CypherParameters params = CypherParamBuilderFilesystemResource.matchId(resourceId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetOne(q, FileSystemResource.class);
   }
 
-  public FolderServerUser getFilesystemResourceOwner(CedarFilesystemResourceId resourceId) {
+  public @Nullable FolderServerUser getFilesystemResourceOwner(CedarFilesystemResourceId resourceId) {
     String cypher = CypherQueryBuilderFilesystemResource.getOwner();
     CypherParameters params = CypherParamBuilderFilesystemResource.matchId(resourceId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);

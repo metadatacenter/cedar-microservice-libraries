@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What this service is, and what it was built from.
@@ -67,7 +68,7 @@ final class CedarBuildInfo {
    * required to succeed — a class loader is free to have no code source — and a report missing the
    * artifact is worth more than an endpoint that fails.
    */
-  private static Map<String, Object> artifact(Class<?> anchor) {
+  private static @Nullable Map<String, Object> artifact(Class<?> anchor) {
     Map<String, Object> report = new LinkedHashMap<>();
     try {
       URL location = anchor.getProtectionDomain().getCodeSource().getLocation();
@@ -91,7 +92,7 @@ final class CedarBuildInfo {
   }
 
   /** {@code Implementation-Version} from the manifest of the jar this class came from, where there is one. */
-  private static String implementationVersion(Class<?> anchor) {
+  private static @Nullable String implementationVersion(Class<?> anchor) {
     Package pkg = anchor.getPackage();
     if (pkg != null && pkg.getImplementationVersion() != null) {
       return pkg.getImplementationVersion();
@@ -107,7 +108,7 @@ final class CedarBuildInfo {
     }
   }
 
-  private static String hostName() {
+  private static @Nullable String hostName() {
     try {
       return InetAddress.getLocalHost().getHostName();
     } catch (UnknownHostException e) {

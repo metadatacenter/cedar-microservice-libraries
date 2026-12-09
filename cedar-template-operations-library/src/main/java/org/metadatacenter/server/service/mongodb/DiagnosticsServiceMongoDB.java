@@ -12,7 +12,7 @@ import java.util.Date;
 
 public class DiagnosticsServiceMongoDB implements DiagnosticsService<JsonNode> {
 
-  private MongoDatabase database = null;
+  private final MongoDatabase database;
 
   public DiagnosticsServiceMongoDB(MongoClient mongoClient, String dbName) {
     database = mongoClient.getDatabase(dbName);

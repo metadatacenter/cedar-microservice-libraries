@@ -3,6 +3,7 @@ package org.metadatacenter.model.request;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import org.metadatacenter.model.CedarResourceType;
+import org.jspecify.annotations.Nullable;
 
 public enum ResourceType {
 
@@ -23,7 +24,7 @@ public enum ResourceType {
   }
 
   @JsonCreator
-  public static ResourceType forValue(String value) {
+  public static @Nullable ResourceType forValue(String value) {
     ResourceType resourceType = null;
     for (ResourceType t : values()) {
       if (t.getValue().equals(value)) {

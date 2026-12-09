@@ -45,6 +45,7 @@ import java.util.Map;
 
 import static org.metadatacenter.model.ModelNodeNames.SCHEMA_IS_BASED_ON;
 import static org.metadatacenter.model.ModelNodeNames.SCHEMA_ORG_IDENTIFIER;
+import org.jspecify.annotations.Nullable;
 
 public class CloneInstancesExecutorService implements AutoCloseable {
 
@@ -57,6 +58,7 @@ public class CloneInstancesExecutorService implements AutoCloseable {
   private final ArtifactServiceClient artifactClient;
   private final ArtifactCreateCleanupService cleanupService;
 
+  @SuppressWarnings("NullAway.Init") // Injected at startup, before any clone runs.
   protected static NodeIndexingService nodeIndexingService;
 
   public CloneInstancesExecutorService(CedarConfig cedarConfig) {
@@ -252,6 +254,9 @@ public class CloneInstancesExecutorService implements AutoCloseable {
       }
     } catch (Exception e) {
       throw new CedarProcessingException(e);
+    }
+    if (originalDocument == null) {
+      throw new CedarProcessingException("The instance " + oldInstanceId.getId() + " to clone was read with no body");
     }
 
     String cleanupJob = cleanupService.prepare(resourceType, "worker-clone");

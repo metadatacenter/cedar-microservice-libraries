@@ -1,5 +1,6 @@
 package org.metadatacenter.search;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
@@ -11,9 +12,12 @@ public class IndexingDocumentDocument extends IndexedDocumentDocument {
 
   private List<String> groups;
 
+  @SuppressWarnings("NullAway.Init")
   public IndexingDocumentDocument() {
   }
 
+  // The indexer sets the info and categories of every document before it writes one.
+  @SuppressWarnings("NullAway.Init")
   public IndexingDocumentDocument(String cid) {
     this.cid = cid;
     resetUsers();
@@ -29,8 +33,8 @@ public class IndexingDocumentDocument extends IndexedDocumentDocument {
   }
 
   public void setMaterializedPermissions(CedarNodeMaterializedPermissions permissions) {
-    resetUsers();
-    resetGroups();
+    List<String> users = new ArrayList<>();
+    List<String> groups = new ArrayList<>();
     for (String userId : permissions.getUserRoles().keySet()) {
       ResourceRole role = permissions.getUserRoles().get(userId);
       users.add(CedarNodeMaterializedPermissions.getKey(userId, ResourceRole.VIEWER));
@@ -51,6 +55,8 @@ public class IndexingDocumentDocument extends IndexedDocumentDocument {
         groups.add(CedarNodeMaterializedPermissions.getKey(groupId, ResourceRole.MANAGER));
       }
     }
+    this.users = users;
+    this.groups = groups;
     this.setComputedEverybodyPermission(permissions.getEverybodyPermission());
   }
 
@@ -58,7 +64,7 @@ public class IndexingDocumentDocument extends IndexedDocumentDocument {
     return groups;
   }
 
-  public void setMaterializedCategories(CedarNodeMaterializedCategories categories) {
+  public void setMaterializedCategories(@Nullable CedarNodeMaterializedCategories categories) {
     this.categories = new ArrayList<>();
     if (categories != null) {
       this.categories.addAll(categories.getCategoryIds());

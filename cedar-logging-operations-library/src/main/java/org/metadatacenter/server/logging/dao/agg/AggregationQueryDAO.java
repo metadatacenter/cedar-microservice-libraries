@@ -14,6 +14,7 @@ import org.metadatacenter.server.logging.dbmodel.agg.AggRequestHourly;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Read-side queries over the hourly rollups. A date range is answered by SUMming the covered hour rows
@@ -208,7 +209,7 @@ public class AggregationQueryDAO extends AbstractDAO<AggRequestHourly> {
     return o == null ? 0L : ((Number) o).longValue();
   }
 
-  private static String str(Object o) {
+  private static @Nullable String str(Object o) {
     return o == null ? null : o.toString();
   }
 }

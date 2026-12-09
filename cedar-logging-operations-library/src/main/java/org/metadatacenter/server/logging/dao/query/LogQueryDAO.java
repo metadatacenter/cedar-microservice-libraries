@@ -35,6 +35,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Executes {@link LogQueryBuilder} output against the raw log tables, and serves the two supporting
@@ -245,8 +246,8 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
    *                   empty. Negative means the newest row is stamped in the future, which is a clock
    *                   disagreement rather than a lag, and is reported rather than flattened to zero.
    */
-  public record TableFreshness(String table, String sqlTable, String timeColumn, String newestAt,
-                               Long lagSeconds) {
+  public record TableFreshness(String table, String sqlTable, String timeColumn, @Nullable String newestAt,
+                               @Nullable Long lagSeconds) {
   }
 
   // ---- trace -------------------------------------------------------------------------------------
@@ -353,7 +354,7 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
     return (List<Object[]>) q.getResultList();
   }
 
-  private static long epochMillis(String iso) {
+  private static long epochMillis(@Nullable String iso) {
     try {
       return Instant.parse(iso).toEpochMilli();
     } catch (RuntimeException e) {
@@ -361,14 +362,14 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
     }
   }
 
-  private static String handler(String cls, String mth) {
+  private static @Nullable String handler(@Nullable String cls, @Nullable String mth) {
     if (cls == null && mth == null) {
       return null;
     }
     return (cls == null ? "?" : cls) + "." + (mth == null ? "?" : mth);
   }
 
-  private static String shortHash(String h) {
+  private static String shortHash(@Nullable String h) {
     return h == null ? "" : (h.length() > 10 ? h.substring(0, 10) : h);
   }
 
@@ -486,7 +487,7 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
    * {@code Timestamp}: every query selects them as text and returns them through
    * {@link LogSqlTime#iso}. A {@code DATE} (the tsDay bucket) has no time of day to shift.
    */
-  private static Object normalize(Object o) {
+  private static @Nullable Object normalize(Object o) {
     if (o == null) {
       return null;
     }
@@ -509,7 +510,7 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
     return o == null ? 0L : ((Number) o).longValue();
   }
 
-  private static String str(Object o) {
+  private static @Nullable String str(Object o) {
     Object v = normalize(o);
     return v == null ? null : String.valueOf(v);
   }

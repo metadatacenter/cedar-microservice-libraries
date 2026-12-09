@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public class InclusionSubgraphTemplate extends InclusionSubgraphNode {
 
@@ -26,9 +27,8 @@ public class InclusionSubgraphTemplate extends InclusionSubgraphNode {
       InclusionSubgraphTemplate inclusionSubgraphTemplate = JsonMapper.TOLERANT_MAPPER.readValue(s, InclusionSubgraphTemplate.class);
       return inclusionSubgraphTemplate;
     } catch (IOException e) {
-      log.error("Error while converting the template to an inclusion subgraph template", e);
+      throw new IllegalStateException("Error while converting the template to an inclusion subgraph template", e);
     }
-    return null;
   }
 
 }

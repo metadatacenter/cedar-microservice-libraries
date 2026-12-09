@@ -1,5 +1,6 @@
 package org.metadatacenter.server.dao.mongodb;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.ErrorCategory;
 import com.mongodb.MongoWriteException;
@@ -103,12 +104,13 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
   }
 
   @Override
-  public List<JsonNode> findAll(List<String> fieldNames, FieldNameInEx includeExclude) throws IOException {
+  public List<JsonNode> findAll(@Nullable List<String> fieldNames, FieldNameInEx includeExclude) throws IOException {
     return findAll(null, null, fieldNames, includeExclude);
   }
 
   @Override
-  public List<JsonNode> findAll(Integer limit, Integer offset, List<String> fieldNames, FieldNameInEx includeExclude)
+  public List<JsonNode> findAll(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldNames,
+                                FieldNameInEx includeExclude)
       throws IOException {
     FindIterable<Document> findIterable = entityCollection.find();
     if (limit != null) {
@@ -146,13 +148,13 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
    * @throws IOException              If an error occurs during retrieval
    */
   @Override
-  public JsonNode find(String id) throws IOException {
+  public @Nullable JsonNode find(String id) throws IOException {
     ArtifactWithRevision<JsonNode> artifact = findWithRevision(id);
     return artifact == null ? null : artifact.content();
   }
 
   @Override
-  public ArtifactWithRevision<JsonNode> findWithRevision(String id) throws IOException {
+  public @Nullable ArtifactWithRevision<JsonNode> findWithRevision(String id) throws IOException {
     if ((id == null) || (id.length() == 0)) {
       throw new IllegalArgumentException();
     }

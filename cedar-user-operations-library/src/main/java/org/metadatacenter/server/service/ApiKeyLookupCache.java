@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.function.LongSupplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A short-lived memory of which user an API key resolves to.
@@ -67,7 +68,7 @@ public class ApiKeyLookupCache {
    */
   static final int MAX_ENTRIES = 10_000;
 
-  private record Entry(FolderServerUser user, long expiresAtNanos) {
+  private record Entry(@Nullable FolderServerUser user, long expiresAtNanos) {
     boolean isLive(long now) {
       return now < expiresAtNanos;
     }
@@ -154,7 +155,7 @@ public class ApiKeyLookupCache {
   }
 
   /** Remembers what this key resolves to, {@code user} being null for a key that authenticates nobody. */
-  synchronized void put(String apiKey, FolderServerUser user) {
+  synchronized void put(String apiKey, @Nullable FolderServerUser user) {
     if (!isEnabled() || apiKey == null) {
       return;
     }
@@ -186,7 +187,7 @@ public class ApiKeyLookupCache {
    * may return its original snapshot to that caller, but cannot seed subsequent requests with it.
    * The generation check and insertion must share the invalidation monitor.
    */
-  public FolderServerUser getOrLoad(String apiKey, Supplier<FolderServerUser> loader) {
+  public @Nullable FolderServerUser getOrLoad(String apiKey, Supplier<FolderServerUser> loader) {
     long startedAt;
     synchronized (this) {
       Lookup cached = get(apiKey);
@@ -233,9 +234,9 @@ public class ApiKeyLookupCache {
     private static final Lookup MISS = new Lookup(false, null);
 
     private final boolean present;
-    private final FolderServerUser user;
+    private final @Nullable FolderServerUser user;
 
-    private Lookup(boolean present, FolderServerUser user) {
+    private Lookup(boolean present, @Nullable FolderServerUser user) {
       this.present = present;
       this.user = user;
     }
@@ -244,7 +245,7 @@ public class ApiKeyLookupCache {
       return MISS;
     }
 
-    static Lookup of(FolderServerUser user) {
+    static Lookup of(@Nullable FolderServerUser user) {
       return new Lookup(true, user);
     }
 
@@ -252,7 +253,7 @@ public class ApiKeyLookupCache {
       return present;
     }
 
-    public FolderServerUser getUser() {
+    public @Nullable FolderServerUser getUser() {
       return user;
     }
   }

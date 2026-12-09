@@ -9,15 +9,17 @@ import org.metadatacenter.model.folderserver.datagroup.UserNamesDataGroup;
 import org.metadatacenter.model.folderserver.datagroup.UsersDataGroup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.jspecify.annotations.Nullable;
 
 public class FolderServerCategory extends AbstractCedarResourceWithDates<CedarCategoryId> implements ResourceWithUsersAndUserNamesData {
 
   protected UsersDataGroup usersData;
   protected UserNamesDataGroup userNamesData;
-  protected String parentCategoryId;
+  protected @Nullable String parentCategoryId;
 
   private static final Logger log = LoggerFactory.getLogger(FolderServerCategory.class);
 
+  @SuppressWarnings("NullAway.Init")
   public FolderServerCategory() {
     super();
     this.usersData = new UsersDataGroup();
@@ -86,11 +88,11 @@ public class FolderServerCategory extends AbstractCedarResourceWithDates<CedarCa
     return userNamesData.getLastUpdatedByUserName();
   }
 
-  public String getParentCategoryId() {
+  public @Nullable String getParentCategoryId() {
     return parentCategoryId;
   }
 
-  public void setParentCategoryId(String parentCategoryId) {
+  public void setParentCategoryId(@Nullable String parentCategoryId) {
     this.parentCategoryId = parentCategoryId;
   }
 

@@ -1,5 +1,6 @@
 package org.metadatacenter.server.dao.mongodb;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
@@ -44,7 +45,7 @@ public final class TemplateReferenceGuard {
     return write(body, expectedRevision, null, write);
   }
 
-  public <T> T write(JsonNode body, long expectedRevision, Long templateRevision, InstanceWrite<T> write)
+  public <T> T write(JsonNode body, long expectedRevision, @Nullable Long templateRevision, InstanceWrite<T> write)
       throws IOException, ArtifactServerResourceNotFoundException {
     String templateId = body.path("schema:isBasedOn").asText();
     String instanceId = body.path("@id").asText();
@@ -84,7 +85,10 @@ public final class TemplateReferenceGuard {
 
   public void delete(String id, long revision, TemplateDaoMongoDB dao)
       throws IOException, ArtifactServerResourceNotFoundException {
-    unreferenced(id, revision, token -> { dao.deleteMatching(id, revision, eq(DELETION_TOKEN, token)); return null; });
+    unreferenced(id, revision, token -> {
+      dao.deleteMatching(id, revision, eq(DELETION_TOKEN, token));
+      return Boolean.TRUE; // A deletion answers nothing, but the fenced write must answer something.
+    });
   }
 
   public JsonNode update(String id, JsonNode content, long revision, TemplateDaoMongoDB dao)

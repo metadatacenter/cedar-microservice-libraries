@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The environment a test JVM starts from: {@link CedarTestEnvironment}'s fabricated values, with every
@@ -38,7 +39,7 @@ public final class CedarTestBaseline {
   private static final Pattern SERVER_PORT = Pattern.compile("CEDAR_.+_(HTTP|ADMIN|STOP)_PORT");
   private static final Pattern PORT = Pattern.compile("CEDAR_.+_PORT");
 
-  private static volatile Map<String, String> baseline;
+  private static volatile @Nullable Map<String, String> baseline;
 
   private CedarTestBaseline() {
   }

@@ -29,21 +29,22 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionResourcePermissionService extends AbstractNeo4JUserSession implements ResourcePermissionServiceSession {
 
-  private Neo4JUserSessionResourcePermissionService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, String globalRequestId,
-                                                    String localRequestId) {
+  private Neo4JUserSessionResourcePermissionService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId,
+                                                    @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static ResourcePermissionServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, String globalRequestId,
-                                                     String localRequestId) {
+  public static ResourcePermissionServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId,
+                                                     @Nullable String localRequestId) {
     return new Neo4JUserSessionResourcePermissionService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
 
   @Override
-  public CedarNodePermissionsWithExtract getResourcePermissions(CedarFilesystemResourceId resourceId) {
+  public @Nullable CedarNodePermissionsWithExtract getResourcePermissions(CedarFilesystemResourceId resourceId) {
     VersionedResourcePermissions versioned = getVersionedResourcePermissions(resourceId);
     return versioned == null ? null : versioned.content();
   }
@@ -176,12 +177,12 @@ public class Neo4JUserSessionResourcePermissionService extends AbstractNeo4JUser
   }
 
   @Override
-  public CedarNodeMaterializedPermissions getResourceMaterializedPermission(CedarFilesystemResourceId resourceId) {
+  public @Nullable CedarNodeMaterializedPermissions getResourceMaterializedPermission(CedarFilesystemResourceId resourceId) {
     return getResourceMaterializedPermission(proxies.filesystemResource().findResourceById(resourceId));
   }
 
   @Override
-  public CedarNodeMaterializedPermissions getResourceMaterializedPermission(FileSystemResource node) {
+  public @Nullable CedarNodeMaterializedPermissions getResourceMaterializedPermission(@Nullable FileSystemResource node) {
     if (node != null) {
       CedarFilesystemResourceId resourceId = node.getResourceId();
       NodeSharePermission everybodyPermission = node.getEverybodyPermission();

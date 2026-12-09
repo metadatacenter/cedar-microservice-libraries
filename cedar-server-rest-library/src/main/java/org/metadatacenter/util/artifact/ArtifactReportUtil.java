@@ -57,6 +57,8 @@ public final class ArtifactReportUtil {
       resourceReport = FolderServerSchemaArtifactReport.fromResource(artifact);
       decorateResourceWithVersionHistory(folderSession, (FolderServerSchemaArtifactReport) resourceReport);
       decorateResourceWithNumberOfInstances(folderSession, (FolderServerTemplateReport)resourceReport);
+    } else {
+      throw new IllegalArgumentException("A " + artifact.getType() + " has no artifact report");
     }
 
     decorateResourceWithDerivedFrom(folderSession, permissionSession, resourceReport);

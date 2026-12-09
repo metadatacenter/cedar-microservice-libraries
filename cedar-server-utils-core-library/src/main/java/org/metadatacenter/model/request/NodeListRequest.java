@@ -6,6 +6,7 @@ import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
 
 import java.util.List;
 
+@SuppressWarnings("NullAway.Init")
 public class NodeListRequest {
 
   private ModifiedDateRange modified = ModifiedDateRange.ALL;

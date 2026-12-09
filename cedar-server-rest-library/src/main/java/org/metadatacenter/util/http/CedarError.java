@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.metadatacenter.error.CedarErrorPack;
 import org.metadatacenter.http.CedarResponseStatus;
@@ -69,20 +70,20 @@ public final class CedarError {
           "doiCanNotBeSetForEmptyAtId", "doiCanNotBeAltered", "doiCanNotBeSet", "doiAlreadyExists",
           "dataCiteDOIDisabled", "pinnedVersionUnavailable", "resourceNotFound", "rateLimitExceeded", "rateLimitUnavailable", "internalError"
       })
-  public String errorKey;
+  public @Nullable String errorKey;
 
   @Schema(description = "More specific machine-readable reason for the error.", nullable = true,
       allowableValues = {"nonEmptyFolder", "nonEmptyCategory", "userHomeFolder", "systemFolder",
           "templateReferencedInInstances", "validationError", "continuationExpired"})
-  public String errorReasonKey;
+  public @Nullable String errorReasonKey;
 
   @Schema(description = "Broad category of the error.", nullable = true,
       allowableValues = {"notFound", "invalidArgument", "authorization", "permission", "server",
           "validationError"})
-  public String errorType;
+  public @Nullable String errorType;
 
   @Schema(description = "Human-readable error message.", nullable = true)
-  public String message;
+  public @Nullable String message;
 
   @Schema(description = "Named scalar values associated with the error.",
       additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
@@ -94,25 +95,26 @@ public final class CedarError {
 
   @Schema(description = "Named domain entities associated with exception-mapped errors.", nullable = true,
       additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
-  public Map<String, Object> entities;
+  public @Nullable Map<String, Object> entities;
 
   @Schema(description = "Recovery action suggested to the client.", nullable = true,
       allowableValues = {"none", "requestRole", "logout", "logoutImmediately", "provideAuthorizationHeader",
           "refreshToken"})
-  public String suggestedAction;
+  public @Nullable String suggestedAction;
 
   @Schema(description = "Operation that failed. Its fields depend on the operation type.", nullable = true)
-  public Object operation;
+  public @Nullable Object operation;
 
   @Schema(description = "Correlation identifier for an internal error recorded in server logs.",
       format = "uuid", nullable = true)
-  public String errorId;
+  public @Nullable String errorId;
 
+  @SuppressWarnings("NullAway.Init") // Every factory sets what it carries.
   private CedarError() {
   }
 
   /** Build a client-safe envelope from the internal error accumulator. */
-  public static CedarError from(CedarErrorPack pack, String errorId) {
+  public static CedarError from(CedarErrorPack pack, @Nullable String errorId) {
     CedarError error = new CedarError();
     CedarResponseStatus responseStatus = pack.getStatus();
     error.status = responseStatus == null ? CedarResponseStatus.INTERNAL_SERVER_ERROR.name() : responseStatus.name();
@@ -131,7 +133,7 @@ public final class CedarError {
   }
 
   /** Build diagnostics and both status representations from the final HTTP status. */
-  public static CedarError from(CedarErrorPack pack, String errorId, int statusCode) {
+  public static CedarError from(CedarErrorPack pack, @Nullable String errorId, int statusCode) {
     CedarError error = from(pack, errorId);
     error.status = statusName(statusCode);
     error.statusCode = statusCode;

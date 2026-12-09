@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Owns all native SQL for the rollups: reading the frozen {@code *_pre284} tables (projecting the
@@ -322,7 +323,7 @@ public class AggregationRollupDAO extends AbstractDAO<AggRequestHourly> {
    * completeness check is not in the (aggregatedAt, time) index, so MIN would read every unaggregated row, where an
    * ordered LIMIT 1 walks the index from the earliest and stops at the first complete row.
    */
-  public Instant earliestUnaggregated(String timeColumn, String table) {
+  public @Nullable Instant earliestUnaggregated(String timeColumn, String table) {
     String col = safeCol(timeColumn);
     List<?> first = currentSession()
         .createNativeQuery("SELECT " + asText(col) + " FROM " + safe(table) + " WHERE aggregatedAt IS NULL AND "
@@ -349,7 +350,7 @@ public class AggregationRollupDAO extends AbstractDAO<AggRequestHourly> {
     return pruneRange("log_cypher", "logTime", cutoff, earliestUnaggregated("logTime", "log_cypher"));
   }
 
-  private long[] pruneRange(String table, String timeColumn, Instant cutoff, Instant earliestUnaggregated) {
+  private long[] pruneRange(String table, String timeColumn, Instant cutoff, @Nullable Instant earliestUnaggregated) {
     Instant keepFrom = earliestUnaggregated != null && earliestUnaggregated.isBefore(cutoff) ? earliestUnaggregated
         : cutoff;
     long from = num(currentSession().createNativeQuery("SELECT COALESCE(MIN(id), 0) FROM " + safe(table))
@@ -434,7 +435,7 @@ public class AggregationRollupDAO extends AbstractDAO<AggRequestHourly> {
   }
 
   /** Cypher outliers; {@code from}/{@code to} null = whole table (used for *_pre284). */
-  public void captureCypherOutliers(String table, Instant from, Instant to, int topSlow) {
+  public void captureCypherOutliers(String table, @Nullable Instant from, @Nullable Instant to, int topSlow) {
     boolean bounded = from != null && to != null;
     if (bounded) {
       currentSession().createNativeMutationQuery(
@@ -451,7 +452,7 @@ public class AggregationRollupDAO extends AbstractDAO<AggRequestHourly> {
     q.setParameter("n", topSlow).executeUpdate();
   }
 
-  private static String statusClass(Integer status, boolean hasError) {
+  private static String statusClass(@Nullable Integer status, boolean hasError) {
     if (status == null) {
       return hasError ? "err" : "unknown";
     }
@@ -464,7 +465,7 @@ public class AggregationRollupDAO extends AbstractDAO<AggRequestHourly> {
     };
   }
 
-  private static Integer intOrNull(Object o) {
+  private static @Nullable Integer intOrNull(Object o) {
     return o == null ? null : ((Number) o).intValue();
   }
 
@@ -565,7 +566,7 @@ public class AggregationRollupDAO extends AbstractDAO<AggRequestHourly> {
     return o == null ? 0L : ((Number) o).longValue();
   }
 
-  private static String str(Object o) {
+  private static @Nullable String str(Object o) {
     return o == null ? null : o.toString();
   }
 
@@ -575,12 +576,12 @@ public class AggregationRollupDAO extends AbstractDAO<AggRequestHourly> {
   }
 
   /** An instant as the UTC wall-clock text the log tables store; MariaDB compares and stores it as a DATETIME. */
-  static String sqlTime(Instant instant) {
+  static @Nullable String sqlTime(@Nullable Instant instant) {
     return LogSqlTime.bind(instant);
   }
 
   /** The instant of a time selected {@link #asText}. */
-  static Instant ts(Object o) {
+  static @Nullable Instant ts(Object o) {
     return LogSqlTime.parse(o);
   }
 

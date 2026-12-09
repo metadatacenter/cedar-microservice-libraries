@@ -4,6 +4,7 @@ public class DOIGroup {
 
   protected String doi;
 
+  @SuppressWarnings("NullAway.Init")
   public DOIGroup() {
   }
 

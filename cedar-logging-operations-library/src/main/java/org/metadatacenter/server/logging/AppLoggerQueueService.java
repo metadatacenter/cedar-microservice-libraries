@@ -148,7 +148,7 @@ public class AppLoggerQueueService extends QueueServiceWithBlockingQueue {
     if (limit == 0) {
       return List.of();
     }
-    Object claimed = blockingQueue.eval(CLAIM_BATCH_SCRIPT, List.of(queueName, processingQueueName),
+    Object claimed = blockingQueue().eval(CLAIM_BATCH_SCRIPT, List.of(queueName, processingQueueName),
         List.of(Integer.toString(limit)));
     return claimed instanceof List<?> messages ? (List<String>) messages : List.of();
   }

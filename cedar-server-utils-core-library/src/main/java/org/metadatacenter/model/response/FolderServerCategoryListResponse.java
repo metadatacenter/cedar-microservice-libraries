@@ -47,6 +47,7 @@ public class FolderServerCategoryListResponse {
     this.paging = paging;
   }
 
+  @SuppressWarnings("NullAway.Init")
   public FolderServerCategoryListResponse() {
     this.categories = new ArrayList<>();
   }

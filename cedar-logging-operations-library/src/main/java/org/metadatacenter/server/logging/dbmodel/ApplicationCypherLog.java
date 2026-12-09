@@ -1,5 +1,6 @@
 package org.metadatacenter.server.logging.dbmodel;
 
+import java.time.Duration;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import org.metadatacenter.server.logging.model.AppLogMessage;
 import org.metadatacenter.server.logging.model.AppLogParam;
@@ -12,6 +13,7 @@ import org.hibernate.Length;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 @Entity
 @Table(name = "log_cypher",
@@ -41,10 +43,10 @@ public class ApplicationCypherLog {
   private Long id;
 
   @Column(length = 36)
-  private String globalRequestId;
+  private @Nullable String globalRequestId;
 
   @Column(length = 36)
-  private String localRequestId;
+  private @Nullable String localRequestId;
 
   @Column(length = 16)
   private String systemComponentName;
@@ -53,45 +55,45 @@ public class ApplicationCypherLog {
 
   private Instant logTime;
 
-  private Instant startTime;
+  private @Nullable Instant startTime;
 
-  private Instant endTime;
+  private @Nullable Instant endTime;
 
   // Hibernate 6 sizes a @Lob String from its column length, and the default 255 makes MySQL
   // pick tinytext - which silently truncated every entry longer than that. Hibernate 5 gave
   // longtext regardless. LONG32 restores it. Existing databases keep the columns they have.
   @Lob
   @Column(length = Length.LONG32)
-  private String original;
+  private @Nullable String original;
 
   @Lob
   @Column(length = Length.LONG32)
-  private String runnable;
+  private @Nullable String runnable;
 
   @Lob
   @Column(length = Length.LONG32)
-  private String interpolated;
+  private @Nullable String interpolated;
 
   @Lob
   @Column(length = Length.LONG32)
   private String parameters;
 
   @Column(length = 60)
-  private String methodName;
+  private @Nullable String methodName;
 
   @Column(length = 85)
-  private String className;
+  private @Nullable String className;
 
   private int lineNumber;
 
   @Column(length = 13)
-  private String operation;
+  private @Nullable String operation;
 
   @Column(length = 32)
-  private String runnableHash;
+  private @Nullable String runnableHash;
 
   @Column(length = 32)
-  private String parametersHash;
+  private @Nullable String parametersHash;
 
   // Set by the aggregation job (not the logging path) once this row has been folded into the hourly
   // rollups. The prune job deletes only rows where this is non-null and past the retention window.
@@ -121,14 +123,18 @@ public class ApplicationCypherLog {
     ApplicationCypherLog l = new ApplicationCypherLog();
     l.globalRequestId = appLog.getGlobalRequestId();
     l.localRequestId = appLog.getLocalRequestId();
-    l.systemComponentName = appLog.getSystemComponent().getStringValue();
+    l.systemComponentName = appLog.requireSystemComponent().getStringValue();
     l.original = appLog.getParamAsString(AppLogParam.ORIGINAL_QUERY);
     l.runnable = appLog.getParamAsString(AppLogParam.RUNNABLE_QUERY);
     l.interpolated = appLog.getParamAsString(AppLogParam.INTERPOLATED_QUERY);
     l.runnableHash = appLog.getParamAsString(AppLogParam.RUNNABLE_QUERY_HASH);
     l.parametersHash = appLog.getParamAsString(AppLogParam.QUERY_PARAMETERS_HASH);
     l.logTime = appLog.getLogTime();
-    l.duration = appLog.getDuration().toNanos();
+    Duration duration = appLog.getDuration();
+    if (duration == null) {
+      throw new IllegalArgumentException("The Cypher log " + appLog.getLocalRequestId() + " carries no duration");
+    }
+    l.duration = duration.toNanos();
     l.startTime = appLog.getStartTime();
     l.endTime = appLog.getEndTime();
     l.className = appLog.getParamAsString(AppLogParam.CLASS_NAME);

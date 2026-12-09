@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import jakarta.ws.rs.core.HttpHeaders;
 import org.apache.hc.client5.http.fluent.Request;
 import org.apache.hc.core5.http.ClassicHttpResponse;
@@ -67,7 +68,7 @@ public final class ArtifactServiceClient {
    * Sends the request with the installation's service key and the caller's identity. A request attempted
    * only once that could not connect is reported as never sent, since the service cannot have received it.
    */
-  private ClassicHttpResponse execute(String url, Request request, Method method, String ifMatch,
+  private ClassicHttpResponse execute(String url, Request request, Method method, @Nullable String ifMatch,
                                       CedarRequestContext context, HttpTimeouts timeouts)
       throws CedarProcessingException {
     URI target = URI.create(url);
@@ -96,7 +97,7 @@ public final class ArtifactServiceClient {
     }
   }
 
-  private static void header(Request request, String name, String value) {
+  private static void header(Request request, String name, @Nullable String value) {
     if (value != null) request.setHeader(name, value);
   }
 }

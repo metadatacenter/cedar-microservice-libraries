@@ -9,26 +9,28 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 public class AppLogMessage {
 
   private String eventId;
-  private String globalRequestId;
-  private String localRequestId;
-  private SystemComponent systemComponent;
+  private @Nullable String globalRequestId;
+  private @Nullable String localRequestId;
+  private @Nullable SystemComponent systemComponent;
   private AppLogType type;
   private AppLogSubType subType;
   private Instant logTime;
-  private Instant startTime;
-  private Instant endTime;
-  private Duration duration;
+  private @Nullable Instant startTime;
+  private @Nullable Instant endTime;
+  private @Nullable Duration duration;
   private Map<String, Object> parameters = new HashMap<>();
 
+  @SuppressWarnings("NullAway.Init")
   public AppLogMessage() {
   }
 
-  public AppLogMessage(SystemComponent systemComponent, AppLogType type, AppLogSubType subType, String globalRequestId,
-                       String localRequestId) {
+  public AppLogMessage(@Nullable SystemComponent systemComponent, AppLogType type, AppLogSubType subType,
+                       @Nullable String globalRequestId, @Nullable String localRequestId) {
     this.eventId = UUID.randomUUID().toString();
     this.logTime = Instant.now();
     this.systemComponent = systemComponent;
@@ -38,16 +40,16 @@ public class AppLogMessage {
     this.subType = subType;
   }
 
-  public AppLogMessage param(AppLogParam param, Object value) {
+  public AppLogMessage param(AppLogParam param, @Nullable Object value) {
     this.parameters.put(param.getValue(), value);
     return this;
   }
 
-  public void setStartTime(Instant startTime) {
+  public void setStartTime(@Nullable Instant startTime) {
     this.startTime = startTime;
   }
 
-  public void setEndTime(Instant endTime) {
+  public void setEndTime(@Nullable Instant endTime) {
     this.endTime = endTime;
   }
 
@@ -63,16 +65,25 @@ public class AppLogMessage {
     return eventId;
   }
 
-  public String getGlobalRequestId() {
+  public @Nullable String getGlobalRequestId() {
     return globalRequestId;
   }
 
-  public String getLocalRequestId() {
+  public @Nullable String getLocalRequestId() {
     return localRequestId;
   }
 
-  public SystemComponent getSystemComponent() {
+  public @Nullable SystemComponent getSystemComponent() {
     return systemComponent;
+  }
+
+  /** The component that logged the message, which every enqueued message names. */
+  public SystemComponent requireSystemComponent() {
+    SystemComponent component = systemComponent;
+    if (component == null) {
+      throw new IllegalStateException("The log message names no system component");
+    }
+    return component;
   }
 
   public AppLogType getType() {
@@ -87,15 +98,15 @@ public class AppLogMessage {
     return logTime;
   }
 
-  public Instant getStartTime() {
+  public @Nullable Instant getStartTime() {
     return startTime;
   }
 
-  public Instant getEndTime() {
+  public @Nullable Instant getEndTime() {
     return endTime;
   }
 
-  public Duration getDuration() {
+  public @Nullable Duration getDuration() {
     return duration;
   }
 
@@ -104,17 +115,17 @@ public class AppLogMessage {
   }
 
   @JsonIgnore
-  public String getParamAsString(AppLogParam paramName) {
+  public @Nullable String getParamAsString(AppLogParam paramName) {
     return (String) parameters.get(paramName.getValue());
   }
 
   @JsonIgnore
-  public Instant getParamAsInstant(AppLogParam paramName) {
+  public @Nullable Instant getParamAsInstant(AppLogParam paramName) {
     return (Instant) parameters.get(paramName.getValue());
   }
 
   @JsonIgnore
-  public Map<String, Object> getParamAsMap(AppLogParam paramName) {
+  public @Nullable Map<String, Object> getParamAsMap(AppLogParam paramName) {
     return (Map<String, Object>) parameters.get(paramName.getValue());
   }
 

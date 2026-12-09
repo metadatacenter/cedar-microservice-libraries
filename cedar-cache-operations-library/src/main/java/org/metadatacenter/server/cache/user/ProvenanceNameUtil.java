@@ -1,5 +1,6 @@
 package org.metadatacenter.server.cache.user;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.datagroup.ResourceWithUsersAndUserNamesData;
@@ -21,7 +22,7 @@ public final class ProvenanceNameUtil {
   private ProvenanceNameUtil() {
   }
 
-  public static void addProvenanceDisplayName(ResourceWithUsersAndUserNamesData resource) {
+  public static void addProvenanceDisplayName(@Nullable ResourceWithUsersAndUserNamesData resource) {
     if (resource != null) {
       CedarUserSummary creator = UserSummaryCache.getInstance().getUser(resource.getCreatedBy());
       CedarUserSummary updater = UserSummaryCache.getInstance().getUser(resource.getLastUpdatedBy());
@@ -43,7 +44,7 @@ public final class ProvenanceNameUtil {
     }
   }
 
-  public static void addProvenanceDisplayName(FolderServerResourceExtract resource) {
+  public static void addProvenanceDisplayName(@Nullable FolderServerResourceExtract resource) {
     if (resource != null) {
       CedarUserSummary creator = UserSummaryCache.getInstance().getUser(resource.getCreatedBy());
       CedarUserSummary updater = UserSummaryCache.getInstance().getUser(resource.getLastUpdatedBy());

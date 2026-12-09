@@ -22,7 +22,6 @@ public class CedarMicroserviceIndexResource extends CedarMicroserviceResource {
   /** Where the Swagger UI is served, by nginx rather than by the service itself. */
   static final String SWAGGER_UI_PATH = "/api";
 
-  private static String serverName;
   private static final Map<String, Object> info;
 
   static {
@@ -38,7 +37,6 @@ public class CedarMicroserviceIndexResource extends CedarMicroserviceResource {
    */
   public CedarMicroserviceIndexResource(CedarConfig cedarConfig, ServerName server) {
     super(cedarConfig);
-    CedarMicroserviceIndexResource.serverName = server.getDisplayName();
     info.put("name", server.getDisplayName());
   }
 

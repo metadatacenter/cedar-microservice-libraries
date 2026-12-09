@@ -19,28 +19,29 @@ import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.*;
 import java.util.function.BiFunction;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession implements CategoryServiceSession {
 
-  private Neo4JUserSessionCategoryService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, String globalRequestId,
-                                          String localRequestId) {
+  private Neo4JUserSessionCategoryService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId,
+                                          @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static CategoryServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, String globalRequestId,
-                                           String localRequestId) {
+  public static CategoryServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId,
+                                           @Nullable String localRequestId) {
     return new Neo4JUserSessionCategoryService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
 
   @Override
-  public FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier) {
+  public @Nullable FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier) {
     String cid = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
     CedarCategoryId categoryId = CedarCategoryId.build(cid);
     return proxies.category().createCategory(parentId, categoryId, name, description, identifier, cu.getResourceId());
   }
 
   @Override
-  public FolderServerCategory getCategoryById(CedarCategoryId categoryId) {
+  public @Nullable FolderServerCategory getCategoryById(CedarCategoryId categoryId) {
     return proxies.category().getCategoryById(categoryId);
   }
 
@@ -55,7 +56,7 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
   }
 
   @Override
-  public FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields) {
+  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields) {
     return proxies.category().updateCategoryById(categoryId, updateFields, cu.getResourceId());
   }
 
@@ -77,8 +78,16 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
   }
 
   @Override
-  public FolderServerCategory getRootCategory() {
+  public @Nullable FolderServerCategory getRootCategory() {
     return proxies.category().getRootCategory();
+  }
+
+  private FolderServerCategory requireRootCategory() {
+    FolderServerCategory root = getRootCategory();
+    if (root == null) {
+      throw new IllegalStateException("The root category does not exist");
+    }
+    return root;
   }
 
   @Override
@@ -89,7 +98,7 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
   @Override
   public FolderServerCategoryExtractWithChildren getCategoryTree() {
     List<FolderServerCategory> allCategories = loadAllCategories(this::getAllCategories);
-    FolderServerCategory rootCategory = getRootCategory();
+    FolderServerCategory rootCategory = requireRootCategory();
 
     //Map<String, FolderServerCategoryExtractWithChildren> categoryMap = new HashMap<>();
     Map<String, List<FolderServerCategoryExtractWithChildren>> categoryChildMap = new HashMap<>();
@@ -153,12 +162,12 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
   }
 
   @Override
-  public FolderServerCategory getCategoryByParentAndName(CedarCategoryId parentId, String name) {
+  public @Nullable FolderServerCategory getCategoryByParentAndName(CedarCategoryId parentId, String name) {
     return proxies.category().getCategoryByParentAndName(parentId, name);
   }
 
   @Override
-  public CedarNodeMaterializedCategories getArtifactMaterializedCategories(CedarArtifactId artifactId) {
+  public @Nullable CedarNodeMaterializedCategories getArtifactMaterializedCategories(CedarArtifactId artifactId) {
     FolderServerArtifact artifact = proxies.artifact().findArtifactById(artifactId);
     if (artifact != null) {
       List<CedarCategoryId> attachedCategoryIds = getCategoryPathIds(artifactId);
@@ -183,7 +192,7 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
     List<List<FolderServerCategoryExtract>> categoriesList = new ArrayList<>();
     FileSystemResource artifact = proxies.artifact().findArtifactById(artifactId);
     if (artifact != null) {
-      FolderServerCategory root = getRootCategory();
+      FolderServerCategory root = requireRootCategory();
       String rootId = root.getId();
       LinkedList<FolderServerCategoryExtract> path = new LinkedList<>();
       List<FolderServerCategory> attachedCategories = getCategoryPaths(artifactId);

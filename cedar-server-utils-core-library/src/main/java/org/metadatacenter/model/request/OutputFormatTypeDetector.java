@@ -6,6 +6,7 @@ import org.metadatacenter.error.CedarErrorType;
 import org.metadatacenter.exception.CedarException;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 public class OutputFormatTypeDetector {
   public static OutputFormatType detectFormat(Optional<String> format) throws CedarException {
@@ -16,7 +17,7 @@ public class OutputFormatTypeDetector {
     return checkNotUnknownFormat(formatType);
   }
 
-  private static OutputFormatType checkNotUnknownFormat(OutputFormatType formatType) throws CedarException {
+  private static OutputFormatType checkNotUnknownFormat(@Nullable OutputFormatType formatType) throws CedarException {
     if (formatType == null) {
       throw unknownOutputFormatException();
     }

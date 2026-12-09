@@ -19,6 +19,7 @@ import org.metadatacenter.server.security.util.CedarUserUtil;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Provides authenticated identities for integration tests without any live auth backend. The test
@@ -53,10 +54,10 @@ public final class TestAuthUtil {
   // authentication only needs the key to resolve to a user
   private static final String ADMIN_USER_ID = "https://metadatacenter.org/users/00000000-aaaa-bbbb-cccc-000000000000";
 
-  private static CedarUser testUser1;
-  private static CedarUser testUser2;
-  private static CedarUser adminUser;
-  private static InMemoryUserService inMemoryUserService;
+  private static @Nullable CedarUser testUser1;
+  private static @Nullable CedarUser testUser2;
+  private static @Nullable CedarUser adminUser;
+  private static @Nullable InMemoryUserService inMemoryUserService;
 
   private TestAuthUtil() {
   }
@@ -109,8 +110,13 @@ public final class TestAuthUtil {
    * class-isolation extension calls this after each test class.
    */
   static synchronized void resetInMemoryUserService() {
-    if (inMemoryUserService != null) {
-      inMemoryUserService.replaceAll(testUser1, testUser2, adminUser);
+    InMemoryUserService service = inMemoryUserService;
+    CedarUser user1 = testUser1;
+    CedarUser user2 = testUser2;
+    CedarUser admin = adminUser;
+    // The service is built from the three fixtures, so either all four exist or the service does not.
+    if (service != null && user1 != null && user2 != null && admin != null) {
+      service.replaceAll(user1, user2, admin);
     }
   }
 

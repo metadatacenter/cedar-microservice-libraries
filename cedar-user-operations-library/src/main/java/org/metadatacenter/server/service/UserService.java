@@ -11,14 +11,15 @@ import org.metadatacenter.server.security.model.user.CedarUserUIPreferences;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public interface UserService extends IUserService {
 
-  CedarUser createUser(CedarUser user);
+  @Nullable CedarUser createUser(CedarUser user);
 
-  CedarUser findUser(CedarUserId userId);
+  @Nullable CedarUser findUser(CedarUserId userId);
 
-  CedarUser findUserByApiKey(String apiKey);
+  @Nullable CedarUser findUserByApiKey(String apiKey);
 
   BackendCallResult<CedarUser> setHomeFolderId(CedarUserId userId, String homeFolderId);
 

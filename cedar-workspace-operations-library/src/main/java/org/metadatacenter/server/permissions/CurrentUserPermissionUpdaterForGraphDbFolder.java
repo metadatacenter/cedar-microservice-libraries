@@ -11,6 +11,7 @@ import org.metadatacenter.server.security.model.auth.CurrentUserResourcePermissi
 import org.metadatacenter.server.security.model.auth.FolderWithCurrentUserPermissions;
 import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceActionPolicy;
+import org.jspecify.annotations.Nullable;
 
 public class CurrentUserPermissionUpdaterForGraphDbFolder extends CurrentUserPermissionUpdater {
 
@@ -35,7 +36,7 @@ public class CurrentUserPermissionUpdaterForGraphDbFolder extends CurrentUserPer
         CedarResourceType.FOLDER, currentUserResourcePermissions.getCapabilities(), folder.isOpen()));
   }
 
-  public static void updateFromAccess(ResourceAccess access, CedarUser user, FolderWithCurrentUserPermissions folder) {
+  public static void updateFromAccess(@Nullable ResourceAccess access, CedarUser user, FolderWithCurrentUserPermissions folder) {
     var permissions = folder.getCurrentUserPermissions();
     var authority = access == null ? new ResourceAuthority(null, false) : access.authority();
     permissions.applyAccess(authority, ResourceCapabilityPolicy.evaluate(authority,

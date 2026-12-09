@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 @Entity
 @Table(name = "log_request",
@@ -51,10 +52,10 @@ public class ApplicationRequestLog {
   private Long id;
 
   @Column(length = 36)
-  private String globalRequestId;
+  private @Nullable String globalRequestId;
 
   @Column(length = 36)
-  private String localRequestId;
+  private @Nullable String localRequestId;
 
   @Column(length = 16)
   private String systemComponentName;
@@ -66,22 +67,22 @@ public class ApplicationRequestLog {
   private String subType;
 
   @Column(length = 7)
-  private String globalRequestIdSource;
+  private @Nullable String globalRequestIdSource;
 
   @Column(length = 70)
-  private String userId;
+  private @Nullable String userId;
 
   @Column(length = 36)
-  private String clientSessionId;
+  private @Nullable String clientSessionId;
 
   @Column(length = 32)
-  private String jwtTokenHash;
+  private @Nullable String jwtTokenHash;
 
   @Column(length = 32)
-  private String apiKeyHash;
+  private @Nullable String apiKeyHash;
 
   @Column(length = 9)
-  private String authSource;
+  private @Nullable String authSource;
 
   // HTTP response status code. Nullable: unknown for legacy rows and for requests that never
   // produced a response-filter END event (e.g. the process died mid-request).
@@ -98,18 +99,18 @@ public class ApplicationRequestLog {
   private long preHandlerDuration;
 
   @Column(length = 60)
-  private String methodName;
+  private @Nullable String methodName;
 
   @Column(length = 85)
-  private String className;
+  private @Nullable String className;
 
   private int lineNumber;
 
   @Column(length = 6)
-  private String httpMethod;
+  private @Nullable String httpMethod;
 
   @Column(length = 350)
-  private String path;
+  private @Nullable String path;
 
   // A query string has no length a caller is held to, and this holds the whole parameter map as
   // pretty-printed JSON, so any fixed width only moves the cliff. A search carrying several filters
@@ -174,7 +175,7 @@ public class ApplicationRequestLog {
     if (requestTime != null) return false;
     globalRequestId = appLog.getGlobalRequestId();
     localRequestId = appLog.getLocalRequestId();
-    systemComponentName = appLog.getSystemComponent().getStringValue();
+    systemComponentName = appLog.requireSystemComponent().getStringValue();
     requestTime = appLog.getLogTime();
     if (endTime == null) {
       type = appLog.getType().getValue();
@@ -201,7 +202,7 @@ public class ApplicationRequestLog {
     return id;
   }
 
-  public String getLocalRequestId() {
+  public @Nullable String getLocalRequestId() {
     return localRequestId;
   }
 

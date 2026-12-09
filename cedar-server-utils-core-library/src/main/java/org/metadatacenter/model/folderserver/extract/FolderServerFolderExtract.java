@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public class FolderServerFolderExtract extends FolderServerResourceExtract implements FilesystemResourceWithIdAndType {
 
@@ -30,9 +31,8 @@ public class FolderServerFolderExtract extends FolderServerResourceExtract imple
       return JsonMapper.TOLERANT_MAPPER.readValue(
           JsonMapper.STRICT_MAPPER.writeValueAsString(folder), FolderServerFolderExtract.class);
     } catch (IOException e) {
-      log.error("Error while converting the folder to a folder extract", e);
+      throw new IllegalStateException("Error while converting the folder to a folder extract", e);
     }
-    return null;
   }
 
   @JsonProperty(NodeProperty.Label.IS_USER_HOME)

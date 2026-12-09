@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public abstract class FolderServerSchemaArtifactReport extends FolderServerArtifactReport implements FilesystemResourceWithCurrentUserPermissionsAndPublicationStatus, ResourceWithOpenFlag, ResourceWithVersionData {
 
@@ -33,9 +34,8 @@ public abstract class FolderServerSchemaArtifactReport extends FolderServerArtif
       String s = JsonMapper.STRICT_MAPPER.writeValueAsString(resource);
       return JsonMapper.TOLERANT_MAPPER.readValue(s, FolderServerSchemaArtifactReport.class);
     } catch (IOException e) {
-      log.error("Error while converting the artifact to a schema artifact report", e);
+      throw new IllegalStateException("Error while converting the artifact to a schema artifact report", e);
     }
-    return null;
   }
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)

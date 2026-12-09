@@ -16,6 +16,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 public class UserServiceNeo4j implements UserService {
 
@@ -32,13 +33,13 @@ public class UserServiceNeo4j implements UserService {
   }
 
   @Override
-  public CedarUser createUser(CedarUser user) {
+  public @Nullable CedarUser createUser(CedarUser user) {
     FolderServerUser u = invalidatingCache(() -> userProxy.createUser(user));
     return u == null ? null : u.buildUser();
   }
 
   @Override
-  public CedarUser findUser(CedarUserId userId) {
+  public @Nullable CedarUser findUser(CedarUserId userId) {
     FolderServerUser user = userProxy.findUserById(userId);
     return user == null ? null : user.buildUser();
   }
@@ -54,7 +55,7 @@ public class UserServiceNeo4j implements UserService {
    * secrets and all, and still issued new keys of its own.
    */
   @Override
-  public CedarUser findUserByApiKey(String apiKey) {
+  public @Nullable CedarUser findUserByApiKey(String apiKey) {
     // The graph record is what is cached, not the CedarUser built from it: buildUser() makes a new
     // instance per call, and the caller mutates what it is given (the resolver stamps the auth
     // source on it). Handing out one shared object would let one request's edit reach another's.

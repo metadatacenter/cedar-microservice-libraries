@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.extraction;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.util.json.JsonMapper;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -64,7 +65,7 @@ public class TemplateContentExtractor {
    * @param results     Used internally to store the results
    * @return A list of the template elements and fields in the template, represented using the TemplateNode class
    */
-  private List<TemplateNode> getTemplateNodes(JsonNode node, List<String> currentPath, List results) throws
+  private List<TemplateNode> getTemplateNodes(JsonNode node, @Nullable List<String> currentPath, @Nullable List results) throws
       CedarProcessingException {
     if (currentPath == null) {
       currentPath = new ArrayList<>();

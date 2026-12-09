@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Translates a {@link LogQuerySpec} into parameterized MySQL. Pure function, no session — that is the
@@ -92,7 +93,7 @@ public final class LogQueryBuilder {
   }
 
   /** A parsed metric: {@code count}, {@code sum:duration}, {@code p95:handlerDuration}, … */
-  private record Metric(String key, String fn, String col) {
+  private record Metric(String key, String fn, @Nullable String col) {
   }
 
   private record Cursor(Instant ts, long id) {
@@ -370,7 +371,7 @@ public final class LogQueryBuilder {
    * "use the table expression" (flat mode), otherwise the carried alias (windowed mode).
    */
   private static void appendMetricExprs(StringBuilder select, List<Metric> metrics, TableDef table,
-                                        java.util.function.Function<String, String> ref) {
+                                        java.util.function.@Nullable Function<String, String> ref) {
     for (int i = 0; i < metrics.size(); i++) {
       Metric m = metrics.get(i);
       String colRef = m.col() == null ? null : (ref == null ? table.column(m.col()).sql() : quote(ref.apply(m.col())));
@@ -488,7 +489,7 @@ public final class LogQueryBuilder {
     };
   }
 
-  private static String requireBound(String col, Metric m, String fn) {
+  private static String requireBound(@Nullable String col, Metric m, String fn) {
     if (col == null) {
       throw new IllegalArgumentException("The rollup does not keep a " + fn + " for '" + m.col()
           + "' — only a running total. Use sum/avg, or query the raw source.");
@@ -576,7 +577,7 @@ public final class LogQueryBuilder {
 
   // ---- metrics -----------------------------------------------------------------------------------
 
-  private static List<Metric> parseMetrics(List<String> raw, TableDef table) {
+  private static List<Metric> parseMetrics(@Nullable List<String> raw, TableDef table) {
     List<String> keys = (raw == null || raw.isEmpty()) ? List.of("count") : raw;
     List<Metric> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
@@ -677,7 +678,7 @@ public final class LogQueryBuilder {
     };
   }
 
-  private static Object coerce(ColumnDef def, String value) {
+  private static @Nullable Object coerce(ColumnDef def, String value) {
     if (value == null) {
       throw new IllegalArgumentException("Null value for column '" + def.key() + "'.");
     }
@@ -734,7 +735,7 @@ public final class LogQueryBuilder {
    * refuses one, so a caller never mistakes a shortened answer for the one it asked for. An absent
    * limit takes {@link #DEFAULT_LIMIT}.
    */
-  private static int boundedLimit(Integer limit, int max, String what) {
+  private static int boundedLimit(@Nullable Integer limit, int max, String what) {
     if (limit == null) {
       return Math.min(DEFAULT_LIMIT, max);
     }
@@ -745,7 +746,7 @@ public final class LogQueryBuilder {
   }
 
   /** A grouped result is one page of at most {@link #MAX_GROUPED_LIMIT} rows. */
-  private static int groupedLimit(Integer limit) {
+  private static int groupedLimit(@Nullable Integer limit) {
     return boundedLimit(limit, MAX_GROUPED_LIMIT, "A grouped query");
   }
 
@@ -778,11 +779,11 @@ public final class LogQueryBuilder {
     return "v_" + col;
   }
 
-  private static String rnAlias(String col) {
+  private static String rnAlias(@Nullable String col) {
     return "rn_" + col;
   }
 
-  private static String cntAlias(String col) {
+  private static String cntAlias(@Nullable String col) {
     return "cnt_" + col;
   }
 }

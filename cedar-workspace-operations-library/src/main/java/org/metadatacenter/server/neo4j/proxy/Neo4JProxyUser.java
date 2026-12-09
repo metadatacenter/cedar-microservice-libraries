@@ -29,6 +29,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyUser extends AbstractNeo4JProxy {
 
@@ -36,7 +37,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
     super(proxies, cedarConfig);
   }
 
-  public FolderServerUser createUser(CedarUser user) {
+  public @Nullable FolderServerUser createUser(CedarUser user) {
     String cypher = CypherQueryBuilderUser.createUser();
     CypherParameters params = null;
     try {
@@ -61,7 +62,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
     return executeReadGetList(q, FolderServerUser.class);
   }
 
-  public FolderServerUser findUserById(CedarUserId userId) {
+  public @Nullable FolderServerUser findUserById(CedarUserId userId) {
     String cypher = CypherQueryBuilderUser.getUserById();
     CypherParameters params = CypherParamBuilderUser.getUserById(userId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -111,14 +112,14 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
     return result;
   }
 
-  public FolderServerUser findUserByApiKey(String apiKey) {
+  public @Nullable FolderServerUser findUserByApiKey(String apiKey) {
     String cypher = CypherQueryBuilderUser.getUserByApiKey();
     CypherParameters params = CypherParamBuilderUser.getUserByApiKey(apiKey);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetOne(q, FolderServerUser.class);
   }
 
-  public BackendCallResult<CedarUser> patchUser(CedarUserId userId, JsonNode modifications) {
+  public @Nullable BackendCallResult<CedarUser> patchUser(CedarUserId userId, JsonNode modifications) {
     BackendCallResult<CedarUser> result = new BackendCallResult<>();
     Map<String, Object> modificationsMap = JsonMapper.STRICT_MAPPER.convertValue(modifications, Map.class);
     ProfilePatchOutcome outcome = executeInWriteTransaction(tx -> {
@@ -147,10 +148,10 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
     return outcome.into(result, userId, modifications);
   }
 
-  private record ProfilePatchOutcome(FolderServerUser written, CedarErrorType errorType, String message,
-                                     Exception sourceException) {
+  private record ProfilePatchOutcome(@Nullable FolderServerUser written, @Nullable CedarErrorType errorType, @Nullable String message,
+                                     @Nullable Exception sourceException) {
 
-    static ProfilePatchOutcome written(FolderServerUser user) {
+    static ProfilePatchOutcome written(@Nullable FolderServerUser user) {
       return new ProfilePatchOutcome(user, null, null, null);
     }
 
@@ -168,7 +169,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
           "There was an error while updating the user profile", e);
     }
 
-    BackendCallResult<CedarUser> into(BackendCallResult<CedarUser> result, CedarUserId userId,
+    @Nullable BackendCallResult<CedarUser> into(BackendCallResult<CedarUser> result, CedarUserId userId,
                                       JsonNode modifications) {
       if (errorType != null) {
         BackendCallError error = result.addError(errorType).message(message).parameter("id", userId.getId());
@@ -191,7 +192,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
   /**
    * Adds an API key, refusing once the user holds {@code maxApiKeys}.
    */
-  public BackendCallResult<CedarUser> addApiKey(CedarUserId userId, CedarUserApiKey newApiKey, int maxApiKeys) {
+  public @Nullable BackendCallResult<CedarUser> addApiKey(CedarUserId userId, CedarUserApiKey newApiKey, int maxApiKeys) {
     return changeApiKeys(userId, "adding an API key", keys -> {
       if (keys.size() >= maxApiKeys) {
         return refusal("You may have at most " + maxApiKeys + " API keys. Delete one before creating another.");
@@ -205,7 +206,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
    * Replaces one key's value, leaving its description, service name and enabled flag as they are. The
    * key count does not change, so this always applies.
    */
-  public BackendCallResult<CedarUser> regenerateApiKey(CedarUserId userId, String keyId, String newKeyValue,
+  public @Nullable BackendCallResult<CedarUser> regenerateApiKey(CedarUserId userId, String keyId, String newKeyValue,
                                                        OffsetDateTime newCreationDate) {
     return changeApiKeys(userId, "regenerating an API key", keys -> {
       CedarUserApiKey target = findById(keys, keyId);
@@ -222,7 +223,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
    * Removes an API key, refusing only when it is the user's last enabled one. A disabled key is not
    * the account's working key, so removing it cannot leave the account without one.
    */
-  public BackendCallResult<CedarUser> deleteApiKey(CedarUserId userId, String keyId) {
+  public @Nullable BackendCallResult<CedarUser> deleteApiKey(CedarUserId userId, String keyId) {
     return changeApiKeys(userId, "deleting an API key", keys -> {
       CedarUserApiKey target = findById(keys, keyId);
       if (target == null) {
@@ -298,7 +299,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
     return map != null && map.isUnreadable();
   }
 
-  private static CedarUserApiKey findById(List<CedarUserApiKey> keys, String keyId) {
+  private static @Nullable CedarUserApiKey findById(List<CedarUserApiKey> keys, String keyId) {
     for (CedarUserApiKey k : keys) {
       if (k.getId() != null && k.getId().equals(keyId)) {
         return k;
@@ -319,14 +320,15 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
   /** A change applied to the key list read inside the transaction; null means it was applied. */
   @FunctionalInterface
   private interface ApiKeyChange {
-    ApiKeyOutcome apply(List<CedarUserApiKey> keys);
+    /** The refusal of the change, or null when the change is made. */
+    @Nullable ApiKeyOutcome apply(List<CedarUserApiKey> keys);
   }
 
   /** What the transaction produced: the written user, or the reason nothing was written. */
-  private record ApiKeyOutcome(FolderServerUser written, CedarErrorType errorType, CedarErrorKey errorKey,
-                               String message, Exception sourceException) {
+  private record ApiKeyOutcome(@Nullable FolderServerUser written, @Nullable CedarErrorType errorType, @Nullable CedarErrorKey errorKey,
+                               @Nullable String message, @Nullable Exception sourceException) {
 
-    static ApiKeyOutcome written(FolderServerUser user) {
+    static ApiKeyOutcome written(@Nullable FolderServerUser user) {
       return new ApiKeyOutcome(user, null, null, null, null);
     }
 

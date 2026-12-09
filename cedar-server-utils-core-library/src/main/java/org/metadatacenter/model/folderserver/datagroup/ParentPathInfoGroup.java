@@ -4,30 +4,32 @@ import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public class ParentPathInfoGroup {
 
-  protected String path;
-  protected String parentPath;
+  protected @Nullable String path;
+  protected @Nullable String parentPath;
   private List<FolderServerResourceExtract> pathInfo;
 
+  @SuppressWarnings("NullAway.Init")
   public ParentPathInfoGroup() {
     this.pathInfo = new ArrayList<>();
   }
 
-  public String getPath() {
+  public @Nullable String getPath() {
     return path;
   }
 
-  public void setPath(String path) {
+  public void setPath(@Nullable String path) {
     this.path = path;
   }
 
-  public String getParentPath() {
+  public @Nullable String getParentPath() {
     return parentPath;
   }
 
-  public void setParentPath(String parentPath) {
+  public void setParentPath(@Nullable String parentPath) {
     this.parentPath = parentPath;
   }
 

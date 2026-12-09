@@ -1,5 +1,6 @@
 package org.metadatacenter.util.artifact;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.metadatacenter.artifacts.model.reader.ArtifactSourceParser;
@@ -88,7 +89,7 @@ public final class ArtifactYamlTranscoder {
    * without reading it into the model.
    */
   public static final class UnreadableArtifactException extends RuntimeException {
-    private UnreadableArtifactException(String message, Throwable cause) {
+    private UnreadableArtifactException(@Nullable String message, @Nullable Throwable cause) {
       super(message, cause);
     }
   }
@@ -212,7 +213,7 @@ public final class ArtifactYamlTranscoder {
    * <p>A null resolver skips the completion, which is what every non-instance kind passes.
    */
   public static String yamlToJsonString(String yamlContent, CedarResourceType resourceType,
-                                        TemplateResolver templateResolver) throws IOException {
+                                        @Nullable TemplateResolver templateResolver) throws IOException {
     LinkedHashMap<String, Object> yamlMap =
         ArtifactSourceParser.yaml(yamlContent);
     if (yamlMap.get("id") != null && SYSTEM_RECORDED_KEYS.stream().noneMatch(yamlMap::containsKey)) {
@@ -237,7 +238,7 @@ public final class ArtifactYamlTranscoder {
   }
 
   private static ObjectNode renderInstance(JsonArtifactRenderer renderer, TemplateInstanceArtifact instance,
-                                           TemplateResolver templateResolver) throws IOException {
+                                           @Nullable TemplateResolver templateResolver) throws IOException {
     if (templateResolver == null) {
       return renderer.renderTemplateInstanceArtifact(instance);
     }

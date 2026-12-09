@@ -25,6 +25,11 @@
   <dependencies>
 
     <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+    </dependency>
+
+    <dependency>
       <groupId>org.metadatacenter</groupId>
       <artifactId>cedar-user-operations-library</artifactId>
     </dependency>

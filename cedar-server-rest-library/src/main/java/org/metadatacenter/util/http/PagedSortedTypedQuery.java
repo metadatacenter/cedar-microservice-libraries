@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 public class PagedSortedTypedQuery extends PagedSortedQuery {
 
@@ -26,9 +27,9 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
   protected Optional<String> resourceTypesInput;
   protected List<CedarResourceType> resourceTypeList;
   protected Optional<String> versionInput;
-  protected ResourceVersionFilter version;
+  protected @Nullable ResourceVersionFilter version;
   protected Optional<String> publicationStatusInput;
-  protected ResourcePublicationStatusFilter publicationStatus;
+  protected @Nullable ResourcePublicationStatusFilter publicationStatus;
 
   public PagedSortedTypedQuery(PaginationConfig config) {
     super(config);
@@ -180,11 +181,11 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
     }
   }
 
-  public ResourceVersionFilter getVersion() {
+  public @Nullable ResourceVersionFilter getVersion() {
     return version;
   }
 
-  public ResourcePublicationStatusFilter getPublicationStatus() {
+  public @Nullable ResourcePublicationStatusFilter getPublicationStatus() {
     return publicationStatus;
   }
 

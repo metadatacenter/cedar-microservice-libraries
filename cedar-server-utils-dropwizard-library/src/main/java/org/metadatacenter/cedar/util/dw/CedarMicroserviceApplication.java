@@ -50,7 +50,9 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.eclipse.jetty.ee10.servlets.CrossOriginFilter.*;
+import org.jspecify.annotations.Nullable;
 
+@SuppressWarnings("NullAway.Init")
 public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceConfiguration> extends Application<T> {
 
   private static final Logger log = LoggerFactory.getLogger(CedarMicroserviceApplication.class);
@@ -68,9 +70,13 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
   static final String API_SPEC_ASSET = "/assets/swagger-api/swagger.json";
   static final String API_SPEC_PATH = "/swagger-api/swagger.json";
 
+  @SuppressWarnings("NullAway.Init") // Set by initialize() or run() before any server code reads it.
   protected static CedarConfig cedarConfig;
+  @SuppressWarnings("NullAway.Init") // Set by initialize() or run() before any server code reads it.
   protected static UserService userService;
+  @SuppressWarnings("NullAway.Init") // Set by initialize() or run() before any server code reads it.
   protected static AppLoggerQueueService appLoggerQueueService;
+  @SuppressWarnings("NullAway.Init") // Set by initialize() or run() before any server code reads it.
   private KeycloakTokenVerifier keycloakDeployment;
 
   static {

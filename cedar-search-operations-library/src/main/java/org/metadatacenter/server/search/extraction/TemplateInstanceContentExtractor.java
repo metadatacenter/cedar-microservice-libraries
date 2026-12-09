@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.extraction;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarProcessingException;
@@ -250,7 +251,8 @@ public class TemplateInstanceContentExtractor {
    * @throws CedarProcessingException
    */
   private List<FieldValue> getFieldValues(JsonNode currentNode, Map<List<String>, TemplateNode> templateNodesMap,
-                                          List<String> currentPath, List<FieldValue> results) throws CedarProcessingException {
+                                          @Nullable List<String> currentPath, @Nullable List<FieldValue> results)
+      throws CedarProcessingException {
 
     if (currentPath == null) {
       currentPath = new ArrayList<>();

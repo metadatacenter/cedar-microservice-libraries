@@ -2,6 +2,7 @@ package org.metadatacenter.model.request;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
+import org.jspecify.annotations.Nullable;
 
 public enum OutputFormatType {
 
@@ -21,7 +22,7 @@ public enum OutputFormatType {
   }
 
   @JsonCreator
-  public static OutputFormatType forValue(String value) {
+  public static @Nullable OutputFormatType forValue(String value) {
     OutputFormatType formatType = null;
     for (OutputFormatType t : values()) {
       if (t.getValue().equals(value)) {

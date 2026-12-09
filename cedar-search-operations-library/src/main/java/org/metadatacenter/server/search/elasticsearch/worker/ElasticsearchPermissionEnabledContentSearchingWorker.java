@@ -60,6 +60,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.*;
+import org.jspecify.annotations.Nullable;
 
 public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
@@ -80,7 +81,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   static final int OPEN_WALK_CAPACITY = 200;
 
   /** One ledger for the process, since every worker opens contexts against the same cluster. */
-  private static volatile OpenWalkLedger sharedOpenWalks;
+  private static volatile @Nullable OpenWalkLedger sharedOpenWalks;
 
   /**
    * The fields a search result is assembled from. A document's users and groups name every principal
@@ -328,7 +329,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     closePointInTime(pointInTimeId);
   }
 
-  private void closePointInTime(String pointInTimeId) {
+  private void closePointInTime(@Nullable String pointInTimeId) {
     if (pointInTimeId == null) {
       return;
     }
@@ -346,7 +347,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   private SearchHits executePage(SearchRequest searchRequest, SearchSourceBuilder searchSourceBuilder, int size,
-                                 Object[] searchAfter) throws IOException {
+                                 Object @Nullable [] searchAfter) throws IOException {
     searchSourceBuilder.size(size);
     if (searchAfter != null) {
       searchSourceBuilder.searchAfter(searchAfter);
@@ -530,7 +531,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return keyword.startsWith("\"") && keyword.endsWith("\"");
   }
 
-  private CedarProcessingException invalidQuery(String message, Exception cause) {
+  private CedarProcessingException invalidQuery(String message, @Nullable Exception cause) {
     CedarProcessingException error = new CedarProcessingException(message, cause);
     error.badRequest();
     return error;

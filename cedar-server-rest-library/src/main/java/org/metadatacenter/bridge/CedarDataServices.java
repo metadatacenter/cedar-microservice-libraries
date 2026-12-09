@@ -1,5 +1,6 @@
 package org.metadatacenter.bridge;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.config.MongoConnection;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -15,11 +16,11 @@ public final class CedarDataServices {
 
   private static final Logger log = LoggerFactory.getLogger(CedarDataServices.class);
 
-  private UserService neoUserService;
-  private Neo4JProxies proxies;
-  private CedarConfig cedarConfig;
-  private MongoClientFactory mongoClientFactoryForDocuments;
-  private MongoConnection mongoConnectionForDocuments;
+  private @Nullable UserService neoUserService;
+  private @Nullable Neo4JProxies proxies;
+  private @Nullable CedarConfig cedarConfig;
+  private @Nullable MongoClientFactory mongoClientFactoryForDocuments;
+  private @Nullable MongoConnection mongoConnectionForDocuments;
   private static final CedarDataServices instance = new CedarDataServices();
 
   private CedarDataServices() {
@@ -36,8 +37,9 @@ public final class CedarDataServices {
       return;
     }
     instance.mongoConnectionForDocuments = mongoConnection;
-    instance.mongoClientFactoryForDocuments = new MongoClientFactory(mongoConnection);
-    instance.mongoClientFactoryForDocuments.buildClient();
+    MongoClientFactory factory = new MongoClientFactory(mongoConnection);
+    factory.buildClient();
+    instance.mongoClientFactoryForDocuments = factory;
   }
 
   public static void initializeNeo4jServices(CedarConfig cedarConfig) {
@@ -48,12 +50,14 @@ public final class CedarDataServices {
     // each abandoned set leaks a dozen Neo4j connection pools and their Netty event-loop threads — in a
     // shared test JVM that re-boots the app per class, that exhausts the process. Never runs in
     // production, where the initializer runs once with a single config.
-    if (instance.proxies != null) {
-      instance.proxies.close();
+    Neo4JProxies previous = instance.proxies;
+    if (previous != null) {
+      previous.close();
     }
+    Neo4JProxies proxies = new Neo4JProxies(cedarConfig);
     instance.cedarConfig = cedarConfig;
-    instance.proxies = new Neo4JProxies(cedarConfig);
-    instance.neoUserService = new UserServiceNeo4j(instance.proxies.user());
+    instance.proxies = proxies;
+    instance.neoUserService = new UserServiceNeo4j(proxies.user());
   }
 
   // The single, managed services object. Its accessors are instance methods so that a consumer
@@ -67,102 +71,105 @@ public final class CedarDataServices {
     return instance;
   }
 
-  private void requireNeo4j() {
-    if (proxies == null) {
+  private Neo4JProxies proxies() {
+    Neo4JProxies initialized = proxies;
+    if (initialized == null) {
       throw new IllegalStateException(
           "You need to initialize Neo4j services:CedarDataServices.initializeNeo4jServices(cedarConfig)");
     }
+    return initialized;
+  }
+
+  /** Set by the same initialization as the proxies. */
+  private CedarConfig config() {
+    CedarConfig initialized = cedarConfig;
+    if (initialized == null) {
+      throw new IllegalStateException(
+          "You need to initialize Neo4j services:CedarDataServices.initializeNeo4jServices(cedarConfig)");
+    }
+    return initialized;
   }
 
   public GroupServiceSession getGroupServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionGroupService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   public CategoryServiceSession getCategoryServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionCategoryService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   public GraphServiceSession getGraphServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionGraphService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   public ResourcePermissionServiceSession getResourcePermissionServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionResourcePermissionService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   public CategoryPermissionServiceSession getCategoryPermissionServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionCategoryPermissionService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   public VersionServiceSession getVersionServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionVersionService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   public AdminServiceSession getAdminServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionAdminService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   public FolderServiceSession getFolderServiceSession(CedarRequestContext context) {
-    requireNeo4j();
-    return Neo4JUserSessionFolderService.get(cedarConfig, proxies, context.getCedarUser(),
+    return Neo4JUserSessionFolderService.get(config(), proxies(), context.getCedarUser(),
         context.getGlobalRequestIdHeader(),
         context.getLocalRequestIdHeader());
   }
 
   public InclusionSubgraphServiceSession getInclusionSubgraphServiceSession(CedarRequestContext context) {
-    requireNeo4j();
-    return Neo4JUserSessionInclusionSubgraphService.get(cedarConfig, proxies, context.getCedarUser(),
+    return Neo4JUserSessionInclusionSubgraphService.get(config(), proxies(), context.getCedarUser(),
         context.getGlobalRequestIdHeader(),
         context.getLocalRequestIdHeader());
   }
 
   public UserServiceSession getUserServiceSession(CedarRequestContext context) {
-    requireNeo4j();
     return Neo4JUserSessionUserService
-        .get(cedarConfig, proxies, context.getCedarUser(), context.getGlobalRequestIdHeader(),
+        .get(config(), proxies(), context.getCedarUser(), context.getGlobalRequestIdHeader(),
             context.getLocalRequestIdHeader());
   }
 
   // DO NOT USE unless you need internal functionality
   public Neo4JProxies getProxies() {
-    requireNeo4j();
-    return proxies;
+    return proxies();
   }
 
   public UserService getNeoUserService() {
-    if (neoUserService == null) {
+    UserService initialized = neoUserService;
+    if (initialized == null) {
       throw new IllegalStateException("You need to initialize neo user service: CedarDataServices.initializeNeoUserService()");
     }
-    return neoUserService;
+    return initialized;
   }
 
   public MongoClientFactory getMongoClientFactoryForDocuments() {
-    if (mongoClientFactoryForDocuments == null) {
+    MongoClientFactory initialized = mongoClientFactoryForDocuments;
+    if (initialized == null) {
       throw new IllegalStateException("You need to initialize mongoClientFactory: " +
           "CedarDataServices.initializeMongoClientFactoryForDocuments(mongoConnection)");
     }
-    return mongoClientFactoryForDocuments;
+    return initialized;
   }
 
 }

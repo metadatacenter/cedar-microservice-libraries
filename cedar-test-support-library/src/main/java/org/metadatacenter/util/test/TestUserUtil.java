@@ -14,6 +14,9 @@ public final class TestUserUtil {
 
   private static String getTestUserAuthHeader(CedarUserId userId) {
     CedarUser user = CedarDataServices.getInstance().getNeoUserService().findUser(userId);
+    if (user == null) {
+      throw new IllegalStateException("The test user " + userId.getId() + " is not in the graph");
+    }
     AuthRequest authRequest = new CedarApiKeyAuthRequest(user.getFirstActiveApiKey());
     return authRequest.getAuthHeader();
   }

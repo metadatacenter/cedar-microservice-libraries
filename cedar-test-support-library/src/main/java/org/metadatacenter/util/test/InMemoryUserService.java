@@ -1,5 +1,6 @@
 package org.metadatacenter.util.test;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -60,9 +61,6 @@ public class InMemoryUserService implements UserService {
    * becoming nulls the setters refuse.
    */
   static CedarUser copyOf(CedarUser user) {
-    if (user == null) {
-      return null;
-    }
     ObjectNode json = JsonMapper.STRICT_MAPPER.valueToTree(user);
     Iterator<Map.Entry<String, JsonNode>> fields = json.fields();
     while (fields.hasNext()) {
@@ -86,15 +84,16 @@ public class InMemoryUserService implements UserService {
   }
 
   @Override
-  public synchronized CedarUser findUser(CedarUserId userId) {
+  public synchronized @Nullable CedarUser findUser(@Nullable CedarUserId userId) {
     if (userId == null) {
       return null;
     }
-    return copyOf(users.get(userId.getId()));
+    CedarUser stored = users.get(userId.getId());
+    return stored == null ? null : copyOf(stored);
   }
 
   @Override
-  public synchronized CedarUser findUserByApiKey(String apiKey) {
+  public synchronized @Nullable CedarUser findUserByApiKey(@Nullable String apiKey) {
     if (apiKey == null) {
       return null;
     }
@@ -236,7 +235,7 @@ public class InMemoryUserService implements UserService {
     return result;
   }
 
-  private static CedarUserApiKey findById(List<CedarUserApiKey> keys, String keyId) {
+  private static @Nullable CedarUserApiKey findById(List<CedarUserApiKey> keys, String keyId) {
     for (CedarUserApiKey k : keys) {
       if (k.getId() != null && k.getId().equals(keyId)) {
         return k;
@@ -250,7 +249,8 @@ public class InMemoryUserService implements UserService {
   /** Applies the change to the stored key list, or returns the message explaining the refusal. */
   @FunctionalInterface
   private interface ApiKeyChange {
-    String apply(List<CedarUserApiKey> keys);
+    /** Answers the refusal, or null when the change was made. */
+    @Nullable String apply(List<CedarUserApiKey> keys);
   }
 
   @FunctionalInterface

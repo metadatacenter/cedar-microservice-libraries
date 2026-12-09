@@ -1,5 +1,6 @@
 package org.metadatacenter.server.cache.user;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.base.Ticker;
 import com.google.common.cache.Cache;
@@ -37,7 +38,7 @@ public class UserSummaryCache {
 
   private static UserSummaryCache instance = new UserSummaryCache();
 
-  private static LoadingCache<String, CedarUserSummary> userSummaryCache;
+  private static @Nullable LoadingCache<String, CedarUserSummary> userSummaryCache;
 
   /**
    * How long an id that could not be resolved is remembered as unresolvable.
@@ -54,11 +55,11 @@ public class UserSummaryCache {
    */
   private static final int UNRESOLVABLE_RETENTION_SECONDS = 60;
 
-  private static Cache<String, Boolean> unresolvableIds;
+  private static @Nullable Cache<String, Boolean> unresolvableIds;
 
-  private static CedarConfig cedarConfig;
-  private static UserService userService;
-  private static MicroserviceUrlUtil microserviceUrlUtil;
+  private static @Nullable CedarConfig cedarConfig;
+  private static @Nullable UserService userService;
+  private static @Nullable MicroserviceUrlUtil microserviceUrlUtil;
 
   public static UserSummaryCache getInstance() {
     return instance;
@@ -69,7 +70,8 @@ public class UserSummaryCache {
    * HTTP; a test supplies its own, which is the only way to reach this class without one running.
    */
   public interface SummaryLoader {
-    CedarUserSummary load(String id) throws Exception;
+    /** Answers the summary, or null when there is none to give. */
+    @Nullable CedarUserSummary load(String id) throws Exception;
   }
 
   public static void init(CedarConfig cedarConfig, UserService userService) {
@@ -114,6 +116,14 @@ public class UserSummaryCache {
     unresolvableIds = null;
   }
 
+  private static LoadingCache<String, CedarUserSummary> summaries() {
+    LoadingCache<String, CedarUserSummary> cache = userSummaryCache;
+    if (cache == null) {
+      throw new IllegalStateException("The user summary cache is read before UserSummaryCache.init built it");
+    }
+    return cache;
+  }
+
   private static void build(SummaryLoader loader, Ticker ticker, long unresolvableRetentionSeconds) {
     userSummaryCache =
         CacheBuilder.newBuilder()
@@ -125,7 +135,13 @@ public class UserSummaryCache {
             .build(new CacheLoader<>() {
               @Override
               public CedarUserSummary load(String id) throws Exception {
-                return loader.load(id);
+                CedarUserSummary summary = loader.load(id);
+                if (summary == null) {
+                  // Guava would throw the same for a returned null. Throwing it here keeps the loader's
+                  // declared answer non-null.
+                  throw new CacheLoader.InvalidCacheLoadException("No user summary for " + id);
+                }
+                return summary;
               }
             });
     unresolvableIds =
@@ -142,43 +158,54 @@ public class UserSummaryCache {
    * so a lookup never falls through to the loader, which would call the user server.
    */
   public void put(CedarUserSummary userSummary) {
-    userSummaryCache.put(userSummary.getId(), userSummary);
+    summaries().put(userSummary.getId(), userSummary);
     // A summary supplied directly settles the question, so any standing record of the id being
     // unresolvable goes with it. Left in place it would shadow this summary until it expired, since
     // getUser consults it first.
-    if (unresolvableIds != null) {
-      unresolvableIds.invalidate(userSummary.getId());
+    Cache<String, Boolean> unresolvable = unresolvableIds;
+    if (unresolvable != null) {
+      unresolvable.invalidate(userSummary.getId());
     }
   }
 
-  public CedarUserSummary getUser(String id) {
+  public @Nullable CedarUserSummary getUser(@Nullable String id) {
     if (id == null) {
       return null;
     }
     // Asked for again within the retention window, an id already known to be unresolvable answers
     // straight away instead of waiting out another socket timeout.
-    if (unresolvableIds != null && unresolvableIds.getIfPresent(id) != null) {
+    Cache<String, Boolean> unresolvable = unresolvableIds;
+    if (unresolvable != null && unresolvable.getIfPresent(id) != null) {
       return null;
     }
     try {
-      return userSummaryCache.get(id);
-    } catch (CacheLoader.InvalidCacheLoadException e) {
-      // The loader returned null: the user service does not know this id, or could not be reached.
-      // Every caller already treats a null summary as "no display name available" — see
-      // ProvenanceNameUtil — so degrade to that instead of failing the request. Guava reports this
-      // case with an unchecked exception, which is why it needs its own catch: without it the
-      // exception escaped to the generic mapper and turned every read of a resource whose
-      // creator/owner could not be resolved into a 500.
-      log.warn("No user summary available for {}; serving without a provenance display name", id);
-      rememberUnresolvable(id);
+      return summaries().get(id);
     } catch (UncheckedExecutionException e) {
-      log.error("Unchecked error retrieving the user summary for " + id, e);
-      rememberUnresolvable(id);
+      if (e.getCause() instanceof CacheLoader.InvalidCacheLoadException) {
+        noSummary(id);
+      } else {
+        log.error("Unchecked error retrieving the user summary for " + id, e);
+        rememberUnresolvable(id);
+      }
     } catch (ExecutionException e) {
       log.error("Error Retrieving Elements from the CedarUserSummary Cache" + e.getMessage());
       rememberUnresolvable(id);
     }
     return null;
+  }
+
+  /**
+   * Records an id the loader found no summary for.
+   *
+   * <p>The user service does not know this id, or could not be reached. Every caller already treats a
+   * null summary as "no display name available" (see ProvenanceNameUtil), so the lookup degrades to
+   * that instead of failing the request. Guava reports this case with an unchecked exception. Left
+   * uncaught, it reached the generic mapper and turned every read of a resource whose creator or owner
+   * could not be resolved into a 500.
+   */
+  private static void noSummary(String id) {
+    log.warn("No user summary available for {}; serving without a provenance display name", id);
+    rememberUnresolvable(id);
   }
 
   /**
@@ -188,19 +215,26 @@ public class UserSummaryCache {
    * unresolvable for as long as they last, and neither is worth a timeout per lookup.
    */
   private static void rememberUnresolvable(String id) {
-    if (unresolvableIds != null) {
-      unresolvableIds.put(id, Boolean.TRUE);
+    Cache<String, Boolean> unresolvable = unresolvableIds;
+    if (unresolvable != null) {
+      unresolvable.put(id, Boolean.TRUE);
     }
   }
 
   public CacheStats getStats() {
-    return userSummaryCache.stats();
+    return summaries().stats();
   }
 
-  private CedarUserSummary getUserSummary(String id) throws CedarProcessingException {
-    CedarRequestContext context = CedarRequestContextFactory.fromAdminUser(cedarConfig, userService);
+  private @Nullable CedarUserSummary getUserSummary(String id) throws CedarProcessingException {
+    CedarConfig config = cedarConfig;
+    UserService users = userService;
+    MicroserviceUrlUtil urls = microserviceUrlUtil;
+    if (config == null || users == null || urls == null) {
+      throw new IllegalStateException("A user summary is fetched before UserSummaryCache.init ran");
+    }
+    CedarRequestContext context = CedarRequestContextFactory.fromAdminUser(config, users);
     String uuid = extractUserUUID(id);
-    String url = microserviceUrlUtil.getUser().UuidSummary(uuid);
+    String url = urls.getUser().UuidSummary(uuid);
     ClassicHttpResponse proxyResponse = null;
     try {
       proxyResponse = ProxyUtil.proxyGet(url, context);

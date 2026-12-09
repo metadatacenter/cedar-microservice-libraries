@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.apache.hc.client5.http.HttpRequestRetryStrategy;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -124,9 +125,9 @@ public final class HttpTimeouts {
   private final boolean followRedirects;
   private final OverrideSource overrideSource;
   private final OutboundTimeoutOverride override;
-  private final OutboundCallClassConfig fixedSettings;
-  private Pool fixedPool;
-  private OutboundCallClassConfig fixedBounds;
+  private final @Nullable OutboundCallClassConfig fixedSettings;
+  private @Nullable Pool fixedPool;
+  private @Nullable OutboundCallClassConfig fixedBounds;
 
   /** One pool per call class, with credential-safe redirect policy selected per client. */
   private static final class Pool {
@@ -170,7 +171,7 @@ public final class HttpTimeouts {
   }
 
   private HttpTimeouts(CallClass callClass, boolean followRedirects, OverrideSource overrideSource,
-                       OutboundTimeoutOverride override, OutboundCallClassConfig fixedSettings) {
+                       OutboundTimeoutOverride override, @Nullable OutboundCallClassConfig fixedSettings) {
     this.callClass = callClass;
     this.followRedirects = followRedirects;
     this.overrideSource = overrideSource;

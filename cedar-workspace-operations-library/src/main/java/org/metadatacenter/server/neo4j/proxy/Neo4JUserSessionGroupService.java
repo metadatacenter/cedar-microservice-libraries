@@ -23,17 +23,18 @@ import org.metadatacenter.server.security.model.auth.CedarPermission;
 import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession implements GroupServiceSession {
 
   private Neo4JUserSessionGroupService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu,
-                                       String globalRequestId, String localRequestId) {
+                                       @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
   public static GroupServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser,
-                                        String globalRequestId,
-                                        String localRequestId) {
+                                        @Nullable String globalRequestId,
+                                        @Nullable String localRequestId) {
     return new Neo4JUserSessionGroupService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
 
@@ -43,12 +44,12 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   }
 
   @Override
-  public FolderServerGroup findGroupById(CedarGroupId groupId) {
+  public @Nullable FolderServerGroup findGroupById(CedarGroupId groupId) {
     return proxies.group().findGroupById(groupId);
   }
 
   @Override
-  public FolderServerGroup findGroupByName(String groupName) {
+  public @Nullable FolderServerGroup findGroupByName(String groupName) {
     return proxies.group().findGroupByName(groupName);
   }
 
@@ -58,7 +59,7 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   }
 
   @Override
-  public FolderServerGroup createGroup(String groupName, String groupDescription) {
+  public @Nullable FolderServerGroup createGroup(String groupName, String groupDescription) {
     String gid = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.GROUP);
     CedarGroupId groupId = null;
     groupId = CedarGroupId.build(gid);
@@ -66,7 +67,7 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   }
 
   @Override
-  public FolderServerGroup updateGroupById(CedarGroupId groupId, Map<NodeProperty, String> updateFields) {
+  public @Nullable FolderServerGroup updateGroupById(CedarGroupId groupId, Map<NodeProperty, String> updateFields) {
     if (!requireAdministration(groupId)) {
       return null;
     }
@@ -74,7 +75,7 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   }
 
   @Override
-  public VersionedResource<FolderServerGroup> updateGroupById(CedarGroupId groupId,
+  public @Nullable VersionedResource<FolderServerGroup> updateGroupById(CedarGroupId groupId,
                                                                Map<NodeProperty, String> updateFields,
                                                                RevisionPrecondition precondition) {
     if (!requireAdministration(groupId)) {
@@ -124,7 +125,7 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   }
 
   @Override
-  public CedarGroupUsers findGroupUsers(CedarGroupId groupId) {
+  public @Nullable CedarGroupUsers findGroupUsers(CedarGroupId groupId) {
     VersionedGroupUsers versioned = findVersionedGroupUsers(groupId);
     return versioned == null ? null : versioned.content();
   }

@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
@@ -38,13 +39,13 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
   protected UserNamesDataGroup userNamesData;
   protected boolean activeUserCanRead = true;
 
-  protected CurrentUserResourcePermissions currentUserPermissions;
+  protected @Nullable CurrentUserResourcePermissions currentUserPermissions;
 
-  protected NodeSharePermission everybodyPermission;
+  protected @Nullable NodeSharePermission everybodyPermission;
 
-  protected Boolean isOpen;
+  protected @Nullable Boolean isOpen;
 
-  protected Boolean isOpenImplicitly;
+  protected @Nullable Boolean isOpenImplicitly;
 
   protected DOIGroup doiDataGroup;
 
@@ -61,9 +62,8 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
       return JsonMapper.TOLERANT_MAPPER.readValue(
           JsonMapper.STRICT_MAPPER.writeValueAsString(node), FolderServerResourceExtract.class);
     } catch (IOException e) {
-      log.error("Error while converting the file system resource to a resource extract", e);
+      throw new IllegalStateException("The file system resource " + node.getId() + " does not convert to an extract", e);
     }
-    return null;
   }
 
   public static FolderServerResourceExtract fromNodeInfo(FolderServerNodeInfo info) {
@@ -71,9 +71,8 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
       return JsonMapper.TOLERANT_MAPPER.readValue(
           JsonMapper.STRICT_MAPPER.writeValueAsString(info), FolderServerResourceExtract.class);
     } catch (IOException e) {
-      log.error("Error while converting the node info to a resource extract", e);
+      throw new IllegalStateException("The node info of " + info.getId() + " does not convert to an extract", e);
     }
-    return null;
   }
 
   @Override
@@ -146,7 +145,7 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
     this.activeUserCanRead = activeUserCanRead;
   }
 
-  public CurrentUserResourcePermissions getCurrentUserPermissions() {
+  public @Nullable CurrentUserResourcePermissions getCurrentUserPermissions() {
     return currentUserPermissions;
   }
 
@@ -155,7 +154,7 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
   }
 
   @Override
-  public NodeSharePermission getEverybodyPermission() {
+  public @Nullable NodeSharePermission getEverybodyPermission() {
     return everybodyPermission;
   }
 
@@ -164,7 +163,7 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
     this.everybodyPermission = everybodyPermission;
   }
 
-  public Boolean getIsOpen() {
+  public @Nullable Boolean getIsOpen() {
     return isOpen;
   }
 
@@ -172,7 +171,7 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
     this.isOpen = isOpen;
   }
 
-  public Boolean getIsOpenImplicitly() {
+  public @Nullable Boolean getIsOpenImplicitly() {
     return isOpenImplicitly;
   }
 
@@ -190,7 +189,7 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
     doiDataGroup.setDOI(doi);
   }
 
-  public static FolderServerResourceExtract forType(CedarResourceType t) {
+  public static @Nullable FolderServerResourceExtract forType(CedarResourceType t) {
     return switch (t) {
       case FOLDER -> new FolderServerFolderExtract();
       case FIELD -> new FolderServerFieldExtract();
@@ -209,8 +208,9 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
   }
 
   public static FolderServerArtifactExtract anonymous(FolderServerArtifactExtract resource) {
-    FolderServerArtifactExtract anon =
-        (FolderServerArtifactExtract) FolderServerResourceExtract.forType(resource.getType());
+    if (!(FolderServerResourceExtract.forType(resource.getType()) instanceof FolderServerArtifactExtract anon)) {
+      throw new IllegalStateException("The type " + resource.getType() + " has no artifact extract");
+    }
     anon.setId(resource.getId());
     anon.setActiveUserCanRead(false);
     return anon;
@@ -224,7 +224,7 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
    * <p>Answers null for a resource type this hierarchy does not model, so a caller that cannot redact
    * a resource can drop it rather than serve it whole.
    */
-  public static FolderServerResourceExtract anonymous(FolderServerResourceExtract resource) {
+  public static @Nullable FolderServerResourceExtract anonymous(FolderServerResourceExtract resource) {
     FolderServerResourceExtract anon = FolderServerResourceExtract.forType(resource.getType());
     if (anon == null) {
       return null;

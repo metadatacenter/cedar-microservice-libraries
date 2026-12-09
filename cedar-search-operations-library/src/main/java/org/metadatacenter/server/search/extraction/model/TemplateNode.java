@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.extraction.model;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
 
@@ -23,12 +24,12 @@ public class TemplateNode {
   /**
    * Artifact name. It corresponds to the 'schema:name' JSON field.
    */
-  private String name;
+  private @Nullable String name;
 
   /**
    * Artifact preferred label. It corresponds to the 'skos:prefLabel' JSON field.
    */
-  private String prefLabel;
+  private @Nullable String prefLabel;
 
   /**
    * List of JSON keys from the root, including the key of the current JSON node.
@@ -50,7 +51,7 @@ public class TemplateNode {
    */
   private boolean isArray;
 
-  public TemplateNode(String id, String name, String prefLabel, List<String> path,
+  public TemplateNode(String id, @Nullable String name, @Nullable String prefLabel, List<String> path,
                       CedarResourceType type, boolean isArray, List<String> valueSetURIs) throws CedarProcessingException {
 
     if (type.equals(CedarResourceType.ELEMENT) || type.equals(CedarResourceType.FIELD)) {
@@ -71,11 +72,11 @@ public class TemplateNode {
     return id;
   }
 
-  public String getName() {
+  public @Nullable String getName() {
     return name;
   }
 
-  public String getPrefLabel() {
+  public @Nullable String getPrefLabel() {
     return prefLabel;
   }
 

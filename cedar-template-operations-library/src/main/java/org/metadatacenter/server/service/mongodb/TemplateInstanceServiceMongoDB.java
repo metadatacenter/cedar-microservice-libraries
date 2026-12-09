@@ -1,5 +1,6 @@
 package org.metadatacenter.server.service.mongodb;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.client.MongoClient;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
@@ -15,7 +16,7 @@ import java.util.List;
 public class TemplateInstanceServiceMongoDB extends GenericTemplateServiceMongoDB<String, JsonNode> implements TemplateInstanceService<String, JsonNode> {
 
   private final TemplateInstanceDaoMongoDB templateInstanceDao;
-  private TemplateReferenceGuard referenceGuard;
+  private @Nullable TemplateReferenceGuard referenceGuard;
 
   public TemplateInstanceServiceMongoDB(MongoClient mongoClient, String db, String templateInstancesCollection) {
     this.templateInstanceDao = new TemplateInstanceDaoMongoDB(mongoClient, db, templateInstancesCollection);
@@ -37,7 +38,7 @@ public class TemplateInstanceServiceMongoDB extends GenericTemplateServiceMongoD
   }
 
   @Override
-  public ArtifactWithRevision<JsonNode> createTemplateInstanceWithRevision(JsonNode instance, Long templateRevision) throws IOException {
+  public ArtifactWithRevision<JsonNode> createTemplateInstanceWithRevision(JsonNode instance, @Nullable Long templateRevision) throws IOException {
     if (referenceGuard == null) return templateInstanceDao.createWithRevision(instance);
     try {
       return referenceGuard.write(instance, -1, templateRevision, () -> templateInstanceDao.createWithRevision(instance));
@@ -64,12 +65,12 @@ public class TemplateInstanceServiceMongoDB extends GenericTemplateServiceMongoD
   }
 
   @Override
-  public JsonNode findTemplateInstance(String templateInstanceId) throws IOException {
+  public @Nullable JsonNode findTemplateInstance(String templateInstanceId) throws IOException {
     return templateInstanceDao.find(templateInstanceId);
   }
 
   @Override
-  public ArtifactWithRevision<JsonNode> findTemplateInstanceWithRevision(String templateInstanceId) throws IOException {
+  public @Nullable ArtifactWithRevision<JsonNode> findTemplateInstanceWithRevision(String templateInstanceId) throws IOException {
     return templateInstanceDao.findWithRevision(templateInstanceId);
   }
 
@@ -85,7 +86,8 @@ public class TemplateInstanceServiceMongoDB extends GenericTemplateServiceMongoD
   }
 
   @Override
-  public JsonNode updateTemplateInstance(String templateInstanceId, JsonNode content, long expectedRevision, Long templateRevision)
+  public JsonNode updateTemplateInstance(String templateInstanceId, JsonNode content, long expectedRevision,
+                                         @Nullable Long templateRevision)
       throws ArtifactServerResourceNotFoundException, IOException {
     return referenceGuard == null ? templateInstanceDao.update(templateInstanceId, content, expectedRevision)
         : referenceGuard.write(content, expectedRevision, templateRevision,

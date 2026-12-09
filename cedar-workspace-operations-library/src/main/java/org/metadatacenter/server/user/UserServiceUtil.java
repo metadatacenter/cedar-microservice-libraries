@@ -10,10 +10,11 @@ import org.metadatacenter.server.security.model.user.CedarUserUIWorkspace;
 import org.metadatacenter.util.json.JsonMapper;
 
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public abstract class UserServiceUtil {
 
-  public static CedarUser validateModifications(CedarUser cedarUser, Map<String, Object> modificationsMap) {
+  public static @Nullable CedarUser validateModifications(CedarUser cedarUser, Map<String, Object> modificationsMap) {
     JsonNode userNode = JsonMapper.STRICT_MAPPER.valueToTree(cedarUser);
     for (String k : modificationsMap.keySet()) {
       String pointerS = "/" + k.replace(".", "/");

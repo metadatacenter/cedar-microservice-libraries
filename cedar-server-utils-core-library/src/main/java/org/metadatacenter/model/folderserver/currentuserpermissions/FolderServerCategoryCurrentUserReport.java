@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public class FolderServerCategoryCurrentUserReport extends FolderServerCategory implements CategoryWithCurrentUserPermissions {
 
@@ -30,9 +31,8 @@ public class FolderServerCategoryCurrentUserReport extends FolderServerCategory 
       report.setRoot(category.getParentCategoryId() == null);
       return report;
     } catch (IOException e) {
-      log.error("Error while converting the category to a current-user report", e);
+      throw new IllegalStateException("Error while converting the category to a current-user report", e);
     }
-    return null;
   }
 
   @JsonProperty(NodeProperty.OnTheFly.CURRENT_USER_PERMISSIONS)

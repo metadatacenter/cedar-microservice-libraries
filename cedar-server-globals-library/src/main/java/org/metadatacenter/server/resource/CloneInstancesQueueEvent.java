@@ -13,6 +13,7 @@ public class CloneInstancesQueueEvent {
   private String createdAt;
   private long createdAtTS;
 
+  @SuppressWarnings("NullAway.Init")
   public CloneInstancesQueueEvent() {
   }
 

@@ -8,6 +8,7 @@ import org.metadatacenter.server.security.model.auth.CurrentUserResourcePermissi
 import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceActionPolicy;
 import org.metadatacenter.server.security.model.user.CedarUser;
+import org.jspecify.annotations.Nullable;
 
 public class CurrentUserPermissionUpdaterForSearchFolder extends AbstractCurrentUserPermissionUpdaterForSearch {
 

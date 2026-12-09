@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.util;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.hc.core5.http.ClassicHttpResponse;
@@ -147,7 +148,7 @@ public class InclusionSubgraphUtil {
     return response;
   }
 
-  private static Map<String, InclusionSubgraphTemplate> computeAffectedTemplates(String id, Map<String,
+  private static Map<String, InclusionSubgraphTemplate> computeAffectedTemplates(String id, @Nullable Map<String,
                                                                                      InclusionSubgraphTemplate> requestTemplates,
                                                                                  InclusionSubgraphServiceSession inclusionSubgraphSession) {
     Map<String, InclusionSubgraphTemplate> templates = new HashMap<>();
@@ -167,7 +168,7 @@ public class InclusionSubgraphUtil {
     return templates;
   }
 
-  private static Map<String, InclusionSubgraphElement> computeAffectedElements(String id, Map<String,
+  private static Map<String, InclusionSubgraphElement> computeAffectedElements(String id, @Nullable Map<String,
                                                                                    InclusionSubgraphElement> requestElements,
                                                                                InclusionSubgraphServiceSession inclusionSubgraphSession) {
     Map<String, InclusionSubgraphElement> elements = new HashMap<>();
@@ -202,7 +203,7 @@ public class InclusionSubgraphUtil {
     return todoList;
   }
 
-  private static void recursivelyUpdateElements(String sourceId, Map<String, InclusionSubgraphElement> elements,
+  private static void recursivelyUpdateElements(String sourceId, @Nullable Map<String, InclusionSubgraphElement> elements,
                                                 InclusionSubgraphTodoList todoList) {
     if (elements != null) {
       for (InclusionSubgraphElement element : elements.values()) {
@@ -213,7 +214,7 @@ public class InclusionSubgraphUtil {
     }
   }
 
-  private static void updateTemplates(String sourceId, Map<String, InclusionSubgraphTemplate> templates,
+  private static void updateTemplates(String sourceId, @Nullable Map<String, InclusionSubgraphTemplate> templates,
                                       InclusionSubgraphTodoList todoList) {
     if (templates != null) {
       for (InclusionSubgraphTemplate template : templates.values()) {
@@ -248,10 +249,11 @@ public class InclusionSubgraphUtil {
         (ObjectNode) parentDocument);
   }
 
-  private static boolean findAndReplaceDocumentNode(String key, ObjectNode parent, JsonNode currentNode,
+  private static boolean findAndReplaceDocumentNode(@Nullable String key, @Nullable ObjectNode parent, JsonNode currentNode,
                                                     String idToBeReplaced, JsonNode newDocument, ObjectNode root) {
     if (currentNode.has(LinkedData.ID) && currentNode.get(LinkedData.ID).asText().equals(idToBeReplaced)) {
-      if (parent != null) {
+      // Both are null only at the root, which has no parent to replace it in.
+      if (parent != null && key != null) {
         Boolean requiredValue = getCurrentRequiredValue((ObjectNode)currentNode);
         setRequiredValue((ObjectNode)newDocument, requiredValue);
         parent.replace(key, newDocument);
@@ -275,7 +277,7 @@ public class InclusionSubgraphUtil {
     return false;
   }
 
-  private static void setRequiredValue(ObjectNode root, Boolean requiredValue) {
+  private static void setRequiredValue(ObjectNode root, @Nullable Boolean requiredValue) {
     if (requiredValue == null) {
       return;
     }
@@ -286,7 +288,7 @@ public class InclusionSubgraphUtil {
     valueConstraints.put(VALUE_CONSTRAINTS_REQUIRED_VALUE, requiredValue);
   }
 
-  private static Boolean getCurrentRequiredValue(ObjectNode root) {
+  private static @Nullable Boolean getCurrentRequiredValue(ObjectNode root) {
     if (!root.has(VALUE_CONSTRAINTS) || !root.get(VALUE_CONSTRAINTS).isObject()) {
       return null;
     }

@@ -6,6 +6,7 @@ import org.metadatacenter.server.logging.query.LogQuerySpec.Having;
 import org.metadatacenter.server.logging.query.LogQuerySpec.Sort;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The Insight board catalog — the pre-defined questions, per
@@ -45,12 +46,12 @@ public final class LogBoards {
                       String question,
                       String group,
                       int defaultRangeMinutes,
-                      @Schema(ref = "#/components/schemas/NullableLogQuerySpec") LogQuerySpec spec,
-                      @Schema(nullable = true) String note,
-                      @Schema(nullable = true) String endpoint) {
+                      @Schema(ref = "#/components/schemas/NullableLogQuerySpec") @Nullable LogQuerySpec spec,
+                      @Schema(nullable = true) @Nullable String note,
+                      @Schema(nullable = true) @Nullable String endpoint) {
 
     public Board(String id, String title, String question, String group, int defaultRangeMinutes,
-                 LogQuerySpec spec, String note) {
+                 LogQuerySpec spec, @Nullable String note) {
       this(id, title, question, group, defaultRangeMinutes, spec, note, null);
     }
   }
@@ -198,14 +199,14 @@ public final class LogBoards {
         .orElseThrow(() -> new IllegalArgumentException("Unknown board '" + id + "'."));
   }
 
-  private static LogQuerySpec req(List<Filter> filters, List<String> groupBy, List<String> metrics,
-                                  List<Sort> orderBy, List<Having> having, int limit) {
+  private static LogQuerySpec req(@Nullable List<Filter> filters, @Nullable List<String> groupBy, List<String> metrics,
+                                  @Nullable List<Sort> orderBy, @Nullable List<Having> having, int limit) {
     return new LogQuerySpec(LogQueryColumns.T_REQUEST, null, null, filters, groupBy, metrics,
         orderBy, limit, null, having);
   }
 
-  private static LogQuerySpec cypher(List<Filter> filters, List<String> groupBy, List<String> metrics,
-                                     List<Sort> orderBy, List<Having> having, int limit) {
+  private static LogQuerySpec cypher(@Nullable List<Filter> filters, List<String> groupBy, List<String> metrics,
+                                     List<Sort> orderBy, @Nullable List<Having> having, int limit) {
     return new LogQuerySpec(LogQueryColumns.T_CYPHER, null, null, filters, groupBy, metrics,
         orderBy, limit, null, having);
   }

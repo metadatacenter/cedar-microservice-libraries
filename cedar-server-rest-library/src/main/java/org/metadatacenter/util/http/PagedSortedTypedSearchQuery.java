@@ -11,6 +11,7 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
@@ -20,11 +21,11 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
   private Optional<String> categoryIdInput;
   private Optional<String> modeInput;
   private Optional<String> sharingInput;
-  private String q;
-  private String isBasedOn;
-  private String categoryId;
-  private String mode;
-  private String id;
+  private @Nullable String q;
+  private @Nullable String isBasedOn;
+  private @Nullable String categoryId;
+  private @Nullable String mode;
+  private @Nullable String id;
 
   public PagedSortedTypedSearchQuery(PaginationConfig config) {
     super(config);
@@ -135,7 +136,11 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
    * that still answers well inside the gateway timeout.
    */
   public void validateDeepOffset() throws CedarException {
-    int maxOffset = getPaginationConfig().getMaxOffset();
+    PaginationConfig config = getPaginationConfig();
+    if (config == null) {
+      throw new IllegalStateException("A query with fixed page sizes has no deep-offset limit to check");
+    }
+    int maxOffset = config.getMaxOffset();
     if (getOffset() > maxOffset) {
       throw new CedarAssertionException("You should specify an offset smaller than " + maxOffset + "!")
           .parameter("offset", getOffset())
@@ -143,23 +148,23 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
     }
   }
 
-  public String getIsBasedOn() {
+  public @Nullable String getIsBasedOn() {
     return isBasedOn;
   }
 
-  public String getCategoryId() {
+  public @Nullable String getCategoryId() {
     return categoryId;
   }
 
-  public String getQ() {
+  public @Nullable String getQ() {
     return q;
   }
 
-  public String getMode() {
+  public @Nullable String getMode() {
     return mode;
   }
 
-  public String getId() {
+  public @Nullable String getId() {
     return id;
   }
 
@@ -218,7 +223,7 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
     }
   }
 
-  private void refuseWithIsBasedOn(String parameter, String value) throws CedarException {
+  private void refuseWithIsBasedOn(String parameter, @Nullable String value) throws CedarException {
     if (value != null) {
       throw new CedarAssertionException("A search by 'is_based_on' returns the template's instances and applies no "
           + "other selector or filter, so it cannot honour '" + parameter + "=" + value + "'. It can be combined with "

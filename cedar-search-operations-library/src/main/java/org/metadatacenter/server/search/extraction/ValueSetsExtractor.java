@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.extraction;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.constant.OntologyAndValueSetConstants;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.search.PossibleValues;
@@ -60,7 +61,7 @@ public class ValueSetsExtractor
 
   private final Logger logger = LoggerFactory.getLogger(ValueSetsExtractor.class);
 
-  private record Snapshot(String sourcePath, Map<String, Set<String>> classHierarchy,
+  private record Snapshot(@Nullable String sourcePath, Map<String, Set<String>> classHierarchy,
                           Map<Annotation, Map<String, String>> annotations) {
   }
 
@@ -76,7 +77,7 @@ public class ValueSetsExtractor
   {
   }
 
-  public synchronized void loadValueSetsOntology(String ontologyFilePath) throws CedarProcessingException
+  public synchronized void loadValueSetsOntology(@Nullable String ontologyFilePath) throws CedarProcessingException
   {
     if (ontologyFilePath == null || ontologyFilePath.isBlank()) {
       throw new CedarProcessingException("No path configured for value set ontology");
@@ -102,7 +103,7 @@ public class ValueSetsExtractor
    * A missing ontology must fail the projection before it replaces a previously populated index
    * document. The explicit administrative load still reloads a file that changed in place.
    */
-  public synchronized PossibleValues extractPossibleValues(Collection<String> valueSetURIs, String ontologyFilePath)
+  public synchronized PossibleValues extractPossibleValues(Collection<String> valueSetURIs, @Nullable String ontologyFilePath)
       throws CedarProcessingException
   {
     if (valueSetURIs.stream().noneMatch(uri -> uri.startsWith(OntologyAndValueSetConstants.CADSR_VALUE_SETS_ONTOLOGY_IRI))) {
@@ -118,11 +119,11 @@ public class ValueSetsExtractor
     Set<String> concepts = new HashSet<>();
     for (String uri : valueSetURIs) {
       for (String value : current.classHierarchy().getOrDefault(uri, Set.of())) {
-        String label = current.annotations().get(Annotation.LABEL).get(value);
-        String notation = current.annotations().get(Annotation.NOTATION).get(value);
+        String label = values(current.annotations(), Annotation.LABEL).get(value);
+        String notation = values(current.annotations(), Annotation.NOTATION).get(value);
         if (label != null) labels.add(label);
         if (notation != null && (label == null || !label.equalsIgnoreCase(notation))) labels.add(notation);
-        String concept = current.annotations().get(Annotation.RELATED_MATCH).get(value);
+        String concept = values(current.annotations(), Annotation.RELATED_MATCH).get(value);
         if (concept != null) {
           int fragment = concept.indexOf('#');
           if (fragment >= 0 && fragment + 1 < concept.length()) concepts.add(concept.substring(fragment + 1));
@@ -153,6 +154,15 @@ public class ValueSetsExtractor
     Map<String, Set<String>> immutableHierarchy = new HashMap<>();
     classHierarchy.forEach((classURI, subclasses) -> immutableHierarchy.put(classURI, Set.copyOf(subclasses)));
     return Map.copyOf(immutableHierarchy);
+  }
+
+  /** The values of one annotation, which every annotation map holds for each kind. */
+  private static Map<String, String> values(Map<Annotation, Map<String, String>> annotations, Annotation kind) {
+    Map<String, String> values = annotations.get(kind);
+    if (values == null) {
+      throw new IllegalStateException("The value-set annotations hold no " + kind + " entry");
+    }
+    return values;
   }
 
   private static Map<Annotation, Map<String, String>> immutableAnnotations(
@@ -229,42 +239,42 @@ public class ValueSetsExtractor
 
           if (annotationPropertyIRI.equals(IDENTIFIER_IRI)) {
             if (annotationValue.isLiteral())
-              annotations.get(Annotation.IDENTIFIER).put(classURI, annotationValue.asLiteral().get().getLiteral());
+              values(annotations, Annotation.IDENTIFIER).put(classURI, annotationValue.asLiteral().get().getLiteral());
             else
               logger.error("Expecting literal value for identifier annotation for class " + classIRI);
           } else if (annotationPropertyIRI.equals(VERSION_IRI)) {
             if (annotationValue.isLiteral())
-              annotations.get(Annotation.VERSION).put(classURI, annotationValue.asLiteral().get().getLiteral());
+              values(annotations, Annotation.VERSION).put(classURI, annotationValue.asLiteral().get().getLiteral());
             else
               logger.error("Expecting literal value for version annotation for class " + classIRI);
           } else if (annotationPropertyIRI.equals(NOTATION_IRI)) {
             if (annotationValue.isLiteral())
-              annotations.get(Annotation.NOTATION).put(classURI, annotationValue.asLiteral().get().getLiteral());
+              values(annotations, Annotation.NOTATION).put(classURI, annotationValue.asLiteral().get().getLiteral());
             else
               logger.error("Expecting literal value for notation annotation for class " + classIRI);
           } else if (annotationPropertyIRI.equals(RELATED_MATCH_IRI)) {
             if (annotationValue.isIRI())
-              annotations.get(Annotation.RELATED_MATCH).put(classURI, annotationValue.toString());
+              values(annotations, Annotation.RELATED_MATCH).put(classURI, annotationValue.toString());
             else
               logger.error("Expecting IRI value for related match annotation for class " + classIRI);
           } else if (annotationPropertyIRI.equals(COMMENT_IRI)) {
             if (annotationValue.isLiteral())
-              annotations.get(Annotation.COMMENT).put(classURI, annotationValue.asLiteral().get().getLiteral());
+              values(annotations, Annotation.COMMENT).put(classURI, annotationValue.asLiteral().get().getLiteral());
             else
               logger.error("Expecting literal value for comment annotation for class " + classIRI);
           } else if (annotationPropertyIRI.equals(LABEL_IRI)) {
             if (annotationValue.isLiteral())
-              annotations.get(Annotation.LABEL).put(classURI, annotationValue.asLiteral().get().getLiteral());
+              values(annotations, Annotation.LABEL).put(classURI, annotationValue.asLiteral().get().getLiteral());
             else
               logger.error("Expecting literal value for label annotation for class " + classIRI);
           } else if (annotationPropertyIRI.equals(START_TIME_IRI)) {
             if (annotationValue.isLiteral())
-              annotations.get(Annotation.START_TIME).put(classURI, annotationValue.asLiteral().get().getLiteral());
+              values(annotations, Annotation.START_TIME).put(classURI, annotationValue.asLiteral().get().getLiteral());
             else
               logger.error("Expecting literal value for start time annotation for class " + classIRI);
           } else if (annotationPropertyIRI.equals(END_TIME_IRI)) {
             if (annotationValue.isLiteral())
-              annotations.get(Annotation.END_TIME).put(classURI, annotationValue.asLiteral().get().getLiteral());
+              values(annotations, Annotation.END_TIME).put(classURI, annotationValue.asLiteral().get().getLiteral());
             else
               logger.error("Expecting literal value for end time annotation for class " + classIRI);
           }

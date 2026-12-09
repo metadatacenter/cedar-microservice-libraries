@@ -16,22 +16,23 @@ import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.Collections;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionCategoryPermissionService extends AbstractNeo4JUserSession implements CategoryPermissionServiceSession {
 
-  private Neo4JUserSessionCategoryPermissionService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, String globalRequestId,
-                                                    String localRequestId) {
+  private Neo4JUserSessionCategoryPermissionService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId,
+                                                    @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static CategoryPermissionServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, String globalRequestId,
-                                                     String localRequestId) {
+  public static CategoryPermissionServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId,
+                                                     @Nullable String localRequestId) {
     return new Neo4JUserSessionCategoryPermissionService(cedarConfig, proxies, cedarUser, globalRequestId,
         localRequestId);
   }
 
   @Override
-  public CategoryPermissions getCategoryPermissions(CedarCategoryId categoryId) {
+  public @Nullable CategoryPermissions getCategoryPermissions(CedarCategoryId categoryId) {
     VersionedCategoryPermissions versioned = getVersionedCategoryPermissions(categoryId);
     return versioned == null ? null : versioned.content();
   }

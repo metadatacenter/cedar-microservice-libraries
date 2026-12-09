@@ -60,6 +60,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.*;
+import org.jspecify.annotations.Nullable;
 
 public class NodeSearchingService extends AbstractSearchingService {
 
@@ -81,11 +82,11 @@ public class NodeSearchingService extends AbstractSearchingService {
     searchWorker = new ElasticsearchSearchingWorker(cedarConfig.getElasticsearchConfig(), client);
   }
 
-  public IndexedDocumentId getByCedarId(String resourceId) throws CedarProcessingException {
+  public @Nullable IndexedDocumentId getByCedarId(String resourceId) throws CedarProcessingException {
     return getByCedarId(client, resourceId, config.getIndexes().getSearchIndex().getName(), IndexedDocumentType.DOC.getValue());
   }
 
-  public Map<String, Object> getDocumentByCedarId(CedarResourceId resourceId) throws CedarProcessingException {
+  public @Nullable Map<String, Object> getDocumentByCedarId(CedarResourceId resourceId) throws CedarProcessingException {
     try {
       // Create the search request
       SearchRequest searchRequest = new SearchRequest(config.getIndexes().getSearchIndex().getName());

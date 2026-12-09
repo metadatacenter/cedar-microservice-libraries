@@ -11,20 +11,21 @@ import java.util.Optional;
 import static org.metadatacenter.constant.CedarQueryParameters.QP_PAGE;
 import static org.metadatacenter.constant.CedarQueryParameters.QP_PAGE_SIZE;
 import static org.metadatacenter.constant.CedarQueryParameters.QP_PAGE_SIZE_CAMEL;
+import org.jspecify.annotations.Nullable;
 
 public class PagedQuery {
 
   /** The query parameters of the withdrawn page-number paging. A request carrying one is refused. */
   public static final List<String> PAGE_NUMBER_PARAMETERS = List.of(QP_PAGE, QP_PAGE_SIZE_CAMEL, QP_PAGE_SIZE);
 
-  private Map<String, List<String>> queryParameters;
+  private @Nullable Map<String, List<String>> queryParameters;
   private Optional<Integer> limitInput;
   private Optional<Integer> offsetInput;
 
-  private final PaginationConfig config;
+  private final @Nullable PaginationConfig config;
   private final int defaultPageSize;
   private final int maxPageSize;
-  private Integer maxOffset;
+  private @Nullable Integer maxOffset;
   private int limit;
   private int offset;
 
@@ -89,7 +90,7 @@ public class PagedQuery {
     return offset;
   }
 
-  protected PaginationConfig getPaginationConfig() {
+  protected @Nullable PaginationConfig getPaginationConfig() {
     return config;
   }
 

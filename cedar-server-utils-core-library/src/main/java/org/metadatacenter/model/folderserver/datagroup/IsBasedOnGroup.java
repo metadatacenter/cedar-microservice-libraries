@@ -1,19 +1,20 @@
 package org.metadatacenter.model.folderserver.datagroup;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.id.CedarTemplateId;
 
 public class IsBasedOnGroup {
 
-  private CedarTemplateId isBasedOn;
+  private @Nullable CedarTemplateId isBasedOn;
 
   public IsBasedOnGroup() {
   }
 
-  public CedarTemplateId getIsBasedOn() {
+  public @Nullable CedarTemplateId getIsBasedOn() {
     return isBasedOn;
   }
 
-  public void setIsBasedOn(CedarTemplateId isBasedOn) {
+  public void setIsBasedOn(@Nullable CedarTemplateId isBasedOn) {
     this.isBasedOn = isBasedOn;
   }
 }

@@ -13,6 +13,7 @@ import java.util.Map;
  */
 @Schema(name = "InclusionSubgraphRequest",
     additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+@SuppressWarnings("NullAway.Init")
 public class InclusionSubgraphRequest {
 
   @JsonProperty("@id")

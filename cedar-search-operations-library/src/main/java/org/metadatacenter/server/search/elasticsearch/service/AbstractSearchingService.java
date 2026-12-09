@@ -13,10 +13,11 @@ import org.opensearch.search.builder.SearchSourceBuilder;
 import java.io.IOException;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.DOCUMENT_CEDAR_ID;
+import org.jspecify.annotations.Nullable;
 
 public class AbstractSearchingService {
 
-  protected IndexedDocumentId getByCedarId(RestHighLevelClient client, String resourceId, String indexName, String documentType)
+  protected @Nullable IndexedDocumentId getByCedarId(RestHighLevelClient client, String resourceId, String indexName, String documentType)
       throws CedarProcessingException {
     try {
       // Create the search request

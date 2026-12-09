@@ -9,6 +9,7 @@ import org.metadatacenter.server.security.model.permission.resource.ResourceAuth
 import org.metadatacenter.server.security.model.permission.resource.ResourceAction;
 import org.metadatacenter.server.security.model.permission.resource.ResourceActionPolicy;
 import org.metadatacenter.server.security.model.user.CedarUser;
+import org.jspecify.annotations.Nullable;
 
 public class CurrentUserPermissionUpdaterForSearchResource extends AbstractCurrentUserPermissionUpdaterForSearch {
 

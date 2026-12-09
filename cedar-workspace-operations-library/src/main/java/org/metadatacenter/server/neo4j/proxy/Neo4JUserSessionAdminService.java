@@ -22,17 +22,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession implements AdminServiceSession {
 
   protected static final Logger log = LoggerFactory.getLogger(Neo4JUserSessionAdminService.class);
 
-  private Neo4JUserSessionAdminService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, String globalRequestId, String localRequestId) {
+  private Neo4JUserSessionAdminService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static AdminServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, String globalRequestId,
-                                        String localRequestId) {
+  public static AdminServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId,
+                                        @Nullable String localRequestId) {
     return new Neo4JUserSessionAdminService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
 
@@ -63,6 +64,9 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
     if (cedarAdmin == null) {
       log.info("Admin user not found, trying to create it");
       cedarAdmin = proxies.user().createUser(cu);
+      if (cedarAdmin == null) {
+        throw new IllegalStateException("The admin user could not be created");
+      }
       log.info("Admin user created, returned:" + cedarAdmin);
       addAdminToEverybody = true;
     } else {
@@ -78,6 +82,9 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       log.info("Everybody Group URL just generated:" + everybodyGroupId);
       everybody = proxies.group().createGroup(everybodyGroupId, config.getEverybodyGroupName(), config.getEverybodyGroupDescription(), userId,
           Neo4JFieldValues.SPECIAL_GROUP_EVERYBODY);
+      if (everybody == null) {
+        throw new IllegalStateException("The Everybody group could not be created");
+      }
       log.info("Everybody Group created, returned:" + everybody);
       addAdminToEverybody = true;
     } else {
@@ -130,6 +137,9 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       log.info("Root Category URL just generated:" + ccRootId.getId());
       rootCategory = proxies.category().createCategory(null, ccRootId, config.getRootCategoryName(),
           config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId);
+      if (rootCategory == null) {
+        throw new IllegalStateException("The root category could not be created");
+      }
       log.info("Root Category created, returned:" + rootCategory);
     } else {
       log.info("Root Category found");
@@ -143,6 +153,9 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
 
     log.info("Adding caDSR Admin user to Everybody Group");
     FolderServerGroup everybody = proxies.group().getEverybodyGroup();
+    if (everybody == null) {
+      throw new IllegalStateException("The Everybody group does not exist");
+    }
     boolean added = proxies.user().addUserToGroup(caDSRAdmin.getResourceId(), everybody.getResourceId());
     log.info("caDSR Admin user added to Everybody Group, returned:" + added);
 
@@ -173,6 +186,9 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       CedarUserId userId = cu.getResourceId();
       rootCategory = proxies.category().createCategory(null, ccRootId, config.getRootCategoryName(),
           config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId);
+      if (rootCategory == null) {
+        throw new IllegalStateException("The root category could not be created");
+      }
       log.info("Root Category created, returned:" + rootCategory);
     } else {
       log.info("Root Category found");
@@ -190,6 +206,9 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       log.info("caDSR root Category URL just generated:" + ccRootId.getId());
       caDSRRootCategory = proxies.category().createCategory(rootCategory.getResourceId(), ccRootId, config.getCaDSRRootCategory().getName(),
           config.getCaDSRRootCategory().getDescription(), config.getCaDSRRootCategory().getIdentifier(), cu.getResourceId());
+      if (caDSRRootCategory == null) {
+        throw new IllegalStateException("The caDSR root category could not be created");
+      }
       log.info("caDSR root Category created, returned:" + rootCategory);
     } else {
       log.info("caDSR root Category found");

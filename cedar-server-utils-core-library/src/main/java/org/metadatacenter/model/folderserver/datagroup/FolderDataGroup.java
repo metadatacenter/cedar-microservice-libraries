@@ -1,13 +1,16 @@
 package org.metadatacenter.model.folderserver.datagroup;
 
+import org.jspecify.annotations.Nullable;
+
 public class FolderDataGroup {
 
   private boolean userHome;
   private boolean system;
   private boolean root;
-  private String parentFolderId;
+  private @Nullable String parentFolderId;
   private boolean open;
 
+  @SuppressWarnings("NullAway.Init")
   public FolderDataGroup() {
   }
 
@@ -35,11 +38,11 @@ public class FolderDataGroup {
     this.root = root;
   }
 
-  public String getParentFolderId() {
+  public @Nullable String getParentFolderId() {
     return parentFolderId;
   }
 
-  public void setParentFolderId(String parentFolderId) {
+  public void setParentFolderId(@Nullable String parentFolderId) {
     this.parentFolderId = parentFolderId;
   }
 

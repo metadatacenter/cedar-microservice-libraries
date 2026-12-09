@@ -18,6 +18,7 @@ public class FolderServerGroup extends AbstractCedarResourceWithDates<CedarGroup
 
   private static final Logger log = LoggerFactory.getLogger(FolderServerGroup.class);
 
+  @SuppressWarnings("NullAway.Init")
   public FolderServerGroup() {
     super();
     this.setType(CedarResourceType.GROUP);

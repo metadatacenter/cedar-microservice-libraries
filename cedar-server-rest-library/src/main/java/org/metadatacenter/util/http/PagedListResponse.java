@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import org.metadatacenter.constant.HttpConstants;
 
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The paging half of a listing answered in CEDAR's body envelope: the page that was asked for, how
@@ -21,7 +22,7 @@ import java.util.Map;
 public abstract class PagedListResponse {
 
   @Schema(description = "The page that was asked for, after defaults were applied")
-  private PageRequest request;
+  private @Nullable PageRequest request;
 
   @Schema(description = "How many items match. A lower bound when countCapped is true")
   private long totalCount;
@@ -36,7 +37,7 @@ public abstract class PagedListResponse {
 
   @Schema(description = "Links to the first, previous, next and last pages, keyed by relation. A relation "
       + "with no page is absent")
-  private Map<String, String> paging;
+  private @Nullable Map<String, String> paging;
 
   /**
    * Fills the paging fields.
@@ -57,7 +58,7 @@ public abstract class PagedListResponse {
     this.paging = links;
   }
 
-  public PageRequest getRequest() {
+  public @Nullable PageRequest getRequest() {
     return request;
   }
 
@@ -73,7 +74,7 @@ public abstract class PagedListResponse {
     return countCapped;
   }
 
-  public Map<String, String> getPaging() {
+  public @Nullable Map<String, String> getPaging() {
     return paging;
   }
 

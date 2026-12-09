@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.DOCUMENT_CEDAR_ID;
+import org.jspecify.annotations.Nullable;
 
 public class ElasticsearchIndexingWorker {
 
@@ -67,17 +68,16 @@ public class ElasticsearchIndexingWorker {
    * however many times it is indexed, and a re-index needs no prior removal to avoid a duplicate.
    * A null documentId falls back to a backend-generated id.
    */
-  public IndexedDocumentId addToIndex(JsonNode json, String documentId) throws CedarProcessingException {
+  public IndexedDocumentId addToIndex(JsonNode json, @Nullable String documentId) throws CedarProcessingException {
     return addToIndex(json, documentId, 20);
   }
 
   /** Durable callers retain retry intent themselves and pass zero retries to release their lock promptly. */
-  public IndexedDocumentId addToIndex(JsonNode json, String documentId, int maxAttempts) throws CedarProcessingException {
-    IndexedDocumentId newId = null;
+  public IndexedDocumentId addToIndex(JsonNode json, @Nullable String documentId, int maxAttempts)
+      throws CedarProcessingException {
     try {
-      boolean again = true;
       int count = 0;
-      while (again) {
+      while (true) {
         try {
           IndexRequest indexRequest = new IndexRequest(indexName)
               .source(JsonMapper.STRICT_MAPPER.writeValueAsString(json), XContentType.JSON);
@@ -89,11 +89,9 @@ public class ElasticsearchIndexingWorker {
           // index holding exactly what was asked for
           if (response.status() == RestStatus.CREATED || response.status() == RestStatus.OK) {
             log.debug("The " + documentType + " has been indexed");
-            again = false;
-            newId = new IndexedDocumentId(response.getId());
-          } else {
-            throw new CedarProcessingException("Failed to index " + documentType);
+            return new IndexedDocumentId(response.getId());
           }
+          throw new CedarProcessingException("Failed to index " + documentType);
         } catch (IOException e) {
           if (++count > maxAttempts) {
             throw new CedarProcessingException("Max attempts reached while indexing " + documentType, e);
@@ -104,7 +102,6 @@ public class ElasticsearchIndexingWorker {
     } catch (Exception e) {
       throw new CedarProcessingException(e);
     }
-    return newId;
   }
 
   /**

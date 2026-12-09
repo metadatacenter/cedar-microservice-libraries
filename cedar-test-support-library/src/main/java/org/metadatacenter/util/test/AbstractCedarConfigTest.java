@@ -14,6 +14,7 @@ import org.metadatacenter.model.ServerName;
 import org.metadatacenter.model.SystemComponent;
 
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Shared configuration-load test for the CEDAR microservices.
@@ -37,7 +38,7 @@ import java.util.Map;
  */
 public abstract class AbstractCedarConfigTest {
 
-  private Map<String, String> previousOverride;
+  private @Nullable Map<String, String> previousOverride;
 
   protected abstract SystemComponent getSystemComponent();
 

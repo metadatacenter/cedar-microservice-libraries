@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import org.jspecify.annotations.Nullable;
 
 public class CloneInstancesQueueService extends QueueServiceWithBlockingQueue {
 
@@ -72,7 +73,7 @@ public class CloneInstancesQueueService extends QueueServiceWithBlockingQueue {
   }
 
   @Override
-  protected String claimOne(Jedis jedis) {
+  protected @Nullable String claimOne(Jedis jedis) {
     String receipt = UUID.randomUUID().toString();
     Object reply = jedis.eval(CLAIM, List.of(queueName, processingQueueName, queueName + ":claims"),
         List.of(receipt));

@@ -41,6 +41,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
 
@@ -157,7 +158,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
     return tx.run(query.getRunnableQuery(), query.getParameterMap());
   }
 
-  private VersionedResourcePermissions readVersionedPermissions(Result result) {
+  private @Nullable VersionedResourcePermissions readVersionedPermissions(Result result) {
     CedarNodePermissionsWithExtract permissions = new CedarNodePermissionsWithExtract();
     long revision = -1;
     while (result.hasNext()) {
@@ -188,7 +189,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
 
   private <T extends CedarResource> T buildNode(Node node, Class<T> clazz) {
     JsonNode json = JsonMapper.STRICT_MAPPER.valueToTree(node.asMap());
-    return buildClass(json, clazz);
+    return requireClass(json, clazz);
   }
 
   Map<String, ResourceAccess> getResourceAccess(
@@ -258,7 +259,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
     return permissions;
   }
 
-  public NodeSharePermission getTransitiveEverybodyPermission(CedarFilesystemResourceId resourceId) {
+  public @Nullable NodeSharePermission getTransitiveEverybodyPermission(CedarFilesystemResourceId resourceId) {
     String cypher = CypherQueryBuilderFilesystemResourcePermission.getTransitiveEverybodyPermission();
     CypherParameters params = CypherParamBuilderFilesystemResource.matchId(resourceId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);

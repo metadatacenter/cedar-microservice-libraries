@@ -18,6 +18,7 @@ import org.metadatacenter.server.security.model.user.CedarUser;
 import java.util.List;
 
 import static org.metadatacenter.server.security.model.auth.CedarPermission.READ_NOT_READABLE_NODE;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyGraph extends AbstractNeo4JProxy {
 
@@ -39,7 +40,7 @@ public class Neo4JProxyGraph extends AbstractNeo4JProxy {
     return executeReadGetArcList(q);
   }
 
-  public FolderServerUser createUser(JsonNode node) {
+  public @Nullable FolderServerUser createUser(JsonNode node) {
     String cypher = CypherQueryBuilderUser.importUser();
     CypherParameters params = CypherParamBuilderUser.mapAllProperties(node);
     CypherParamBuilderUser.tweakUserProperties(node, params);
@@ -47,7 +48,7 @@ public class Neo4JProxyGraph extends AbstractNeo4JProxy {
     return executeWriteGetOne(q, FolderServerUser.class);
   }
 
-  public FolderServerGroup createGroup(JsonNode node) {
+  public @Nullable FolderServerGroup createGroup(JsonNode node) {
     String cypher = CypherQueryBuilderGroup.createGroup();
     CypherParameters params = CypherParamBuilderUser.mapAllProperties(node);
     CypherParamBuilderGroup.tweakGroupProperties(node, params);
@@ -55,16 +56,16 @@ public class Neo4JProxyGraph extends AbstractNeo4JProxy {
     return executeWriteGetOne(q, FolderServerGroup.class);
   }
 
-  public FileSystemResource createFilesystemResource(JsonNode node) {
-    FileSystemResource folderServerNode = buildNode(node);
+  public @Nullable FileSystemResource createFilesystemResource(JsonNode node) {
+    FileSystemResource folderServerNode = requireClass(node, FileSystemResource.class);
     CedarResourceType type = folderServerNode.getType();
     String cypher = null;
 
     if (type == CedarResourceType.FOLDER) {
-      FolderServerFolder fsFolder = buildFolder(node);
+      FolderServerFolder fsFolder = requireClass(node, FolderServerFolder.class);
       cypher = CypherQueryBuilderFolder.createFolderWithoutParent(fsFolder);
     } else {
-      FolderServerArtifact fsResource = buildResource(node);
+      FolderServerArtifact fsResource = requireClass(node, FolderServerArtifact.class);
       cypher = CypherQueryBuilderArtifact.createResourceWithoutParent(fsResource);
     }
     CypherParameters params = CypherParamBuilderGraph.mapAllProperties(node);

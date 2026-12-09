@@ -10,6 +10,7 @@ import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.neo4j.util.Neo4JUtil;
 
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 
 public class CypherParameters {
 
@@ -19,7 +20,7 @@ public class CypherParameters {
     map = new HashMap<>();
   }
 
-  public void put(CypherQueryParameter parameter, String value) {
+  public void put(CypherQueryParameter parameter, @Nullable String value) {
     map.put(parameter, value);
   }
 
@@ -27,19 +28,19 @@ public class CypherParameters {
     map.put(parameter, value);
   }
 
-  public void put(CypherQueryParameter parameter, ResourceVersion object) {
-    map.put(parameter, object.getValue());
+  public void put(CypherQueryParameter parameter, @Nullable ResourceVersion object) {
+    map.put(parameter, object == null ? null : object.getValue());
   }
 
-  public void put(CypherQueryParameter parameter, BiboStatus object) {
-    map.put(parameter, object.getValue());
+  public void put(CypherQueryParameter parameter, @Nullable BiboStatus object) {
+    map.put(parameter, object == null ? null : object.getValue());
   }
 
-  public void put(CypherQueryParameter parameter, Boolean value) {
+  public void put(CypherQueryParameter parameter, @Nullable Boolean value) {
     map.put(parameter, value);
   }
 
-  public void put(CypherQueryParameter parameter, CedarResourceId value) {
+  public void put(CypherQueryParameter parameter, @Nullable CedarResourceId value) {
     map.put(parameter, value);
   }
 
@@ -47,11 +48,11 @@ public class CypherParameters {
    * A JSON value is stored as the plain value the Neo4j driver writes as a property. The driver would otherwise take
    * the Jackson node for an iterable, and store a text, a number or a flag as an empty list.
    */
-  public void put(CypherQueryParameter parameter, JsonNode value) {
+  public void put(CypherQueryParameter parameter, @Nullable JsonNode value) {
     map.put(parameter, plainValue(value));
   }
 
-  private static Object plainValue(JsonNode value) {
+  private static @Nullable Object plainValue(@Nullable JsonNode value) {
     if (value == null || value.isNull() || value.isMissingNode()) {
       return null;
     } else if (value.isTextual()) {
@@ -71,11 +72,11 @@ public class CypherParameters {
     }
   }
 
-  public void put(ParameterPlaceholder parameter, List<String> value) {
+  public void put(ParameterPlaceholder parameter, @Nullable List<String> value) {
     map.put(parameter, value);
   }
 
-  public void put(NodeProperty parameter, List<String> value) {
+  public void put(NodeProperty parameter, @Nullable List<String> value) {
     map.put(parameter, value);
   }
 

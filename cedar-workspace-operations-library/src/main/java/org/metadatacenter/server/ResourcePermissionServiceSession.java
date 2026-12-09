@@ -15,6 +15,7 @@ import org.metadatacenter.server.security.model.permission.resource.ResourceRole
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 public interface ResourcePermissionServiceSession {
 
@@ -32,7 +33,7 @@ public interface ResourcePermissionServiceSession {
    * this once per resource over the whole repository -- are iterating resources they already hold, so
    * the second lookup is pure repetition on the only paths where its cost is multiplied.
    */
-  CedarNodeMaterializedPermissions getResourceMaterializedPermission(FileSystemResource resource);
+  CedarNodeMaterializedPermissions getResourceMaterializedPermission(@Nullable FileSystemResource resource);
 
   /** Full ACLs for at most {@link GraphReadBatch#MAX_SIZE} resources, omitting missing resources. */
   Map<String, CedarNodeMaterializedPermissions> getResourceMaterializedPermissions(

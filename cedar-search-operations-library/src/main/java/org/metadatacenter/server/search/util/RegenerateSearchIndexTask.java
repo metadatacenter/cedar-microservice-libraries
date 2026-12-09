@@ -248,7 +248,11 @@ public class RegenerateSearchIndexTask {
       throws CedarProcessingException {
     try (var phase = SearchPhaseEvent.start("rebuild-document", 1)) {
       phase.resourceType = node.getType().getValue();
-      return indexingService.createIndexDocumentWithParent(node, facts.permissions().get(node.getId()),
+      CedarNodeMaterializedPermissions permissions = facts.permissions().get(node.getId());
+      if (permissions == null) {
+        throw new CedarProcessingException("The graph holds no permissions for " + node.getId());
+      }
+      return indexingService.createIndexDocumentWithParent(node, permissions,
           facts.categories().get(node.getId()), requestContext, facts.parents().get(node.getId()));
     }
   }

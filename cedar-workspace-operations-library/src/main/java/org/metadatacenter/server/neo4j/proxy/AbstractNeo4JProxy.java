@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractNeo4JProxy {
 
@@ -217,7 +218,7 @@ public abstract class AbstractNeo4JProxy {
    * value that must still hold at write time has to be read by a writing statement. A plain MATCH
    * placed first inside the transaction would not serialize anything.
    */
-  protected <T extends CedarResource> T runInTransactionGetOne(Transaction tx, CypherQuery q, Class<T> type) {
+  protected <T extends CedarResource> @Nullable T runInTransactionGetOne(Transaction tx, CypherQuery q, Class<T> type) {
     CypherQueryLog queryLog = null;
     try {
       org.neo4j.driver.Record record;
@@ -307,7 +308,7 @@ public abstract class AbstractNeo4JProxy {
     appLog.enqueue();
   }
 
-  static Map<String, Object> redactedParameterMap(Map<String, Object> parameterMap) {
+  static @Nullable Map<String, Object> redactedParameterMap(@Nullable Map<String, Object> parameterMap) {
     if (parameterMap == null) {
       return null;
     }
@@ -316,7 +317,7 @@ public abstract class AbstractNeo4JProxy {
     return redacted;
   }
 
-  protected <T extends CedarResource> T executeWriteGetOne(CypherQuery q, Class<T> type) {
+  protected <T extends CedarResource> @Nullable T executeWriteGetOne(CypherQuery q, Class<T> type) {
     org.neo4j.driver.Record record = null;
     CypherQueryLog queryLog = null;
     try (Session session = driver.session()) {
@@ -347,7 +348,7 @@ public abstract class AbstractNeo4JProxy {
     return extractClassFromRecord(record, type);
   }
 
-  private <T extends CedarResource> T extractClassFromRecord(org.neo4j.driver.Record record, Class<T> type) {
+  private <T extends CedarResource> @Nullable T extractClassFromRecord(org.neo4j.driver.@Nullable Record record, Class<T> type) {
     if (record != null) {
       Node n = record.get(0).asNode();
       if (n != null) {
@@ -358,7 +359,7 @@ public abstract class AbstractNeo4JProxy {
     return null;
   }
 
-  private org.neo4j.driver.Record executeQueryGetRecord(Session session, CypherQuery q) {
+  private org.neo4j.driver.@Nullable Record executeQueryGetRecord(Session session, CypherQuery q) {
     org.neo4j.driver.Record record = null;
     CypherQueryLog queryLog = null;
     if (q instanceof CypherQueryWithParameters qp) {
@@ -400,7 +401,7 @@ public abstract class AbstractNeo4JProxy {
     return -1;
   }
 
-  protected String executeReadGetString(CypherQuery q) {
+  protected @Nullable String executeReadGetString(CypherQuery q) {
     try (Session session = driver.session()) {
       org.neo4j.driver.Record record = executeQueryGetRecord(session, q);
       if (record != null) {
@@ -432,7 +433,7 @@ public abstract class AbstractNeo4JProxy {
     return false;
   }
 
-  protected <T extends CedarResource> T executeReadGetOne(CypherQuery q, Class<T> type) {
+  protected <T extends CedarResource> @Nullable T executeReadGetOne(CypherQuery q, Class<T> type) {
     try (Session session = driver.session()) {
       org.neo4j.driver.Record record = executeQueryGetRecord(session, q);
       return extractClassFromRecord(record, type);
@@ -442,7 +443,7 @@ public abstract class AbstractNeo4JProxy {
     return null;
   }
 
-  private List<org.neo4j.driver.Record> executeQueryGetRecordList(Session session, CypherQuery q,
+  private @Nullable List<org.neo4j.driver.Record> executeQueryGetRecordList(Session session, CypherQuery q,
                                                                 TransactionConfig txConfig) {
     List<org.neo4j.driver.Record> records = null;
     CypherQueryLog queryLog = null;
@@ -681,7 +682,7 @@ public abstract class AbstractNeo4JProxy {
     return filtered;
   }
 
-  protected <T extends CedarResource> T buildClass(JsonNode node, Class<T> type) {
+  protected <T extends CedarResource> @Nullable T buildClass(JsonNode node, Class<T> type) {
     T cn = null;
     if (node != null && !node.isMissingNode()) {
       try {
@@ -694,12 +695,21 @@ public abstract class AbstractNeo4JProxy {
     return cn;
   }
 
+  /** The node as the type, where it is known to be there: a node that does not read as one is a defect. */
+  protected <T extends CedarResource> T requireClass(JsonNode node, Class<T> type) {
+    T built = buildClass(node, type);
+    if (built == null) {
+      throw new IllegalStateException("A graph node does not read as " + type.getSimpleName());
+    }
+    return built;
+  }
+
   private <T extends CedarResourceId> T buildIdClass(String idValue, Class<T> type) {
     T cn = (T) CedarResourceId.build(idValue, CedarResourceType.forResourceIdClass(type));
     return cn;
   }
 
-  private <T extends ResultTuple> T buildToupleClass(JsonNode node, Class<T> type) {
+  private <T extends ResultTuple> @Nullable T buildToupleClass(JsonNode node, Class<T> type) {
     T cn = null;
     if (node != null && !node.isMissingNode()) {
       try {
@@ -712,19 +722,19 @@ public abstract class AbstractNeo4JProxy {
     return cn;
   }
 
-  protected FolderServerFolder buildFolder(JsonNode f) {
+  protected @Nullable FolderServerFolder buildFolder(JsonNode f) {
     return buildClass(f, FolderServerFolder.class);
   }
 
-  public FolderServerArtifact buildResource(JsonNode r) {
+  public @Nullable FolderServerArtifact buildResource(JsonNode r) {
     return buildClass(r, FolderServerArtifact.class);
   }
 
-  protected FileSystemResource buildNode(JsonNode n) {
+  protected @Nullable FileSystemResource buildNode(JsonNode n) {
     return buildClass(n, FileSystemResource.class);
   }
 
-  protected FolderServerArc buildArc(JsonNode a) {
+  protected @Nullable FolderServerArc buildArc(JsonNode a) {
     FolderServerArc arc = null;
     if (a != null && !a.isMissingNode()) {
       arc = new FolderServerArc(a.at("/sid").textValue(), RelationLabel.forValue(a.at("/type").textValue()), a.at("/tid").textValue());

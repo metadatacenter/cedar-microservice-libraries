@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import jakarta.ws.rs.core.Feature;
 import jakarta.ws.rs.core.FeatureContext;
 import java.lang.reflect.Field;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Restores field-level {@code @Context} injection for components registered as instances.
@@ -56,7 +57,7 @@ class InstanceContextInjectionFeature implements Feature {
     return true;
   }
 
-  private Object boundObject(DropwizardResourceConfig.SpecificBinder binder) {
+  private @Nullable Object boundObject(DropwizardResourceConfig.SpecificBinder binder) {
     try {
       Field objectField = DropwizardResourceConfig.SpecificBinder.class.getDeclaredField("object");
       objectField.setAccessible(true);

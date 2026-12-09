@@ -5,6 +5,7 @@ import io.dropwizard.core.Configuration;
 
 import java.util.Optional;
 
+@SuppressWarnings("NullAway.Init")
 public class CedarMicroserviceConfiguration extends Configuration {
 
   private Integer testPort;

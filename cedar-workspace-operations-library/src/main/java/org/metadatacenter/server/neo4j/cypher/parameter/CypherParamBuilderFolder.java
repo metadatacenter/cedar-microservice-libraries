@@ -10,6 +10,7 @@ import org.metadatacenter.server.neo4j.parameter.CypherParameters;
 import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class CypherParamBuilderFolder extends AbstractCypherParamBuilder {
 
@@ -39,7 +40,7 @@ public class CypherParamBuilderFolder extends AbstractCypherParamBuilder {
     return getResourceByIdentityAndName(folderId, pathName);
   }
 
-  public static CypherParameters createFolder(FolderServerFolder newFolder, CedarFolderId cedarFolderId, CedarFolderId newFolderId) {
+  public static CypherParameters createFolder(FolderServerFolder newFolder, @Nullable CedarFolderId cedarFolderId, CedarFolderId newFolderId) {
     newFolder.setId(newFolderId.getId());
     return createFilesystemResource(newFolder, cedarFolderId);
   }

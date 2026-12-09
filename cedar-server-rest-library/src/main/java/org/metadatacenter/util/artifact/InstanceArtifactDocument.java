@@ -15,6 +15,7 @@ import org.metadatacenter.model.ModelNodeNames;
         + "elements, so the only fixed key beyond the common artifact keys is the template it is "
         + "based on.",
     additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
+@SuppressWarnings("NullAway.Init") // Only describes a document for OpenAPI; no code builds one.
 public class InstanceArtifactDocument extends ArtifactDocument {
 
   @Schema(name = ModelNodeNames.SCHEMA_IS_BASED_ON, description = "IRI of the template the instance "

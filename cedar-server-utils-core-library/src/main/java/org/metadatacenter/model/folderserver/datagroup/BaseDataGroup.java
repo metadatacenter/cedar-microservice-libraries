@@ -11,6 +11,7 @@ public class BaseDataGroup {
   protected ProvenanceTime lastUpdatedOn;
   protected String sourceHash;
 
+  @SuppressWarnings("NullAway.Init")
   public BaseDataGroup() {
   }
 

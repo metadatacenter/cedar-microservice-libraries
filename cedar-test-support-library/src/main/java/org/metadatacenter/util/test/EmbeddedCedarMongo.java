@@ -17,6 +17,7 @@ import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An in-process MongoDB for integration tests, replacing the live document store. Call
@@ -48,9 +49,9 @@ public final class EmbeddedCedarMongo {
   private static final String DEFAULT_TEST_USER = "cedar-test";
   private static final String DEFAULT_TEST_PASSWORD = "cedar-test-password";
 
-  private static TransitionWalker.ReachedState<RunningMongodProcess> running;
-  private static String userName;
-  private static String password;
+  private static TransitionWalker.@Nullable ReachedState<RunningMongodProcess> running;
+  private static @Nullable String userName;
+  private static @Nullable String password;
   private static boolean shutdownHookRegistered;
 
   private EmbeddedCedarMongo() {

@@ -1,14 +1,16 @@
 package org.metadatacenter.server.search.elasticsearch.service;
 
 import org.metadatacenter.config.CedarConfig;
+import org.jspecify.annotations.Nullable;
 
 public class ElasticsearchServiceFactory {
 
-  private static ElasticsearchServiceFactory instance;
+  private static @Nullable ElasticsearchServiceFactory instance;
 
   private CedarConfig cedarConfig;
   private ElasticsearchManagementService managementService;
 
+  @SuppressWarnings("NullAway.Init")
   private ElasticsearchServiceFactory() {
   }
 
@@ -36,15 +38,15 @@ public class ElasticsearchServiceFactory {
   }
 
   public NodeIndexingService nodeIndexingService() {
-    return nodeIndexingService(instance.cedarConfig.getElasticsearchConfig().getIndexes().getSearchIndex().getName());
+    return nodeIndexingService(cedarConfig.getElasticsearchConfig().getIndexes().getSearchIndex().getName());
   }
 
   public NodeIndexingService nodeIndexingService(String indexName) {
-    return new NodeIndexingService(cedarConfig, indexName, instance.managementService.getClient());
+    return new NodeIndexingService(cedarConfig, indexName, managementService.getClient());
   }
 
   public NodeSearchingService nodeSearchingService() {
-    return new NodeSearchingService(instance.cedarConfig, instance.managementService.getClient());
+    return new NodeSearchingService(cedarConfig, managementService.getClient());
   }
 
 }
