@@ -349,7 +349,7 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
     Assertions.assertEquals(2L, first.getPayload().revision());
     Assertions.assertEquals(CategoryRole.MANAGER,
         first.getPayload().content().getGroupPermissions().get(0).getRole(),
-        "A Manager grant should round-trip through the legacy CANWRITECATEGORY relation");
+        "A Manager grant should round-trip through the canonical MANAGER_ROLE relation");
 
     CategoryPermissionRequest staleReplacement = new CategoryPermissionRequest();
     staleReplacement.setOwner(new CategoryPermissionUser(user1.getId()));

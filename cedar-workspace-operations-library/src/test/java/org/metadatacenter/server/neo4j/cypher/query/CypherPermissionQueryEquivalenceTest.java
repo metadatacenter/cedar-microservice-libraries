@@ -381,8 +381,8 @@ class CypherPermissionQueryEquivalenceTest {
   }
 
   /**
-   * Production writes only CANREAD, EDITOR_ROLE and CANWRITE, but the role checks also accept the
-   * canonical VIEWER_ROLE and MANAGER_ROLE labels, which a planned data migration would write. Each
+   * The role checks accept both the legacy CANREAD and CANWRITE labels and the canonical
+   * VIEWER_ROLE, EDITOR_ROLE and MANAGER_ROLE labels. Each
    * row names one user and the answer each production role query must give for them. The canonical
    * grants are held both directly and through a group.
    */

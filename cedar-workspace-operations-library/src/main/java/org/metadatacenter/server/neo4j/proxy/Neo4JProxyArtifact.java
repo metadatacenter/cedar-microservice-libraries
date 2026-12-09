@@ -132,9 +132,14 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       if (created != null) {
         if (propagateSharing) {
           Map<String,Object> args=Map.of("source",schema.getPreviousVersion().getId(),"target",created.getId());
-          for (String role : List.of("CANREAD","CANWRITE","EDITOR_ROLE","VIEWER_ROLE","MANAGER_ROLE")) {
-            tx.run("MATCH (p)-[r:" + role + "]->(s:Artifact {_id:$source}), (d:Artifact {_id:$target}) "
-                + "MERGE (p)-[copy:" + role + "]->(d) SET copy=properties(r)",args).consume();
+          for (var role : List.of(
+              Map.entry("CANREAD", "VIEWER_ROLE"),
+              Map.entry("VIEWER_ROLE", "VIEWER_ROLE"),
+              Map.entry("EDITOR_ROLE", "EDITOR_ROLE"),
+              Map.entry("CANWRITE", "MANAGER_ROLE"),
+              Map.entry("MANAGER_ROLE", "MANAGER_ROLE"))) {
+            tx.run("MATCH (p)-[r:" + role.getKey() + "]->(s:Artifact {_id:$source}), (d:Artifact {_id:$target}) "
+                + "MERGE (p)-[copy:" + role.getValue() + "]->(d) SET copy=properties(r)",args).consume();
           }
           tx.run("MATCH (s:Artifact {_id:$source}), (d:Artifact {_id:$target}) "
               + "SET d.everybodyPermission=s.everybodyPermission",args).consume();
