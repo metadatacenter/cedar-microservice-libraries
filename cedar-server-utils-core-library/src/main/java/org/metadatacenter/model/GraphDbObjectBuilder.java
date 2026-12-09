@@ -30,7 +30,8 @@ public abstract class GraphDbObjectBuilder {
   }
 
   public static FolderServerArtifact forResourceType(CedarResourceType resourceType, CedarArtifactId newId, String name, @Nullable String description,
-                                                     @Nullable String identifier, ResourceVersion version, BiboStatus publicationStatus) {
+                                                     @Nullable String identifier, @Nullable ResourceVersion version,
+                                                     @Nullable BiboStatus publicationStatus) {
     FolderServerArtifact r = forResourceType(resourceType);
     if (r == null) {
       throw new IllegalArgumentException("The type " + resourceType + " is not an artifact type");
@@ -41,6 +42,10 @@ public abstract class GraphDbObjectBuilder {
     r.setDescription(description);
     r.setIdentifier(identifier);
     if (resourceType.isVersioned()) {
+      if (version == null || publicationStatus == null) {
+        throw new IllegalArgumentException("The versioned artifact " + newId.getId()
+            + " needs a version and a publication status");
+      }
       FolderServerSchemaArtifact a = (FolderServerSchemaArtifact) r;
       a.setVersion(version.getValue());
       a.setPublicationStatus(publicationStatus.getValue());

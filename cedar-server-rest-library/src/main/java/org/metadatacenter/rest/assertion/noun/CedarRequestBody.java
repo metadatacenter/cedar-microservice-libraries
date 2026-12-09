@@ -14,6 +14,15 @@ public interface CedarRequestBody extends CedarAssertionNoun {
 
   @Nullable JsonNode asJson();
 
+  /** The JSON of a body that an assertion has already required to be non-empty. */
+  default JsonNode requireJson() {
+    JsonNode json = asJson();
+    if (json == null) {
+      throw new IllegalStateException("The request has no JSON body: it was not required to be non-empty");
+    }
+    return json;
+  }
+
   String asJsonString() throws CedarProcessingException;
 
   <T> T convert(Class<T> type) throws CedarException;

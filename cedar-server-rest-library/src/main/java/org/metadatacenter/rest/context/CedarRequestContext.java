@@ -28,6 +28,15 @@ public interface CedarRequestContext {
 
   @Nullable CedarUser getCedarUser();
 
+  /** The user of a request that an assertion has already required to be logged in. */
+  default CedarUser requireCedarUser() {
+    CedarUser user = getCedarUser();
+    if (user == null) {
+      throw new IllegalStateException("The request has no user: it was not required to be logged in");
+    }
+    return user;
+  }
+
   @Nullable CedarAccessException getUserCreationException();
 
   LinkedDataUtil getLinkedDataUtil();
