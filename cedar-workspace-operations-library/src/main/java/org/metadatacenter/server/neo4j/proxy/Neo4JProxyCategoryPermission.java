@@ -138,13 +138,7 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
         permissions.setOwner(owner.buildExtract());
       }
       if (!record.get("principal").isNull()) {
-        CategoryRole role = switch (record.get("role").asString()) {
-          case "VIEWER_ROLE" -> CategoryRole.VIEWER;
-          case "CANATTACHCATEGORY" -> CategoryRole.CLASSIFIER;
-          case "EDITOR_ROLE" -> CategoryRole.EDITOR;
-          case "CANWRITECATEGORY" -> CategoryRole.MANAGER;
-          default -> throw new IllegalStateException("Unexpected category permission relation");
-        };
+        CategoryRole role = roleForRelation(record.get("role").asString());
         if ("user".equals(record.get("principalType").asString())) {
           FolderServerUser user = buildNode(record.get("principal").asNode(), FolderServerUser.class);
           permissions.addUserPermissions(new CategoryUserPermission(user.buildExtract(), role));
@@ -209,9 +203,9 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
   private CategoryRole roleForRelation(String relation) {
     return switch (relation) {
       case "VIEWER_ROLE" -> CategoryRole.VIEWER;
-      case "CANATTACHCATEGORY" -> CategoryRole.CLASSIFIER;
+      case "CANATTACHCATEGORY", "CLASSIFIER_ROLE" -> CategoryRole.CLASSIFIER;
       case "EDITOR_ROLE" -> CategoryRole.EDITOR;
-      case "CANWRITECATEGORY" -> CategoryRole.MANAGER;
+      case "CANWRITECATEGORY", "MANAGER_ROLE" -> CategoryRole.MANAGER;
       default -> throw new IllegalStateException("Unexpected category role relation " + relation);
     };
   }

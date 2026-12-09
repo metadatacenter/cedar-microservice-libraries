@@ -71,17 +71,17 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         FOREACH (relation IN oldRelations | DELETE relation)
         CREATE (owner)-[:<REL.OWNS>]->(resource)
         FOREACH (user IN [candidate IN users WHERE candidate.<PROP.ID> IN {<PH.VIEWER_USER_ID_LIST>}] |
-          CREATE (user)-[:CANREAD]->(resource))
+          CREATE (user)-[:VIEWER_ROLE]->(resource))
         FOREACH (user IN [candidate IN users WHERE candidate.<PROP.ID> IN {<PH.EDITOR_USER_ID_LIST>}] |
           CREATE (user)-[:EDITOR_ROLE]->(resource))
         FOREACH (user IN [candidate IN users WHERE candidate.<PROP.ID> IN {<PH.MANAGER_USER_ID_LIST>}] |
-          CREATE (user)-[:CANWRITE]->(resource))
+          CREATE (user)-[:MANAGER_ROLE]->(resource))
         FOREACH (group IN [candidate IN groups WHERE candidate.<PROP.ID> IN {<PH.VIEWER_GROUP_ID_LIST>}] |
-          CREATE (group)-[:CANREAD]->(resource))
+          CREATE (group)-[:VIEWER_ROLE]->(resource))
         FOREACH (group IN [candidate IN groups WHERE candidate.<PROP.ID> IN {<PH.EDITOR_GROUP_ID_LIST>}] |
           CREATE (group)-[:EDITOR_ROLE]->(resource))
         FOREACH (group IN [candidate IN groups WHERE candidate.<PROP.ID> IN {<PH.MANAGER_GROUP_ID_LIST>}] |
-          CREATE (group)-[:CANWRITE]->(resource))
+          CREATE (group)-[:MANAGER_ROLE]->(resource))
         SET resource.<PROP.EVERYBODY_PERMISSION> = {<PH.EVERYBODY_PERMISSION>},
             resource._cedarAclRevision = {<PH.CURRENT_REVISION>} + 1
         WITH resource
