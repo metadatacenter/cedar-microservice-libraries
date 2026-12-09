@@ -29,7 +29,7 @@ class IndexDocumentGraphFactsTest {
     var fields = List.of(new InfoField("Field", "Preferred", "['Field']", "value", "urn:value"));
     try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) -> {
       when(extractor.generateInfoFields(any(), any(), anyBoolean())).thenReturn(fields);
-      when(extractor.generateSchemaContent(any(), any())).thenReturn(
+      when(extractor.generateSchemaContent(any(), any(), anyBoolean())).thenReturn(
           new TemplateInstanceContentExtractor.SchemaContent(fields, List.of()));
     })) {
       var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);

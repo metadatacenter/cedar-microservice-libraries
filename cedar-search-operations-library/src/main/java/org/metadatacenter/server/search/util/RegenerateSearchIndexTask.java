@@ -1,5 +1,7 @@
 package org.metadatacenter.server.search.util;
 
+import org.metadatacenter.server.search.extraction.ArtifactContentMissingException;
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.bridge.CedarDataServices;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarProcessingException;
@@ -163,6 +165,8 @@ public class RegenerateSearchIndexTask {
         // Progress and the batch writes stay on this thread, in work-list order.
         int count = 1;
         int skipped = 0;
+        // Graph artifacts whose document the artifact server does not hold. They leave the work list.
+        Set<String> withoutDocument = new HashSet<>();
         ExecutorService workers = Executors.newFixedThreadPool(WORKERS, workerThreads());
         try {
           for (int from = 0; from < resources.size(); from += BATCH_SIZE) {
@@ -192,7 +196,12 @@ public class RegenerateSearchIndexTask {
               if (document == null) {
                 skipped++;
               } else {
-                documents.add(await(document, node));
+                IndexingDocumentDocument indexed = await(document, node);
+                if (indexed == null) {
+                  withoutDocument.add(node.getId());
+                } else {
+                  documents.add(indexed);
+                }
               }
               progress.advance(node.getType());
               if (count % 100 == 0) {
@@ -217,10 +226,18 @@ public class RegenerateSearchIndexTask {
           log.info(skipped + " resources were left to the version a live write had already put in the"
               + " new index");
         }
-        // What should be in the new index is the work list, plus what was created while the rebuild
-        // ran, minus what was deleted while it ran.
+        if (!withoutDocument.isEmpty()) {
+          log.warn(withoutDocument.size() + " graph artifacts have no document in the artifact server and were"
+              + " left out of the new index: " + withoutDocument);
+        }
+        // What should be in the new index is the work list, less the artifacts without a document, plus
+        // what was created while the rebuild ran, minus what was deleted while it ran. An artifact left
+        // out that a live write then indexed counts as created, and one a live write then deleted counts
+        // as nothing, because neither is in the work list any longer.
         Set<String> snapshotIds = new HashSet<>(getResourceIds(resources));
-        long expectedDocumentCount = resources.size() + IndexRebuildRegistry.expectedCountAdjustment(snapshotIds);
+        snapshotIds.removeAll(withoutDocument);
+        long expectedDocumentCount = resources.size() - withoutDocument.size()
+            + IndexRebuildRegistry.expectedCountAdjustment(snapshotIds);
         indexUtils.verifyAndPromoteIndex(esManagementService, aliasName, newIndexName, expectedDocumentCount,
             progress);
       } else {
@@ -280,14 +297,20 @@ public class RegenerateSearchIndexTask {
     return new GraphFacts(permissions, categories, parents);
   }
 
-  /** A worker's document, or the failure that stops the rebuild, naming the resource it was for. */
-  private static IndexingDocumentDocument await(Future<IndexingDocumentDocument> document, FileSystemResource node)
+  /**
+   * A worker's document, or the failure that stops the rebuild, naming the resource it was for. Null when
+   * the resource is an artifact whose document the artifact server does not hold.
+   */
+  private static @Nullable IndexingDocumentDocument await(Future<IndexingDocumentDocument> document, FileSystemResource node)
       throws CedarProcessingException {
     try {
       return document.get();
     } catch (ExecutionException e) {
       if (e.getCause() instanceof Error error) {
         throw error;
+      }
+      if (e.getCause() instanceof ArtifactContentMissingException) {
+        return null;
       }
       String message = "Error while building index document: " + node.getId();
       throw e.getCause() instanceof Exception cause

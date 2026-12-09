@@ -182,7 +182,8 @@ public class NodeIndexingService extends AbstractIndexingService {
     ir.setMaterializedCategories(categories);
     ir.setSummaryText(getSummaryText(node));
     if (node.getType() == CedarResourceType.FIELD) {
-      var content = instanceContentExtractor.generateSchemaContent(node, requestContext);
+      var content = instanceContentExtractor.generateSchemaContent(node, requestContext,
+          isIndexRegenerationTask);
       ir.setInfoFields(content.infoFields());
       PossibleValues possibleValues = ValueSetsExtractor.getInstance()
           .extractPossibleValues(content.valueSetURIs(), nciCADSRValueSetsOntologyFilePath);
