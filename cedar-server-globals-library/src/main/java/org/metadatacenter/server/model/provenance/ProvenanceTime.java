@@ -10,19 +10,15 @@ import java.util.Date;
 
 public class ProvenanceTime {
 
-  private Instant value;
+  private final Instant value;
 
   public ProvenanceTime(String s) {
-    if (s != null) {
-      TemporalAccessor ta = CedarConstants.xsdDateTimeFormatter.parse(s);
-      value = Instant.from(ta);
-    }
+    TemporalAccessor ta = CedarConstants.xsdDateTimeFormatter.parse(s);
+    value = Instant.from(ta);
   }
 
   public ProvenanceTime(Date date) {
-    if (date != null) {
-      value = date.toInstant();
-    }
+    value = date.toInstant();
   }
 
   @JsonValue

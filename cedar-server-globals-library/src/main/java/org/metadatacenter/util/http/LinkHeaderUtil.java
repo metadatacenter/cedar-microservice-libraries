@@ -2,18 +2,16 @@ package org.metadatacenter.util.http;
 
 import org.apache.hc.core5.net.URIBuilder;
 import org.metadatacenter.constant.HttpConstants;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public final class LinkHeaderUtil {
 
-  private static final Logger log = LoggerFactory.getLogger(LinkHeaderUtil.class);
 
   public static final String PARAM_OFFSET = "offset";
   public static final String PARAM_LIMIT = "limit";
@@ -72,7 +70,7 @@ public final class LinkHeaderUtil {
    * The links of a walk driven by a continuation. There is no last or previous page to name: a
    * continuation says where to carry on from, and only forwards. First is the walk begun again.
    */
-  public static Map<String, String> getContinuationLinkHeaders(String baseUrl, Integer limit, String continuation) {
+  public static Map<String, String> getContinuationLinkHeaders(String baseUrl, @Nullable Integer limit, @Nullable String continuation) {
     Map<String, String> ret = new HashMap<>();
     ret.put(HttpConstants.HEADER_LINK_TYPE_FIRST, createOneContinuationLink(baseUrl, limit, CONTINUATION_START));
     if (continuation != null) {
@@ -81,7 +79,7 @@ public final class LinkHeaderUtil {
     return ret;
   }
 
-  private static String createOneContinuationLink(String baseUrl, Integer limit, String continuation) {
+  private static String createOneContinuationLink(String baseUrl, @Nullable Integer limit, String continuation) {
     try {
       // JAX-RS encodes query spaces as +; HttpCore 5 otherwise reads them as literal plus.
       URIBuilder ub = new URIBuilder(baseUrl, StandardCharsets.UTF_8).setPlusAsBlank(true);
@@ -92,8 +90,7 @@ public final class LinkHeaderUtil {
       ub.setCharset(StandardCharsets.UTF_8);
       return ub.build().toString();
     } catch (URISyntaxException e) {
-      log.error("There was an error while creating a continuation link", e);
-      return null;
+      throw new IllegalArgumentException("No continuation link can be built on " + baseUrl, e);
     }
   }
 
@@ -112,18 +109,16 @@ public final class LinkHeaderUtil {
   }
 
   private static URI createOnePagingLink(String baseUrl, long offset, long limit) {
-    URI uri = null;
     try {
       // JAX-RS encodes query spaces as +; HttpCore 5 otherwise reads them as literal plus.
       URIBuilder ub = new URIBuilder(baseUrl, StandardCharsets.UTF_8).setPlusAsBlank(true);
       ub.setParameter(PARAM_OFFSET, String.valueOf(offset));
       ub.setParameter(PARAM_LIMIT, String.valueOf(limit));
       ub.setCharset(StandardCharsets.UTF_8);
-      uri = ub.build();
+      return ub.build();
     } catch (URISyntaxException e) {
-      log.error("There was an error while creating page link", e);
+      throw new IllegalArgumentException("No paging link can be built on " + baseUrl, e);
     }
-    return uri;
   }
 
 }

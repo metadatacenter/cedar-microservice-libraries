@@ -11,12 +11,13 @@ import org.metadatacenter.config.MongoConnection;
 import java.util.Collections;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 
 public class MongoClientFactory {
 
   private final MongoConnection mongoConnection;
 
-  private MongoClient mongoClient;
+  private @Nullable MongoClient mongoClient;
 
   static final long MIN_TEST_READ_TIMEOUT_MILLIS = 5_000;
 
@@ -67,7 +68,12 @@ public class MongoClientFactory {
     return Math.max(dependencyTimeoutMillis, MIN_TEST_READ_TIMEOUT_MILLIS);
   }
 
+  /** The client {@link #buildClient()} built. Reading it before then is a wiring defect. */
   public MongoClient getClient() {
-    return mongoClient;
+    MongoClient client = mongoClient;
+    if (client == null) {
+      throw new IllegalStateException("The Mongo client is read before it was built");
+    }
+    return client;
   }
 }
