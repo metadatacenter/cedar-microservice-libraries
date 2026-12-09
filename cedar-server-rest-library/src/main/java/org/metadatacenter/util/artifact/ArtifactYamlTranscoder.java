@@ -64,7 +64,7 @@ public final class ArtifactYamlTranscoder {
   @FunctionalInterface
   public interface TemplateResolver {
     /** The template's JSON, or null when this server holds no template under that IRI. */
-    JsonNode templateFor(String templateIri) throws IOException;
+    @Nullable JsonNode templateFor(String templateIri) throws IOException;
   }
 
 

@@ -94,8 +94,12 @@ public final class ProvenanceNameUtil {
   public static void addProvenanceDisplayNames(InclusionSubgraphResponse treeResponse) {
     Map<String, InclusionSubgraphElement> elements = treeResponse.getElements();
     Map<String, InclusionSubgraphTemplate> templates = treeResponse.getTemplates();
-    addProvenanceDisplayNamesToElements(elements.values());
-    addProvenanceDisplayNamesToTemplates(templates.values());
+    if (elements != null) {
+      addProvenanceDisplayNamesToElements(elements.values());
+    }
+    if (templates != null) {
+      addProvenanceDisplayNamesToTemplates(templates.values());
+    }
   }
 
   private static void addProvenanceDisplayNamesToTemplates(Collection<InclusionSubgraphTemplate> templates) {

@@ -26,9 +26,9 @@ public interface TemplateInstanceService<K, T> {
 
   List<T> findAllTemplateInstances() throws IOException;
 
-  List<T> findAllTemplateInstances(List<String> fieldNames, FieldNameInEx includeExclude) throws IOException;
+  List<T> findAllTemplateInstances(@Nullable List<String> fieldNames, FieldNameInEx includeExclude) throws IOException;
 
-  List<T> findAllTemplateInstances(Integer limit, Integer offset, List<String> fieldNames, FieldNameInEx
+  List<T> findAllTemplateInstances(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldNames, FieldNameInEx
       includeExclude) throws IOException;
 
   @Nullable T findTemplateInstance(K templateInstanceId) throws IOException;

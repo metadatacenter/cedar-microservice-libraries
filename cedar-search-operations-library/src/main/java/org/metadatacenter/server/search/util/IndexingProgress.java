@@ -177,7 +177,7 @@ public final class IndexingProgress {
    * the reading a deadline should be taken against rather than elapsed time: an eight-hour rebuild is
    * healthy, and an eight-minute one that has not moved since minute two is not.
    */
-  public @Nullable Instant getLastUpdatedAt() {
+  public Instant getLastUpdatedAt() {
     return lastUpdatedAt;
   }
 

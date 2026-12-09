@@ -127,8 +127,8 @@ public class NodeSearchingService extends AbstractSearchingService {
     return searchWorker.findAllValuesForField("cid", mainQuery);
   }
 
-  public FolderServerNodeListResponse search(CedarRequestContext rctx, String query, String id, List<String> resourceTypes,
-                                             ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, String categoryId,
+  public FolderServerNodeListResponse search(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                             ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId,
                                              List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                              SearchSharingFilter sharing) throws CedarProcessingException {
     try {
@@ -145,9 +145,9 @@ public class NodeSearchingService extends AbstractSearchingService {
     }
   }
 
-  public FolderServerNodeListResponse searchDeep(CedarRequestContext rctx, String query, String id, List<String> resourceTypes,
+  public FolderServerNodeListResponse searchDeep(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
                                                  ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
-                                                 String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                                 @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                                  SearchSharingFilter sharing) throws CedarProcessingException {
     try {
       SearchResponseResult searchResult = permissionEnabledSearchWorker.searchDeep(rctx, query, resourceTypes, version, publicationStatus,
@@ -168,10 +168,10 @@ public class NodeSearchingService extends AbstractSearchingService {
    * counted when the walk starts and carried from page to page after that, so every page of one walk
    * reports the same one.
    */
-  public DeepSearchPageResponse searchDeepPage(CedarRequestContext rctx, String query, String id, List<String> resourceTypes,
+  public DeepSearchPageResponse searchDeepPage(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
                                                ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
-                                               String categoryId, List<String> sortList, int limit, long rowsSeen,
-                                               long knownTotalCount, String pointInTimeId, Object[] searchAfter,
+                                               @Nullable String categoryId, List<String> sortList, int limit, long rowsSeen,
+                                               long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
                                                String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarException {
     try {
       DeepSearchPage page = permissionEnabledSearchWorker.searchDeepPage(rctx, query, resourceTypes, version,
@@ -208,9 +208,9 @@ public class NodeSearchingService extends AbstractSearchingService {
     return permissions;
   }
 
-  private FolderServerNodeListResponse assembleResponse(CedarRequestContext rctx, SearchResponseResult searchResult, String query, String id,
+  private FolderServerNodeListResponse assembleResponse(CedarRequestContext rctx, SearchResponseResult searchResult, @Nullable String query, @Nullable String id,
                                                         List<String> resourceTypes, ResourceVersionFilter version,
-                                                        ResourcePublicationStatusFilter publicationStatus, String categoryId, List<String> sortList
+                                                        ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList
       , int limit, int offset, String absoluteUrl) {
     try (var phase = SearchPhaseEvent.start("assemble", searchResult.getHits().size())) {
       List<FolderServerResourceExtract> resources = new ArrayList<>();

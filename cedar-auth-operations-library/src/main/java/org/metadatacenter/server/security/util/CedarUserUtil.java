@@ -1,5 +1,6 @@
 package org.metadatacenter.server.security.util;
 
+import org.jspecify.annotations.Nullable;
 import org.apache.commons.codec.binary.Hex;
 import org.metadatacenter.config.BlueprintUIPreferences;
 import org.metadatacenter.config.BlueprintUserProfile;
@@ -23,7 +24,7 @@ public class CedarUserUtil {
   }
 
   public static CedarUser createUserFromBlueprint(BlueprintUserProfile blueprintProfile, CedarUserRepresentation ur, CedarSuperRole superRole,
-                                                  CedarConfig cedarConfig, String username) {
+                                                  CedarConfig cedarConfig, @Nullable String username) {
     BlueprintUIPreferences uiPref = blueprintProfile.getUiPreferences();
 
     CedarUser user = new CedarUser();

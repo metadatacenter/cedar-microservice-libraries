@@ -53,13 +53,13 @@ public final class ArtifactServiceClient {
     return put(url, context, content, context.getIfMatchHeader());
   }
 
-  public ClassicHttpResponse put(String url, CedarRequestContext context, String content, String ifMatch)
+  public ClassicHttpResponse put(String url, CedarRequestContext context, String content, @Nullable String ifMatch)
       throws CedarProcessingException {
     return execute(url, Request.put(url).bodyString(content, ContentType.APPLICATION_JSON), Method.PUT, ifMatch, context,
         HttpTimeouts.INTERACTIVE);
   }
 
-  public ClassicHttpResponse delete(String url, CedarRequestContext context, String ifMatch)
+  public ClassicHttpResponse delete(String url, CedarRequestContext context, @Nullable String ifMatch)
       throws CedarProcessingException {
     return execute(url, Request.delete(url), Method.DELETE, ifMatch, context, HttpTimeouts.INTERACTIVE);
   }

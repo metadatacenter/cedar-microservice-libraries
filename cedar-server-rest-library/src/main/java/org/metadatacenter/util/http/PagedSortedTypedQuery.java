@@ -181,11 +181,19 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
     }
   }
 
-  public @Nullable ResourceVersionFilter getVersion() {
+  /** The version filter. Validation always sets it, to ALL when the request names none. */
+  public ResourceVersionFilter getVersion() {
+    if (version == null) {
+      throw new IllegalStateException("The version filter is read before the query was validated");
+    }
     return version;
   }
 
-  public @Nullable ResourcePublicationStatusFilter getPublicationStatus() {
+  /** The publication-status filter. Validation always sets it, to ALL when the request names none. */
+  public ResourcePublicationStatusFilter getPublicationStatus() {
+    if (publicationStatus == null) {
+      throw new IllegalStateException("The publication-status filter is read before the query was validated");
+    }
     return publicationStatus;
   }
 

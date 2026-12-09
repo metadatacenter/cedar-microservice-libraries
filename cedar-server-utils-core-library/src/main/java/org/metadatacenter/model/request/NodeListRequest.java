@@ -1,5 +1,6 @@
 package org.metadatacenter.model.request;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
 import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
@@ -21,11 +22,11 @@ public class NodeListRequest {
   private int limit;
   private int offset;
   private List<String> sort;
-  private String q;
-  private String id;
-  private String categoryId;
-  private String mode;
-  private String isBasedOn;
+  private @Nullable String q;
+  private @Nullable String id;
+  private @Nullable String categoryId;
+  private @Nullable String mode;
+  private @Nullable String isBasedOn;
 
   public List<CedarResourceType> getResourceTypes() {
     return resourceTypes;
@@ -75,43 +76,43 @@ public class NodeListRequest {
     this.sort = sort;
   }
 
-  public String getQ() {
+  public @Nullable String getQ() {
     return q;
   }
 
-  public void setQ(String q) {
+  public void setQ(@Nullable String q) {
     this.q = q;
   }
 
-  public String getId() {
+  public @Nullable String getId() {
     return id;
   }
 
-  public void setId(String id) {
+  public void setId(@Nullable String id) {
     this.id = id;
   }
 
-  public String getIsBasedOn() {
+  public @Nullable String getIsBasedOn() {
     return isBasedOn;
   }
 
-  public void setIsBasedOn(String isBasedOn) {
+  public void setIsBasedOn(@Nullable String isBasedOn) {
     this.isBasedOn = isBasedOn;
   }
 
-  public String getCategoryId() {
+  public @Nullable String getCategoryId() {
     return categoryId;
   }
 
-  public void setCategoryId(String categoryId) {
+  public void setCategoryId(@Nullable String categoryId) {
     this.categoryId = categoryId;
   }
 
-  public String getMode() {
+  public @Nullable String getMode() {
     return mode;
   }
 
-  public void setMode(String mode) {
+  public void setMode(@Nullable String mode) {
     this.mode = mode;
   }
 }

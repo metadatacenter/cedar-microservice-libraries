@@ -15,7 +15,7 @@ public interface TemplateFieldService<K, T> {
     throw new UnsupportedOperationException("The implementation must return the revision assigned by insertion");
   }
 
-  List<T> findAllTemplateFields(Integer limit, Integer offset, List<String> fieldName, FieldNameInEx includeExclude)
+  List<T> findAllTemplateFields(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldName, FieldNameInEx includeExclude)
       throws IOException;
 
   @Nullable T findTemplateField(String templateFieldId) throws IOException;

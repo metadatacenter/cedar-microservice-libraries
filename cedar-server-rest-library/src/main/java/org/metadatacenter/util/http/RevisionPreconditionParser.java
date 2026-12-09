@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.server.RevisionPrecondition;
 
 import java.util.ArrayList;
@@ -25,7 +26,7 @@ public final class RevisionPreconditionParser {
    * A blank field is absent too, since no entity tag is blank. Every write that replaces or deletes a
    * revisioned resource asked this in a copy of its own, and answers 428 when it holds.
    */
-  public static boolean isAbsent(String ifMatch) {
+  public static boolean isAbsent(@Nullable String ifMatch) {
     return ifMatch == null || ifMatch.isBlank();
   }
 

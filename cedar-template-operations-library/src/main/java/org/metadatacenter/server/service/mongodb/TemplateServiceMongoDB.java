@@ -43,12 +43,12 @@ public class TemplateServiceMongoDB extends GenericTemplateServiceMongoDB<String
   }
 
   @Override
-  public List<JsonNode> findAllTemplates(List<String> fieldNames, FieldNameInEx includeExclude) throws IOException {
+  public List<JsonNode> findAllTemplates(@Nullable List<String> fieldNames, FieldNameInEx includeExclude) throws IOException {
     return templateDao.findAll(fieldNames, includeExclude);
   }
 
   @Override
-  public List<JsonNode> findAllTemplates(Integer limit, Integer offset, List<String> fieldNames, FieldNameInEx
+  public List<JsonNode> findAllTemplates(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldNames, FieldNameInEx
       includeExclude) throws IOException {
     return templateDao.findAll(limit, offset, fieldNames, includeExclude);
   }

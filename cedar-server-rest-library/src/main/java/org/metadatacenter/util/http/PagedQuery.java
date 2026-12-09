@@ -65,7 +65,7 @@ public class PagedQuery {
    * page-number parameter. Without them, an undeclared {@code page} would be ignored and the request
    * answered from offset 0, as though it had asked for the first page.
    */
-  public PagedQuery queryParameters(Map<String, List<String>> queryParameters) {
+  public PagedQuery queryParameters(@Nullable Map<String, List<String>> queryParameters) {
     this.queryParameters = queryParameters;
     return this;
   }

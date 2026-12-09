@@ -1,5 +1,6 @@
 package org.metadatacenter.model.request.inclusionsubgraph;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -19,9 +20,9 @@ public class InclusionSubgraphRequest {
   @JsonProperty("@id")
   private String id;
 
-  private Map<String, InclusionSubgraphElement> elements;
+  private @Nullable Map<String, InclusionSubgraphElement> elements;
 
-  private Map<String, InclusionSubgraphTemplate> templates;
+  private @Nullable Map<String, InclusionSubgraphTemplate> templates;
 
   public String getId() {
     return id;
@@ -31,19 +32,19 @@ public class InclusionSubgraphRequest {
     this.id = id;
   }
 
-  public Map<String, InclusionSubgraphElement> getElements() {
+  public @Nullable Map<String, InclusionSubgraphElement> getElements() {
     return elements;
   }
 
-  public void setElements(Map<String, InclusionSubgraphElement> elements) {
+  public void setElements(@Nullable Map<String, InclusionSubgraphElement> elements) {
     this.elements = elements;
   }
 
-  public Map<String, InclusionSubgraphTemplate> getTemplates() {
+  public @Nullable Map<String, InclusionSubgraphTemplate> getTemplates() {
     return templates;
   }
 
-  public void setTemplates(Map<String, InclusionSubgraphTemplate> templates) {
+  public void setTemplates(@Nullable Map<String, InclusionSubgraphTemplate> templates) {
     this.templates = templates;
   }
 }

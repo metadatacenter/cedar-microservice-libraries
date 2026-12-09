@@ -21,12 +21,12 @@ import org.metadatacenter.operation.CedarOperationDescriptor;
  */
 public class CedarAssertionException extends CedarException {
 
-  public CedarAssertionException(String message) {
+  public CedarAssertionException(@Nullable String message) {
     super(message);
     errorPack.status(CedarResponseStatus.BAD_REQUEST);
   }
 
-  public CedarAssertionException(String message, Exception sourceException) {
+  public CedarAssertionException(@Nullable String message, Exception sourceException) {
     super(message, sourceException);
     errorPack.status(CedarResponseStatus.BAD_REQUEST);
   }

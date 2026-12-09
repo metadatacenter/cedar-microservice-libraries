@@ -17,9 +17,9 @@ public interface TemplateElementService<K, T> {
 
   List<T> findAllTemplateElements() throws IOException;
 
-  List<T> findAllTemplateElements(List<String> fieldName, FieldNameInEx includeExclude) throws IOException;
+  List<T> findAllTemplateElements(@Nullable List<String> fieldName, FieldNameInEx includeExclude) throws IOException;
 
-  List<T> findAllTemplateElements(Integer limit, Integer offset, List<String> fieldName, FieldNameInEx
+  List<T> findAllTemplateElements(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldName, FieldNameInEx
       includeExclude) throws IOException;
 
   @Nullable T findTemplateElement(K templateElementId) throws IOException;

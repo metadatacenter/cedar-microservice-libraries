@@ -42,7 +42,7 @@ public class InclusionSubgraphElement extends InclusionSubgraphNode {
     return elements;
   }
 
-  public void setElements(Map<String, InclusionSubgraphElement> elements) {
+  public void setElements(@Nullable Map<String, InclusionSubgraphElement> elements) {
     this.elements = elements;
   }
 
@@ -50,7 +50,7 @@ public class InclusionSubgraphElement extends InclusionSubgraphNode {
     return templates;
   }
 
-  public void setTemplates(Map<String, InclusionSubgraphTemplate> templates) {
+  public void setTemplates(@Nullable Map<String, InclusionSubgraphTemplate> templates) {
     this.templates = templates;
   }
 }
