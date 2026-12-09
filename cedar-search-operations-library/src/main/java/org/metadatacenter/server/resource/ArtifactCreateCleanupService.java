@@ -23,6 +23,7 @@ public final class ArtifactCreateCleanupService implements AutoCloseable {
   private final UserService users;
   private final ArtifactCreateCleanupOutbox outbox;
   private ScheduledExecutorService executor;
+  private ScheduledFuture<?> relayTask;
 
   public ArtifactCreateCleanupService(CedarConfig config, UserService users) {
     this.config=config; this.users=users; this.outbox=new ArtifactCreateCleanupOutbox(config);
@@ -102,12 +103,13 @@ public final class ArtifactCreateCleanupService implements AutoCloseable {
     executor=Executors.newSingleThreadScheduledExecutor(r -> {
       var thread=new Thread(r,"artifact-create-cleanup-relay"); thread.setDaemon(true); return thread;
     });
-    executor.scheduleWithFixedDelay(() -> {
+    relayTask=executor.scheduleWithFixedDelay(() -> {
       try { resume(); } catch(Exception failure) { log.warn("Create cleanup relay failed",failure); }
     },5,5,TimeUnit.SECONDS);
   }
 
   @Override public synchronized void close() {
+    if(relayTask!=null) { relayTask.cancel(false); relayTask=null; }
     if(executor!=null) executor.shutdownNow();
     outbox.close();
   }

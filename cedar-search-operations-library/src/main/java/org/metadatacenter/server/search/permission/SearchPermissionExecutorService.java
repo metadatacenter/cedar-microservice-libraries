@@ -116,7 +116,7 @@ public class SearchPermissionExecutorService implements AutoCloseable {
     List<CedarFilesystemResourceId> distinct = new ArrayList<>(new LinkedHashSet<>(resourceIds));
     var completion = new java.util.concurrent.ExecutorCompletionService<NodeIndexingService.PermissionProjection>(projectionWorkers);
     var pending = distinct.iterator();
-    java.util.Set<java.util.concurrent.Future<NodeIndexingService.PermissionProjection>> started = new java.util.HashSet<>();
+    var started = new java.util.IdentityHashMap<java.util.concurrent.Future<NodeIndexingService.PermissionProjection>, Boolean>();
     List<NodeIndexingService.PermissionProjection> prepared = new ArrayList<>();
     List<java.util.concurrent.Future<Void>> writes = new ArrayList<>();
     int active = 0;
@@ -125,7 +125,7 @@ public class SearchPermissionExecutorService implements AutoCloseable {
       while (pending.hasNext() || active > 0) {
         while (failure == null && active < 8 && pending.hasNext()) {
           var id = pending.next();
-          started.add(completion.submit(() -> projectOne(id, true)));
+          started.put(completion.submit(() -> projectOne(id, true)), Boolean.TRUE);
           active++;
         }
         if (active == 0) break;
@@ -160,7 +160,7 @@ public class SearchPermissionExecutorService implements AutoCloseable {
       }
       if (failure != null) throw new CedarProcessingException(failure);
     } catch (InterruptedException e) {
-      for (var future : started) future.cancel(true);
+      for (var future : started.keySet()) future.cancel(true);
       for (var write : writes) write.cancel(true);
       Thread.currentThread().interrupt();
       throw new CedarProcessingException(e);

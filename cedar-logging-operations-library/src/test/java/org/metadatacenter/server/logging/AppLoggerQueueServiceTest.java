@@ -25,8 +25,10 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The application log queue against a real Redis.
@@ -184,6 +186,35 @@ class AppLoggerQueueServiceTest {
     } finally {
       filtered.close();
     }
+  }
+
+  /** A batch is claimed and acknowledged in one round trip each, in queue order, and nothing is lost between them. */
+  @Test
+  void aBatchIsClaimedInOrderAndAcknowledgedTogether() throws Exception {
+    for (int i = 1; i <= 5; i++) {
+      appLogQueue.enqueueEvent(message("m-" + i));
+    }
+    appLogQueue.initializeBlockingQueue();
+
+    List<String> claimed = appLogQueue.claimAvailableMessages(3);
+
+    assertEquals(List.of("m-1", "m-2", "m-3"), globalIds(claimed));
+    assertEquals(3, appLogQueue.inFlightCount());
+    assertEquals(2, appLogQueue.messageCount());
+    assertEquals(List.of("m-4", "m-5"), globalIds(appLogQueue.claimAvailableMessages(10)), "a short queue gives what it has");
+    assertEquals(List.of(), appLogQueue.claimAvailableMessages(10));
+
+    assertTrue(appLogQueue.acknowledgeAll(claimed));
+    assertEquals(2, appLogQueue.inFlightCount(), "only the acknowledged messages leave the processing list");
+    assertFalse(appLogQueue.acknowledgeAll(claimed), "a batch no longer in flight is not acknowledged twice");
+  }
+
+  private static List<String> globalIds(List<String> rawMessages) throws Exception {
+    List<String> ids = new ArrayList<>();
+    for (String raw : rawMessages) {
+      ids.add(JsonMapper.STRICT_MAPPER.readValue(raw, AppLogMessage.class).getGlobalRequestId());
+    }
+    return ids;
   }
 
   /**

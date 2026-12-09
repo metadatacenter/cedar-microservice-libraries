@@ -210,4 +210,43 @@ class IndexingProgressTest {
 
     assertEquals(10_000, progress.snapshot().processed());
   }
+
+  @Test
+  void concurrentAdvancesDoNotLoseCounts() throws Exception {
+    int workers = 4;
+    int perWorker = 5_000;
+    progress.enterPhase(IndexingPhase.INDEXING);
+    progress.setTotal((long) workers * perWorker);
+    progress.setTotalByType(Map.of(CedarResourceType.INSTANCE, (long) workers * perWorker));
+    CountDownLatch ready = new CountDownLatch(workers);
+    CountDownLatch start = new CountDownLatch(1);
+    Thread[] threads = new Thread[workers];
+    for (int w = 0; w < workers; w++) {
+      threads[w] = new Thread(() -> {
+        ready.countDown();
+        try {
+          if (!start.await(5, TimeUnit.SECONDS)) {
+            return;
+          }
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+        for (int i = 0; i < perWorker; i++) {
+          progress.advance(CedarResourceType.INSTANCE);
+        }
+      });
+      threads[w].start();
+    }
+    assertTrue(ready.await(5, TimeUnit.SECONDS));
+    start.countDown();
+    for (Thread thread : threads) {
+      thread.join(10_000);
+      assertFalse(thread.isAlive());
+    }
+
+    IndexingProgress.Snapshot snapshot = progress.snapshot();
+    assertEquals((long) workers * perWorker, snapshot.processed());
+    assertEquals(Map.of("instance", (long) workers * perWorker), snapshot.processedByType());
+  }
 }

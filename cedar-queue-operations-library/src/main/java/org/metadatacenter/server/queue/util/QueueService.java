@@ -21,6 +21,10 @@ public abstract class QueueService {
   // the suffixes itself would drift from the queues it is reporting on.
   public static final String DEAD_LETTER_SUFFIX = "-dead-letter";
   public static final String PROCESSING_SUFFIX = "-processing";
+  // Counters of the messages a capped queue refused, kept in Redis beside the queue so that every
+  // service's refusals add up in one place the Monitor can read. Only the application log is capped.
+  public static final String SHED_SUFFIX = "-shed";
+  public static final String DEAD_LETTER_SHED_SUFFIX = DEAD_LETTER_SUFFIX + SHED_SUFFIX;
 
   // Queue writes can happen on request threads. Keep Redis as a small bulkhead and, critically, put
   // a deadline on borrowing from it: the Jedis defaults are eight connections, blocking enabled and

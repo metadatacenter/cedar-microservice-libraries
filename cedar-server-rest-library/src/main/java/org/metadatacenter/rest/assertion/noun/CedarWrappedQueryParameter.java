@@ -28,7 +28,7 @@ public class CedarWrappedQueryParameter extends CedarParameterNoun {
 
   @Override
   public String stringValue() {
-    if (wrapped != null && wrapped.isPresent() && wrapped.get() != null) {
+    if (wrapped != null && wrapped.isPresent()) {
       return getStringValue();
     } else {
       return null;
@@ -37,7 +37,7 @@ public class CedarWrappedQueryParameter extends CedarParameterNoun {
 
   @Override
   public boolean booleanValue() {
-    if (wrapped != null && wrapped.isPresent() && wrapped.get() != null) {
+    if (wrapped != null && wrapped.isPresent()) {
       return "true".equals(getStringValue());
     } else {
       return false;
@@ -54,12 +54,12 @@ public class CedarWrappedQueryParameter extends CedarParameterNoun {
 
   @Override
   public boolean isNull() {
-    return isMissing() || wrapped.get() == null;
+    return isMissing();
   }
 
   @Override
   public boolean isPresentAndNull() {
-    return wrapped != null && wrapped.isPresent() && wrapped.get() == null;
+    return false;
   }
 
   @Override

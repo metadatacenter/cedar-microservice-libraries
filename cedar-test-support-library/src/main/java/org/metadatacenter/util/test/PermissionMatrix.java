@@ -118,7 +118,7 @@ public final class PermissionMatrix {
     } else {
       builder.method(row.verb, HttpRequest.BodyPublishers.noBody());
     }
-    row.headers.forEach(builder::header);
+    row.headers.forEach(builder::setHeader);
     HttpResponse<String> response = TestHttpClient.send(builder.build());
     return response.statusCode();
   }

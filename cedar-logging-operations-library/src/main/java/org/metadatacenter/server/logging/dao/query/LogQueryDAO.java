@@ -1,6 +1,7 @@
 package org.metadatacenter.server.logging.dao.query;
 
 import io.dropwizard.hibernate.AbstractDAO;
+import java.nio.charset.StandardCharsets;
 import org.hibernate.SessionFactory;
 import org.hibernate.query.NativeQuery;
 import org.metadatacenter.server.logging.dao.LogSqlTime;
@@ -387,6 +388,26 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
    * under the same globalRequestId, that request's DB time is counted against each of them.
    */
   public QueryResult dbTimeShare(Instant from, Instant to, int limit) {
+    return dbTimeShare(from, to, limit, 0);
+  }
+
+  public long countDbTimeShare(Instant from, Instant to) {
+    String sql =
+        "SELECT COUNT(*) FROM ("
+            + "SELECT CONCAT(COALESCE(r.className,'?'),'.',COALESCE(r.methodName,'?')) AS h, "
+            + "r.systemComponentName AS c "
+            + "FROM log_request r "
+            + "WHERE r.requestTime >= :from AND r.requestTime < :to "
+            + "GROUP BY h, c"
+            + ") t";
+    NativeQuery<?> query = currentSession().createNativeQuery(sql);
+    query.setParameter("from", LogSqlTime.bind(from));
+    query.setParameter("to", LogSqlTime.bind(to));
+    Object single = query.getSingleResult();
+    return single instanceof Number n ? n.longValue() : 0L;
+  }
+
+  public QueryResult dbTimeShare(Instant from, Instant to, int limit, int offset) {
     String sql =
         "SELECT CONCAT(COALESCE(r.className,'?'),'.',COALESCE(r.methodName,'?')) AS h, "
             + "r.systemComponentName AS c, COUNT(*) AS n, SUM(r.handlerDuration) AS hd, "
@@ -397,12 +418,13 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
             + "  GROUP BY globalRequestId, systemComponentName"
             + ") q ON q.globalRequestId = r.globalRequestId AND q.systemComponentName = r.systemComponentName "
             + "WHERE r.requestTime >= :from AND r.requestTime < :to "
-            + "GROUP BY h, c ORDER BY hd DESC LIMIT :lim";
+            + "GROUP BY h, c ORDER BY hd DESC LIMIT :lim OFFSET :off";
 
     NativeQuery<?> query = currentSession().createNativeQuery(sql);
     query.setParameter("from", LogSqlTime.bind(from));
     query.setParameter("to", LogSqlTime.bind(to));
     query.setParameter("lim", limit);
+    query.setParameter("off", offset);
 
     long started = System.nanoTime();
     List<?> raw = query.getResultList();
@@ -478,7 +500,7 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
       return b.stripTrailingZeros().scale() <= 0 ? (Object) b.longValue() : (Object) b.doubleValue();
     }
     if (o instanceof byte[] b) {
-      return new String(b);
+      return new String(b, StandardCharsets.UTF_8);
     }
     return o;
   }

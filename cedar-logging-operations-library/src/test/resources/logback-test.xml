@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Without a configuration, logback sent this module's DEBUG lines to the console: every SQL
+  statement Hibernate issued, its flush and transaction events, and the environment lookups. The
+  schema it creates names a FAILED status, so a search of the build log for failures matched a
+  passing test. No test here reads a logger's events.
+-->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

@@ -209,7 +209,7 @@ class PagedQueryValidationTest {
     CedarAssertionException error = assertThrows(CedarAssertionException.class,
         () -> typedQuery().publicationStatus(Optional.of(value)).validate());
     assertBadRequest(error);
-    assertEquals(value, error.getErrorPack().getParameters().get("publicationStatus"));
+    assertEquals(value, error.getErrorPack().getParameters().get("publication_status"));
   }
 
   @Test
@@ -262,7 +262,7 @@ class PagedQueryValidationTest {
   @ParameterizedTest
   @ValueSource(strings = {"", " ", "\n"})
   void rejectsBlankCategorySelector(String value) {
-    assertSearchBadRequest(q -> q.categoryId(Optional.of(value)), "categoryId", value);
+    assertSearchBadRequest(q -> q.categoryId(Optional.of(value)), "category_id", value);
   }
 
   @ParameterizedTest
@@ -276,7 +276,7 @@ class PagedQueryValidationTest {
   @ParameterizedTest
   @ValueSource(strings = {"", " ", "\r\n"})
   void rejectsBlankMode(String value) {
-    assertSearchBadRequest(q -> q.mode(Optional.of(value)), "modeInput", value);
+    assertSearchBadRequest(q -> q.mode(Optional.of(value)), "mode", value);
   }
 
   @ParameterizedTest
@@ -291,7 +291,7 @@ class PagedQueryValidationTest {
   @ParameterizedTest
   @ValueSource(strings = {"", " ", "not-a-url", "/templates/1", "repo.example/templates/1"})
   void rejectsMalformedIsBasedOnSelector(String value) {
-    assertSearchBadRequest(q -> q.isBasedOn(Optional.of(value)), "template_id", value);
+    assertSearchBadRequest(q -> q.isBasedOn(Optional.of(value)), "is_based_on", value);
   }
 
   @Test

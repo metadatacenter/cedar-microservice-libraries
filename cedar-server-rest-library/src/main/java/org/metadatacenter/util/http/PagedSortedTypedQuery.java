@@ -165,17 +165,17 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
     } else {
       String publicationStatusString = publicationStatusInput.get();
       if (publicationStatusString.isEmpty()) {
-        throw new CedarAssertionException("If present, 'publicationStatus' must be one of the following:" +
+        throw new CedarAssertionException("If present, 'publication_status' must be one of the following:" +
             ResourcePublicationStatusFilter.getValidValues())
             .badRequest()
-            .parameter("publicationStatus", publicationStatusString);
+            .parameter("publication_status", publicationStatusString);
       }
       publicationStatus = ResourcePublicationStatusFilter.forValue(publicationStatusString);
       if (publicationStatus == null) {
-        throw new CedarAssertionException("Invalid value for 'publicationStatus'! Must be one of the following:" +
+        throw new CedarAssertionException("Invalid value for 'publication_status'! Must be one of the following:" +
             ResourcePublicationStatusFilter.getValidValues())
             .badRequest()
-            .parameter("publicationStatus", publicationStatusString);
+            .parameter("publication_status", publicationStatusString);
       }
     }
   }

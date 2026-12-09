@@ -20,7 +20,6 @@ public class FolderServerFolder extends FileSystemResource implements ResourceWi
 
   private FolderDataGroup folderDataGroup;
   private String homeOf;
-  private NodeSharePermission everybodyPermission;
 
   public FolderServerFolder() {
     super(CedarResourceType.FOLDER);

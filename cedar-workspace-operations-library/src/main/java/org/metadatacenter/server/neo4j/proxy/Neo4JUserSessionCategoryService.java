@@ -201,7 +201,6 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
 
   @Override
   public List<CedarCategoryId> getAttachedCategoryIds(CedarArtifactId artifactId) {
-    List<List<FolderServerCategoryExtract>> categoriesList = new ArrayList<>();
     FileSystemResource artifact = proxies.artifact().findArtifactById(artifactId);
     if (artifact != null) {
       return proxies.category().getCategoryIds(artifactId);
