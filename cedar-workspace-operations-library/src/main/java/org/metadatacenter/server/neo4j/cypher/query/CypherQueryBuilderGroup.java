@@ -94,8 +94,17 @@ public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
         + " RETURN group AS resource, coalesce(group._cedarRevision, 1) AS revision";
   }
 
+  /**
+   * Takes the group's write lock for the rest of the transaction and returns its revision.
+   * <p>
+   * The lock comes from a constant write, for the reason
+   * {@link CypherQueryBuilderCategory#lockCategoryRevision()} gives: a delete would otherwise
+   * deadlock with every writer queued behind it.
+   */
   public static String lockGroupRevision() {
     return " MATCH (group:<LABEL.GROUP> {<PROP.ID>:{<PH.ID>}})"
+        + " SET group._cedarLock = true"
+        + " REMOVE group._cedarLock"
         + " SET group._cedarRevision = coalesce(group._cedarRevision, 1)"
         + " RETURN group._cedarRevision AS revision";
   }

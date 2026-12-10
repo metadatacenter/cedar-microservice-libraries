@@ -74,8 +74,17 @@ public class CypherQueryBuilderFolder extends AbstractCypherQueryBuilder {
         + " RETURN folder AS resource, coalesce(folder._cedarRevision, 1) AS revision";
   }
 
+  /**
+   * Takes the folder's write lock for the rest of the transaction and returns its revision.
+   * <p>
+   * The lock comes from a constant write, for the reason
+   * {@link CypherQueryBuilderCategory#lockCategoryRevision()} gives: a delete would otherwise
+   * deadlock with every writer queued behind it.
+   */
   public static String lockFolderRevision() {
     return " MATCH (folder:<LABEL.FOLDER> {<PROP.ID>:{<PH.ID>}})"
+        + " SET folder._cedarLock = true"
+        + " REMOVE folder._cedarLock"
         + " SET folder._cedarRevision = coalesce(folder._cedarRevision, 1)"
         + " RETURN folder._cedarRevision AS revision";
   }

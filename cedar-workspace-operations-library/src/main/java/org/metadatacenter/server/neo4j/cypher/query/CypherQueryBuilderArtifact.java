@@ -136,8 +136,17 @@ public class CypherQueryBuilderArtifact extends AbstractCypherQueryBuilder {
         " RETURN artifact AS resource, coalesce(artifact._cedarRevision, 1) AS revision";
   }
 
+  /**
+   * Takes the artifact's write lock for the rest of the transaction and returns its revision.
+   * <p>
+   * The lock comes from a constant write, for the reason
+   * {@link CypherQueryBuilderCategory#lockCategoryRevision()} gives: a delete would otherwise
+   * deadlock with every writer queued behind it.
+   */
   public static String lockArtifactRevision() {
     return " MATCH (artifact:<LABEL.ARTIFACT> {<PROP.ID>:{<PH.ID>}})" +
+        " SET artifact._cedarLock = true" +
+        " REMOVE artifact._cedarLock" +
         " SET artifact._cedarRevision = coalesce(artifact._cedarRevision, 1)" +
         " RETURN artifact._cedarRevision AS revision";
   }
