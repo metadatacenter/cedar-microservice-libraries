@@ -3,6 +3,7 @@ package org.metadatacenter.server.neo4j.cypher.query;
 import org.metadatacenter.id.CedarCategoryId;
 import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
+import org.jspecify.annotations.Nullable;
 
 public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
 
@@ -12,7 +13,7 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
         " RETURN category";
   }
 
-  public static String createCategory(CedarCategoryId parentCategoryId, CedarUserId userId) {
+  public static String createCategory(@Nullable CedarCategoryId parentCategoryId, CedarUserId userId) {
     StringBuilder sb = new StringBuilder();
     sb.append(" CREATE (category:<COMPOSEDLABEL.CATEGORY> {");
     // BaseDataGroup

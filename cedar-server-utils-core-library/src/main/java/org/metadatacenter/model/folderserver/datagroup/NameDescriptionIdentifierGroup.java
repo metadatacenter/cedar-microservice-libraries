@@ -6,6 +6,7 @@ public class NameDescriptionIdentifierGroup {
   private String description;
   private String identifier;
 
+  @SuppressWarnings("NullAway.Init")
   public NameDescriptionIdentifierGroup() {
   }
 

@@ -6,6 +6,7 @@ public class PreviousVersionGroup {
 
   protected CedarUntypedSchemaArtifactId previousVersion;
 
+  @SuppressWarnings("NullAway.Init")
   public PreviousVersionGroup() {
   }
 

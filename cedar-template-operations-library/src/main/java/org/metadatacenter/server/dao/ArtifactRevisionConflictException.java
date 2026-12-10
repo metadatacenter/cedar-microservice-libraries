@@ -1,5 +1,7 @@
 package org.metadatacenter.server.dao;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The store moved on between the caller's read and its write. Either a revision-qualified replacement
  * or deletion matched nothing, or an insert of an identifier the read found absent was rejected by the
@@ -19,7 +21,7 @@ public class ArtifactRevisionConflictException extends RuntimeException {
   }
 
   /** For a refusal that says more precisely than these why the write could not be applied. */
-  protected ArtifactRevisionConflictException(String message, Throwable cause) {
+  protected ArtifactRevisionConflictException(String message, @Nullable Throwable cause) {
     super(message, cause);
   }
 }

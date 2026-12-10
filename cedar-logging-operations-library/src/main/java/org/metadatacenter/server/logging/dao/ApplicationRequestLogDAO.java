@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
+import org.jspecify.annotations.Nullable;
 
 public class ApplicationRequestLogDAO extends AbstractDAO<ApplicationRequestLog> {
 
@@ -35,7 +36,7 @@ public class ApplicationRequestLogDAO extends AbstractDAO<ApplicationRequestLog>
   }
 
   /** A fragment can arrive first; all writers serialize on the same skeleton row. */
-  public ApplicationRequestLog lockOrCreate(String localRequestId, boolean alreadyCreated) {
+  public ApplicationRequestLog lockOrCreate(@Nullable String localRequestId, boolean alreadyCreated) {
     // claimEvent owns the request receipt lock. Once its raw row was pruned, a newly arriving
     // exception may acknowledge its phase but must not create an incomplete replacement row.
     if (!alreadyCreated) {

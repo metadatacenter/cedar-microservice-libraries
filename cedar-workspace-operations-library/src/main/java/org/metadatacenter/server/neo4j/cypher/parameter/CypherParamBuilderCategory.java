@@ -14,10 +14,11 @@ import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import java.time.Instant;
 import java.util.Map;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public class CypherParamBuilderCategory extends AbstractCypherParamBuilder {
 
-  public static CypherParameters createCategory(CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName, String categoryDescription, String categoryIdentifier,
+  public static CypherParameters createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName, String categoryDescription, String categoryIdentifier,
                                                 CedarUserId userId) {
     Instant now = Instant.now();
     String nowString = CedarConstants.xsdDateTimeFormatter.format(now);

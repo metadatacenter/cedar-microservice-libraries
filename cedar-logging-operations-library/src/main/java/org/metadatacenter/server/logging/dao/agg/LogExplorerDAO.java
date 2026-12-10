@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Row-level reads over the RAW log tables for the Live Explorer (newest first). Free-text filter is a
@@ -218,7 +219,7 @@ public class LogExplorerDAO extends AbstractDAO<ApplicationRequestLog> {
     }
   }
 
-  private static String handler(String cls, String mth) {
+  private static @Nullable String handler(@Nullable String cls, @Nullable String mth) {
     if (cls == null && mth == null) {
       return null;
     }
@@ -229,15 +230,15 @@ public class LogExplorerDAO extends AbstractDAO<ApplicationRequestLog> {
     return o == null ? 0L : ((Number) o).longValue();
   }
 
-  private static Integer intOrNull(Object o) {
+  private static @Nullable Integer intOrNull(Object o) {
     return o == null ? null : ((Number) o).intValue();
   }
 
-  private static String str(Object o) {
+  private static @Nullable String str(Object o) {
     return o == null ? null : o.toString();
   }
 
-  private static String iso(Object o) {
+  private static @Nullable String iso(Object o) {
     return LogSqlTime.iso(o);
   }
 }

@@ -4,6 +4,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class CypherQueryBuilderArtifact extends AbstractCypherQueryBuilder {
 

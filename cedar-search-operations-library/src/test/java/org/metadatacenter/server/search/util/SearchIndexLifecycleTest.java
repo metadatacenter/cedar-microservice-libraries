@@ -1,5 +1,8 @@
 package org.metadatacenter.server.search.util;
 
+import java.util.Optional;
+import org.metadatacenter.server.search.extraction.ExtractionUtils;
+import static org.mockito.Mockito.mockConstruction;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.http.HttpHost;
 import org.junit.jupiter.api.AfterEach;
@@ -194,7 +197,8 @@ class SearchIndexLifecycleTest {
     management.addAlias(alias + "-2026-01-01t000000", alias);
     ElasticsearchIndexingWorker worker = new ElasticsearchIndexingWorker(alias, client);
     ObjectNode shared = document(T1);
-    shared.putArray("groups").add(CedarGroupId.build("https://metadatacenter.org/groups/g-1").getId() + "|read");
+    shared.putArray("groups").add(CedarNodeMaterializedPermissions.getKey(
+        CedarGroupId.build("https://metadatacenter.org/groups/g-1").getId(), ResourceRole.VIEWER));
     worker.addToIndex(shared, T1);
     for (int i = 2; i <= 25; i++) {
       worker.addToIndex(document(T1 + "-" + i), T1 + "-" + i);
@@ -583,6 +587,33 @@ class SearchIndexLifecycleTest {
         .getResourceMaterializedPermission(any(FileSystemResource.class));
     verify(services.getFolderServiceSession(null), times(3)).findParentFolderIds(any());
     verify(services.getFolderServiceSession(null), org.mockito.Mockito.never()).findNodePathExtract(any());
+  }
+
+  /**
+   * A graph artifact whose document the artifact server does not hold is left out of the rebuilt index,
+   * and the index is still promoted. Otherwise every rebuild recreated a search entry for an artifact
+   * nothing can read.
+   */
+  @Test
+  void aRebuildLeavesOutAnArtifactWhoseDocumentIsGone() throws Exception {
+    String old = alias + "-2026-01-01t000000";
+    management.createSearchIndex(old);
+    management.addAlias(old, alias);
+    FolderServerTemplate gone = new FolderServerTemplate();
+    gone.setId(T1);
+    gone.setName("Gone");
+    CedarDataServices services = dataServices(List.of(folder(F1, "First"), gone));
+
+    try (var data = mockStatic(CedarDataServices.class);
+         var extraction = mockConstruction(ExtractionUtils.class, (utils, context) ->
+             when(utils.getArtifactById(any(), any(), any())).thenReturn(Optional.empty()))) {
+      data.when(CedarDataServices::getInstance).thenReturn(services);
+      new RegenerateSearchIndexTask(config).regenerateSearchIndex(true, null);
+    }
+
+    Set<String> names = openSearch.indexNames();
+    assertEquals(1, names.size(), "the rebuilt index is promoted");
+    assertEquals(Set.of(F1), openSearch.index(names.iterator().next()).documents.keySet());
   }
 
   /** A document a worker cannot build stops the rebuild, names its resource, and promotes nothing. */

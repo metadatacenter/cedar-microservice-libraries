@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.exception;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.error.CedarAssertionResult;
 import org.metadatacenter.error.CedarErrorPack;
 import org.metadatacenter.exception.CedarException;
@@ -20,12 +21,12 @@ import org.metadatacenter.operation.CedarOperationDescriptor;
  */
 public class CedarAssertionException extends CedarException {
 
-  public CedarAssertionException(String message) {
+  public CedarAssertionException(@Nullable String message) {
     super(message);
     errorPack.status(CedarResponseStatus.BAD_REQUEST);
   }
 
-  public CedarAssertionException(String message, Exception sourceException) {
+  public CedarAssertionException(@Nullable String message, Exception sourceException) {
     super(message, sourceException);
     errorPack.status(CedarResponseStatus.BAD_REQUEST);
   }
@@ -35,7 +36,7 @@ public class CedarAssertionException extends CedarException {
     errorPack.status(CedarResponseStatus.BAD_REQUEST);
   }
 
-  public CedarAssertionException(CedarAssertionResult result, CedarOperationDescriptor operation) {
+  public CedarAssertionException(CedarAssertionResult result, @Nullable CedarOperationDescriptor operation) {
     super(result.getErrorPack());
     if (operation != null) {
       this.errorPack.operation(operation);

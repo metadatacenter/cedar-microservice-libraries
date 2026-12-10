@@ -1,5 +1,6 @@
 package org.metadatacenter.server.service.mongodb;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.client.MongoClient;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
@@ -35,24 +36,24 @@ public class TemplateElementServiceMongoDB extends GenericTemplateServiceMongoDB
   }
 
   @Override
-  public List<JsonNode> findAllTemplateElements(List<String> fieldNames, FieldNameInEx includeExclude) throws
+  public List<JsonNode> findAllTemplateElements(@Nullable List<String> fieldNames, FieldNameInEx includeExclude) throws
       IOException {
     return templateElementDao.findAll(fieldNames, includeExclude);
   }
 
   @Override
-  public List<JsonNode> findAllTemplateElements(Integer limit, Integer offset, List<String> fieldNames, FieldNameInEx
+  public List<JsonNode> findAllTemplateElements(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldNames, FieldNameInEx
       includeExclude) throws IOException {
     return templateElementDao.findAll(limit, offset, fieldNames, includeExclude);
   }
 
   @Override
-  public JsonNode findTemplateElement(String templateElementId) throws IOException {
+  public @Nullable JsonNode findTemplateElement(String templateElementId) throws IOException {
     return templateElementDao.find(templateElementId);
   }
 
   @Override
-  public ArtifactWithRevision<JsonNode> findTemplateElementWithRevision(String templateElementId) throws IOException {
+  public @Nullable ArtifactWithRevision<JsonNode> findTemplateElementWithRevision(String templateElementId) throws IOException {
     return templateElementDao.findWithRevision(templateElementId);
   }
 

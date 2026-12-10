@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
@@ -44,9 +45,8 @@ public abstract class FolderServerArtifact extends FileSystemResource implements
       FolderServerArtifact folderServerArtifact = JsonMapper.TOLERANT_MAPPER.readValue(s, FolderServerArtifact.class);
       return folderServerArtifact;
     } catch (IOException e) {
-      log.error("Error while converting the current-user report to a FolderServerArtifact", e);
+      throw new IllegalStateException("Error while converting the current-user report to a FolderServerArtifact", e);
     }
-    return null;
   }
 
   @Override

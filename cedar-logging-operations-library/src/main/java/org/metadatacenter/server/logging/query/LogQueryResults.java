@@ -2,6 +2,7 @@ package org.metadatacenter.server.logging.query;
 
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Read-side DTOs for the structured query engine, serialized straight to JSON by the monitor-server
@@ -19,7 +20,7 @@ public final class LogQueryResults {
   /** Column type as far as the UI is concerned: how to align, format and copy a cell. */
   public enum ColumnType {STRING, NUMBER, NANOS, TIMESTAMP, TEXT}
 
-  public record ColumnMeta(String key, String label, ColumnType type, String note) {
+  public record ColumnMeta(String key, String label, ColumnType type, @Nullable String note) {
   }
 
   /**
@@ -33,7 +34,7 @@ public final class LogQueryResults {
                             List<Map<String, Object>> rows,
                             int rowCount,
                             boolean truncated,
-                            String nextCursor,
+                            @Nullable String nextCursor,
                             long elapsedMs,
                             boolean exact,
                             String source,
@@ -41,11 +42,11 @@ public final class LogQueryResults {
   }
 
   /** One distinct value of a dimension, with its frequency, for the facet dropdowns. */
-  public record FacetValue(String value, long count) {
+  public record FacetValue(@Nullable String value, long count) {
   }
 
   public record FacetResult(String table, String column, List<FacetValue> values, boolean truncated,
-                            long elapsedMs, String note) {
+                            long elapsedMs, @Nullable String note) {
   }
 
   /**
@@ -53,10 +54,10 @@ public final class LogQueryResults {
    * actually present and the "populated from" caveats (status / apiKeyHash).
    */
   public record ColumnInfo(String key, String label, String kind, boolean groupable,
-                           boolean aggregatable, String note) {
+                           boolean aggregatable, @Nullable String note) {
   }
 
-  public record TableCoverage(String table, String sqlTable, long rowCount, String oldest, String newest,
+  public record TableCoverage(String table, String sqlTable, long rowCount, @Nullable String oldest, @Nullable String newest,
                               List<ColumnInfo> columns) {
   }
 
@@ -71,14 +72,14 @@ public final class LogQueryResults {
    * waterfall without doing date arithmetic.
    */
   public record TraceSpan(String kind,
-                          String component,
-                          String label,
-                          String detail,
-                          Integer status,
-                          @io.swagger.v3.oas.annotations.media.Schema(format = "date-time") String startedAt,
+                          @Nullable String component,
+                          @Nullable String label,
+                          @Nullable String detail,
+                          @Nullable Integer status,
+                          @io.swagger.v3.oas.annotations.media.Schema(format = "date-time") @Nullable String startedAt,
                           long offsetMs,
                           double durationMs,
-                          String localRequestId) {
+                          @Nullable String localRequestId) {
   }
 
   /**

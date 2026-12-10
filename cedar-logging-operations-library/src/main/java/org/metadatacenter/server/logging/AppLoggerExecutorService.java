@@ -69,7 +69,7 @@ public class AppLoggerExecutorService {
     SortedSet<String> load = new TreeSet<>();
     for (int i = 0; i < appLogs.size(); i++) {
       AppLogMessage appLog = appLogs.get(i);
-      ApplicationLogReceipt receipt = receipts.get(keys.get(i));
+      ApplicationLogReceipt receipt = receiptOf(receipts, keys.get(i));
       if (appLog.getType() != AppLogType.CYPHER_QUERY && !receipt.isProcessed(appLog)) {
         load.add(appLog.getLocalRequestId());
         if (!receipt.hasRequestFragments()) {
@@ -84,7 +84,7 @@ public class AppLoggerExecutorService {
     List<ApplicationCypherLog> cypherRows = new ArrayList<>();
     for (int i = 0; i < appLogs.size(); i++) {
       AppLogMessage appLog = appLogs.get(i);
-      ApplicationLogReceipt receipt = receipts.get(keys.get(i));
+      ApplicationLogReceipt receipt = receiptOf(receipts, keys.get(i));
       if (receipt.isProcessed(appLog)) {
         continue;
       }
@@ -154,5 +154,14 @@ public class AppLoggerExecutorService {
   /** Fragments merged into a request after it was aggregated, since this service started. */
   public long getLateFragmentCount() {
     return lateFragments.get();
+  }
+
+  /** The receipt the claim answered for a key. The claim answers one for every key it is given. */
+  private static ApplicationLogReceipt receiptOf(Map<String, ApplicationLogReceipt> receipts, String key) {
+    ApplicationLogReceipt receipt = receipts.get(key);
+    if (receipt == null) {
+      throw new IllegalStateException("The claim answered no receipt for " + key);
+    }
+    return receipt;
   }
 }

@@ -25,7 +25,9 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.Provider;
 import java.lang.reflect.Method;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 @Provider
 public class CedarExceptionMapper extends AbstractExceptionMapper implements ExceptionMapper<Exception> {
@@ -87,7 +89,7 @@ public class CedarExceptionMapper extends AbstractExceptionMapper implements Exc
         .build();
   }
 
-  private Response clientResponse(Exception exception) {
+  private @Nullable Response clientResponse(Exception exception) {
     if (!(exception instanceof WebApplicationException webException)) return null;
     Response original = webException.getResponse();
     // Jersey normally bypasses mappers for an explicit entity. Preserve that contract for callers
@@ -102,7 +104,8 @@ public class CedarExceptionMapper extends AbstractExceptionMapper implements Exc
     // identifier the request supplied that cannot be resolved carries one written for the caller. A
     // parameter Jersey could not convert is described from the route's declaration.
     if (exception instanceof UnresolvableIdentifierException refusal) {
-      body.errorKey(CedarErrorKey.INVALID_INPUT).message(refusal.getMessage());
+      body.errorKey(CedarErrorKey.INVALID_INPUT)
+          .message(Objects.requireNonNullElse(refusal.getMessage(), "The identifier can not be resolved"));
     } else if (exception instanceof ParamException conversion) {
       body.message(ParameterConversionMessage.of(conversion, matchedRoute()));
     }
@@ -120,7 +123,7 @@ public class CedarExceptionMapper extends AbstractExceptionMapper implements Exc
     return result.build();
   }
 
-  private Method matchedRoute() {
+  private @Nullable Method matchedRoute() {
     if (resourceInfo == null) return null;
     try {
       return resourceInfo.getResourceMethod();

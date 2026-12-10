@@ -1,7 +1,9 @@
 package org.metadatacenter.model.request;
 
+import org.jspecify.annotations.Nullable;
+
 /** Last-modified instants in epoch milliseconds: inclusive lower, exclusive upper bound. */
-public record ModifiedDateRange(Long after, Long before) {
+public record ModifiedDateRange(@Nullable Long after, @Nullable Long before) {
   public static final ModifiedDateRange ALL = new ModifiedDateRange(null, null);
 
   public ModifiedDateRange {

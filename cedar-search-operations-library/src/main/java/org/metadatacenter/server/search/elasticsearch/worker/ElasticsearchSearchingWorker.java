@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class ElasticsearchSearchingWorker {
 
@@ -89,7 +90,7 @@ public class ElasticsearchSearchingWorker {
     return fieldValues;
   }
 
-  private void clearScroll(String scrollId) {
+  private void clearScroll(@Nullable String scrollId) {
     if (scrollId == null) {
       return;
     }
@@ -103,7 +104,7 @@ public class ElasticsearchSearchingWorker {
     }
   }
 
-  private String getStringValue(Map<String, Object> source, String fieldName) {
+  private @Nullable String getStringValue(Map<String, Object> source, String fieldName) {
     Object current = source;
     for (String pathFragment : fieldName.split("\\.")) {
       if (!(current instanceof Map<?, ?> currentMap)) {

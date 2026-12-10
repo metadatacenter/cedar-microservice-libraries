@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion.assertiontarget;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.error.CedarAssertionResult;
 import org.metadatacenter.rest.CedarAssertionNoun;
 import org.metadatacenter.rest.assertion.CedarAssertion;
@@ -38,7 +39,7 @@ public class AssertionNounTargetFutureImpl extends AssertionTargetFutureImpl<Ced
   }
 
   @Override
-  protected CedarAssertionResult getFirstAssertionError() {
+  protected @Nullable CedarAssertionResult getFirstAssertionError() {
     CedarAssertionResult assertionError = super.getFirstAssertionError();
     if (assertionError != null) {
       return assertionError;

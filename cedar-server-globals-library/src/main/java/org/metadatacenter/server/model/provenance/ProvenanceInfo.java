@@ -8,6 +8,7 @@ public class ProvenanceInfo {
   private String lastUpdatedOn;
   private String lastUpdatedBy;
 
+  @SuppressWarnings("NullAway.Init")
   public ProvenanceInfo() {
   }
 

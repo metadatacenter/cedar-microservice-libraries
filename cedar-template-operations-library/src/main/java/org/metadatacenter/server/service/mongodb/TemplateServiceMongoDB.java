@@ -1,5 +1,6 @@
 package org.metadatacenter.server.service.mongodb;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.client.MongoClient;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
@@ -15,7 +16,7 @@ import java.util.List;
 public class TemplateServiceMongoDB extends GenericTemplateServiceMongoDB<String, JsonNode> implements TemplateService<String, JsonNode> {
 
   private final TemplateDaoMongoDB templateDao;
-  private TemplateReferenceGuard referenceGuard;
+  private @Nullable TemplateReferenceGuard referenceGuard;
 
   public TemplateServiceMongoDB(MongoClient mongoClient, String db, String templatesCollection) {
     this.templateDao = new TemplateDaoMongoDB(mongoClient, db, templatesCollection);
@@ -42,23 +43,23 @@ public class TemplateServiceMongoDB extends GenericTemplateServiceMongoDB<String
   }
 
   @Override
-  public List<JsonNode> findAllTemplates(List<String> fieldNames, FieldNameInEx includeExclude) throws IOException {
+  public List<JsonNode> findAllTemplates(@Nullable List<String> fieldNames, FieldNameInEx includeExclude) throws IOException {
     return templateDao.findAll(fieldNames, includeExclude);
   }
 
   @Override
-  public List<JsonNode> findAllTemplates(Integer limit, Integer offset, List<String> fieldNames, FieldNameInEx
+  public List<JsonNode> findAllTemplates(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldNames, FieldNameInEx
       includeExclude) throws IOException {
     return templateDao.findAll(limit, offset, fieldNames, includeExclude);
   }
 
   @Override
-  public JsonNode findTemplate(String templateId) throws IOException {
+  public @Nullable JsonNode findTemplate(String templateId) throws IOException {
     return templateDao.find(templateId);
   }
 
   @Override
-  public ArtifactWithRevision<JsonNode> findTemplateWithRevision(String templateId) throws IOException {
+  public @Nullable ArtifactWithRevision<JsonNode> findTemplateWithRevision(String templateId) throws IOException {
     return templateDao.findWithRevision(templateId);
   }
 

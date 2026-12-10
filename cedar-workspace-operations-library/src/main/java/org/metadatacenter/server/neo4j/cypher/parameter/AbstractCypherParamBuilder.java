@@ -15,6 +15,7 @@ import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractCypherParamBuilder {
 
@@ -24,7 +25,7 @@ public abstract class AbstractCypherParamBuilder {
     return new ParameterLiteral(FOLDER_ALIAS_PREFIX + i);
   }
 
-  protected static CypherParameters createFilesystemResource(FileSystemResource newResource, CedarFolderId parentFolderId) {
+  protected static CypherParameters createFilesystemResource(FileSystemResource newResource, @Nullable CedarFolderId parentFolderId) {
     return createFilesystemResource(newResource, parentFolderId, null);
   }
 
@@ -32,8 +33,8 @@ public abstract class AbstractCypherParamBuilder {
    * The node for a new resource. With {@code stated}, it carries the times its stored document states
    * rather than a second reading of the clock; without, it stamps the current time.
    */
-  protected static CypherParameters createFilesystemResource(FileSystemResource newResource, CedarFolderId parentFolderId,
-      org.metadatacenter.server.ArtifactCreationProvenance stated) {
+  protected static CypherParameters createFilesystemResource(FileSystemResource newResource, @Nullable CedarFolderId parentFolderId,
+      org.metadatacenter.server.@Nullable ArtifactCreationProvenance stated) {
     Instant now = Instant.now();
     String nowString = CedarConstants.xsdDateTimeFormatter.format(now);
     long nowTS = now.getEpochSecond();

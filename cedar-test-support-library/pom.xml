@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.metadatacenter</groupId>
     <artifactId>cedar-microservice-libraries</artifactId>
-    <version>3.0.3</version>
+    <version>3.0.4</version>
   </parent>
 
   <artifactId>cedar-test-support-library</artifactId>
@@ -27,6 +27,11 @@
   </properties>
 
   <dependencies>
+
+    <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+    </dependency>
 
     <!-- Classpath discovery for an independent inventory of compiled JAX-RS resources. -->
     <dependency>

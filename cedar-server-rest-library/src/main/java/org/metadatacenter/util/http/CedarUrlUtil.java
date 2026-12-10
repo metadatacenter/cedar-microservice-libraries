@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.Header;
 
@@ -41,7 +42,7 @@ public abstract class CedarUrlUtil {
     return builder.build();
   }
 
-  public static URI getLocationURI(ClassicHttpResponse httpResponse) {
+  public static @Nullable URI getLocationURI(@Nullable ClassicHttpResponse httpResponse) {
     URI location = null;
     if (httpResponse != null) {
       Header locationHeader = httpResponse.getFirstHeader(HttpHeaders.LOCATION);

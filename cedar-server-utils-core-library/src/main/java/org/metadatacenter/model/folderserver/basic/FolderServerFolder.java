@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public class FolderServerFolder extends FileSystemResource implements ResourceWithFolderData, ResourceWithHomeOf {
 
@@ -21,6 +22,7 @@ public class FolderServerFolder extends FileSystemResource implements ResourceWi
   private FolderDataGroup folderDataGroup;
   private String homeOf;
 
+  @SuppressWarnings("NullAway.Init")
   public FolderServerFolder() {
     super(CedarResourceType.FOLDER);
     this.folderDataGroup = new FolderDataGroup();
@@ -36,9 +38,8 @@ public class FolderServerFolder extends FileSystemResource implements ResourceWi
       String s = JsonMapper.STRICT_MAPPER.writeValueAsString(folder);
       return JsonMapper.TOLERANT_MAPPER.readValue(s, FolderServerFolder.class);
     } catch (IOException e) {
-      log.error("Error while converting the current-user report to a FolderServerFolder", e);
+      throw new IllegalStateException("Error while converting the current-user report to a FolderServerFolder", e);
     }
-    return null;
   }
 
   @Override
@@ -92,7 +93,7 @@ public class FolderServerFolder extends FileSystemResource implements ResourceWi
   }
 
   @Override
-  public NodeSharePermission getEverybodyPermission() {
+  public @Nullable NodeSharePermission getEverybodyPermission() {
     return everybodyPermission;
   }
 

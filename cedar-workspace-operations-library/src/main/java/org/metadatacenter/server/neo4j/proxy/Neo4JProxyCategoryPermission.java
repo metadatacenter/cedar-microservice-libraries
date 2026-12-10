@@ -31,6 +31,7 @@ import org.neo4j.driver.types.Node;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
 
@@ -127,7 +128,7 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
     return tx.run(query.getRunnableQuery(), query.getParameterMap());
   }
 
-  private VersionedCategoryPermissions readVersionedPermissions(Result result) {
+  private @Nullable VersionedCategoryPermissions readVersionedPermissions(Result result) {
     CategoryPermissions permissions = new CategoryPermissions();
     long revision = -1;
     while (result.hasNext()) {
@@ -153,7 +154,7 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
 
   private <T extends CedarResource> T buildNode(Node node, Class<T> clazz) {
     JsonNode json = JsonMapper.STRICT_MAPPER.valueToTree(node.asMap());
-    return buildClass(json, clazz);
+    return requireClass(json, clazz);
   }
 
   void addCategoryRoleToUser(CedarCategoryId categoryId, CedarUserId userId, CategoryRole role) {
@@ -203,9 +204,9 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
   private CategoryRole roleForRelation(String relation) {
     return switch (relation) {
       case "VIEWER_ROLE" -> CategoryRole.VIEWER;
-      case "CANATTACHCATEGORY", "CLASSIFIER_ROLE" -> CategoryRole.CLASSIFIER;
+      case "CLASSIFIER_ROLE" -> CategoryRole.CLASSIFIER;
       case "EDITOR_ROLE" -> CategoryRole.EDITOR;
-      case "CANWRITECATEGORY", "MANAGER_ROLE" -> CategoryRole.MANAGER;
+      case "MANAGER_ROLE" -> CategoryRole.MANAGER;
       default -> throw new IllegalStateException("Unexpected category role relation " + relation);
     };
   }

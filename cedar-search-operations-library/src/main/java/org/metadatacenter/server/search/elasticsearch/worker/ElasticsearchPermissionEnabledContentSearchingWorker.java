@@ -60,6 +60,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.*;
+import org.jspecify.annotations.Nullable;
 
 public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
@@ -80,7 +81,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   static final int OPEN_WALK_CAPACITY = 200;
 
   /** One ledger for the process, since every worker opens contexts against the same cluster. */
-  private static volatile OpenWalkLedger sharedOpenWalks;
+  private static volatile @Nullable OpenWalkLedger sharedOpenWalks;
 
   /**
    * The fields a search result is assembled from. A document's users and groups name every principal
@@ -133,8 +134,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return ledger;
   }
 
-  public SearchResponseResult search(CedarRequestContext rctx, String query, List<String> resourceTypes, ResourceVersionFilter version,
-                                     ResourcePublicationStatusFilter publicationStatus, String categoryId, List<String> sortList, int limit,
+  public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                     ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
 
     try {
@@ -171,8 +172,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   // skipped on the way are read as sort values with no document body. The scroll API cannot serve this
   // call at all. A scroll batch is capped by index.max_result_window exactly as from+size is, so asking
   // for offset+limit rows failed for every offset past 10,000 that this endpoint exists to reach.
-  public SearchResponseResult searchDeep(CedarRequestContext rctx, String query, List<String> resourceTypes, ResourceVersionFilter version,
-                                         ResourcePublicationStatusFilter publicationStatus, String categoryId, List<String> sortList, int limit,
+  public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                         ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
     String pointInTimeId = null;
     try {
@@ -235,16 +236,18 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
    * a short page is the last one. Nothing is skipped: the page resumes where the previous one stopped,
    * so a page costs the same wherever in the result set it falls.
    */
-  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, String query, List<String> resourceTypes,
+  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
                                        ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
-                                       String categoryId, List<String> sortList, int limit, String pointInTimeId,
-                                       Object[] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarException {
+                                       @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
+                                       Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarException {
     boolean walkStarts = pointInTimeId == null;
-    String walkPointInTimeId;
-    try {
-      walkPointInTimeId = walkStarts ? openPointInTime() : pointInTimeId;
-    } catch (IOException e) {
-      throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
+    String walkPointInTimeId = pointInTimeId;
+    if (walkPointInTimeId == null) {
+      try {
+        walkPointInTimeId = openPointInTime();
+      } catch (IOException e) {
+        throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
+      }
     }
     // Recorded before the page is read, so a walk in the middle of a page is the newest in the ledger
     // and never the one closed to make room.
@@ -305,11 +308,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   /**
    * The search both deep calls run: the caller's query, ordered totally, inside a point in time.
    */
-  private SearchSourceBuilder getDeepSearchSourceBuilder(CedarRequestContext rctx, String query,
+  private SearchSourceBuilder getDeepSearchSourceBuilder(CedarRequestContext rctx, @Nullable String query,
                                                          List<String> resourceTypes, ResourceVersionFilter version,
                                                          ResourcePublicationStatusFilter publicationStatus,
-                                                         String categoryId, List<String> sortList,
-                                                         String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                                         @Nullable String categoryId, List<String> sortList,
+                                                         @Nullable String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
                                                          Fetch fetch) throws CedarProcessingException {
     SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
         publicationStatus, categoryId, sortList, modified, sharing, fetch);
@@ -328,7 +331,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     closePointInTime(pointInTimeId);
   }
 
-  private void closePointInTime(String pointInTimeId) {
+  private void closePointInTime(@Nullable String pointInTimeId) {
     if (pointInTimeId == null) {
       return;
     }
@@ -346,7 +349,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   private SearchHits executePage(SearchRequest searchRequest, SearchSourceBuilder searchSourceBuilder, int size,
-                                 Object[] searchAfter) throws IOException {
+                                 Object @Nullable [] searchAfter) throws IOException {
     searchSourceBuilder.size(size);
     if (searchAfter != null) {
       searchSourceBuilder.searchAfter(searchAfter);
@@ -356,11 +359,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
   }
 
-  private SearchSourceBuilder getSearchSourceBuilder(CedarRequestContext rctx, String query,
+  private SearchSourceBuilder getSearchSourceBuilder(CedarRequestContext rctx, @Nullable String query,
                                                      List<String> resourceTypes,
                                                      ResourceVersionFilter version,
                                                      ResourcePublicationStatusFilter publicationStatus,
-                                                     String categoryId, List<String> sortList, ModifiedDateRange modified,
+                                                     @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified,
                                                      SearchSharingFilter sharing, Fetch fetch) throws CedarProcessingException {
 
     SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();
@@ -530,7 +533,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return keyword.startsWith("\"") && keyword.endsWith("\"");
   }
 
-  private CedarProcessingException invalidQuery(String message, Exception cause) {
+  private CedarProcessingException invalidQuery(String message, @Nullable Exception cause) {
     CedarProcessingException error = new CedarProcessingException(message, cause);
     error.badRequest();
     return error;
@@ -853,10 +856,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         keys.add(CedarNodeMaterializedPermissions.getKey(principalId, candidate));
       }
     }
-    if (requiredRole == ResourceRole.VIEWER) {
-      keys.add(principalId + "|read");
-    }
-    keys.add(principalId + "|write");
     return keys;
   }
 }

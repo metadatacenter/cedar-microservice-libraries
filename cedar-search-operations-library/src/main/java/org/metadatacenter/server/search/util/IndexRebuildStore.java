@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.util;
 
+import org.jspecify.annotations.Nullable;
 import java.util.Optional;
 import java.util.Set;
 
@@ -32,7 +33,7 @@ public interface IndexRebuildStore {
    * Stop mirroring into this index. A name that is not the current one is ignored, so a failed
    * older rebuild reaching its cleanup cannot switch off the mirroring a newer one depends on.
    */
-  void end(String indexName);
+  void end(@Nullable String indexName);
 
   void recordWrite(String cedarId);
 

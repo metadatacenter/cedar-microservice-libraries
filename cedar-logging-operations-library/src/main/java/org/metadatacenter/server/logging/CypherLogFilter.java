@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Decides which Cypher queries are worth a log row.
@@ -134,7 +135,7 @@ public final class CypherLogFilter {
     return true;
   }
 
-  private static String simpleNameOf(String className) {
+  private static @Nullable String simpleNameOf(@Nullable String className) {
     if (className == null) {
       return null;
     }

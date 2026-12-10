@@ -8,15 +8,17 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class InclusionSubgraphElement extends InclusionSubgraphNode {
 
   private static final Logger log = LoggerFactory.getLogger(InclusionSubgraphElement.class);
 
-  private Map<String, InclusionSubgraphElement> elements;
+  private @Nullable Map<String, InclusionSubgraphElement> elements;
 
-  private Map<String, InclusionSubgraphTemplate> templates;
+  private @Nullable Map<String, InclusionSubgraphTemplate> templates;
 
+  @SuppressWarnings("NullAway.Init")
   public InclusionSubgraphElement() {
     this.setType(CedarResourceType.ELEMENT);
   }
@@ -31,25 +33,24 @@ public class InclusionSubgraphElement extends InclusionSubgraphNode {
       InclusionSubgraphElement inclusionSubgraphElement = JsonMapper.TOLERANT_MAPPER.readValue(s, InclusionSubgraphElement.class);
       return inclusionSubgraphElement;
     } catch (IOException e) {
-      log.error("Error while converting the element to an inclusion subgraph element", e);
+      throw new IllegalStateException("Error while converting the element to an inclusion subgraph element", e);
     }
-    return null;
   }
 
 
-  public Map<String, InclusionSubgraphElement> getElements() {
+  public @Nullable Map<String, InclusionSubgraphElement> getElements() {
     return elements;
   }
 
-  public void setElements(Map<String, InclusionSubgraphElement> elements) {
+  public void setElements(@Nullable Map<String, InclusionSubgraphElement> elements) {
     this.elements = elements;
   }
 
-  public Map<String, InclusionSubgraphTemplate> getTemplates() {
+  public @Nullable Map<String, InclusionSubgraphTemplate> getTemplates() {
     return templates;
   }
 
-  public void setTemplates(Map<String, InclusionSubgraphTemplate> templates) {
+  public void setTemplates(@Nullable Map<String, InclusionSubgraphTemplate> templates) {
     this.templates = templates;
   }
 }

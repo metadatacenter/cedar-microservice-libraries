@@ -31,16 +31,17 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession implements FolderServiceSession {
 
   private Neo4JUserSessionFolderService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu,
-                                        String globalRequestId, String localRequestId) {
+                                        @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
   public static FolderServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser,
-                                         String globalRequestId, String localRequestId) {
+                                         @Nullable String globalRequestId, @Nullable String localRequestId) {
     return new Neo4JUserSessionFolderService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
 
@@ -85,7 +86,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public FolderServerFolder updateFolderById(CedarFolderId folderId, Map<NodeProperty, String> updateFields) {
+  public @Nullable FolderServerFolder updateFolderById(CedarFolderId folderId, Map<NodeProperty, String> updateFields) {
     return proxies.folder().updateFolderById(folderId, updateFields, cu.getResourceId());
   }
 
@@ -104,20 +105,20 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   @Override
   public ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType,
-      Map<NodeProperty, String> updateFields, String restoreJobId) {
+      Map<NodeProperty, String> updateFields, @Nullable String restoreJobId) {
     return proxies.artifact().updateArtifactById(artifactId, updateFields, cu.getResourceId(), restoreJobId);
   }
 
   @Override
   public ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType,
-      Map<NodeProperty, String> updateFields, String restoreJobId, String projectionContent) {
+      Map<NodeProperty, String> updateFields, @Nullable String restoreJobId, @Nullable String projectionContent) {
     return proxies.artifact().updateArtifactById(artifactId, updateFields, cu.getResourceId(), restoreJobId, projectionContent);
   }
 
   @Override
   public ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType,
       Map<NodeProperty, String> updateFields, String restoreJobId, String projectionContent,
-      org.metadatacenter.server.ArtifactModificationProvenance modificationProvenance) {
+      org.metadatacenter.server.@Nullable ArtifactModificationProvenance modificationProvenance) {
     return proxies.artifact().updateArtifactById(artifactId, updateFields, cu.getResourceId(), restoreJobId,
         projectionContent, modificationProvenance);
   }
@@ -167,7 +168,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     }
   }
 
-  private String getParentPathString(List<? extends FileSystemResource> path) {
+  private @Nullable String getParentPathString(List<? extends FileSystemResource> path) {
     List<FileSystemResource> p = new ArrayList<>(path);
     if (path.size() > 0) {
       p.remove(p.size() - 1);
@@ -194,7 +195,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     resource.setParentPath(parent);
   }
 
-  private String getPathString(List<? extends FileSystemResource> path) {
+  private @Nullable String getPathString(List<? extends FileSystemResource> path) {
     StringBuilder sb = new StringBuilder();
     boolean addSeparator = false;
     for (FileSystemResource node : path) {
@@ -228,17 +229,17 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public FolderServerArtifact findArtifactById(CedarArtifactId artifactId) {
+  public @Nullable FolderServerArtifact findArtifactById(CedarArtifactId artifactId) {
     return proxies.artifact().findArtifactById(artifactId);
   }
 
   @Override
-  public FolderServerSchemaArtifact findSchemaArtifactById(CedarSchemaArtifactId artifactId) {
+  public @Nullable FolderServerSchemaArtifact findSchemaArtifactById(CedarSchemaArtifactId artifactId) {
     return proxies.artifact().findSchemaArtifactById(artifactId);
   }
 
   @Override
-  public FileSystemResource findResourceById(CedarFilesystemResourceId resourceId) {
+  public @Nullable FileSystemResource findResourceById(CedarFilesystemResourceId resourceId) {
     return proxies.filesystemResource().findResourceById(resourceId);
   }
 
@@ -288,7 +289,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public FolderServerFolder findFolderById(CedarFolderId folderId) {
+  public @Nullable FolderServerFolder findFolderById(CedarFolderId folderId) {
     return proxies.folder().findFolderById(folderId);
   }
 
@@ -298,22 +299,22 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public FolderServerFolder findFolderByPath(String path) {
+  public @Nullable FolderServerFolder findFolderByPath(String path) {
     return proxies.folder().findFolderByPath(path);
   }
 
   @Override
-  public FileSystemResource findFilesystemResourceByParentFolderIdAndName(CedarFolderId parentFolderId, String name) {
+  public @Nullable FileSystemResource findFilesystemResourceByParentFolderIdAndName(CedarFolderId parentFolderId, String name) {
     return proxies.resource().findFilesystemResourceByParentFolderIdAndName(parentFolderId, name);
   }
 
   @Override
-  public FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, CedarFolderId parentFolderId,
+  public @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
                                                     CedarFolderId newFolderId) {
     return createFolderAsChildOfId(newFolder, parentFolderId, newFolderId, cu.getResourceId());
   }
 
-  public FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, CedarFolderId parentFolderId,
+  public @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
                                                     CedarFolderId newFolderId, CedarUserId userId) {
     newFolder.setCreatedByTotal(userId);
     return proxies.folder().createFolderAsChildOfId(newFolder, parentFolderId, newFolderId);
@@ -337,7 +338,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
+  public @Nullable VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
                                                            CedarFolderId targetFolderId,
                                                            RevisionPrecondition precondition) {
     return proxies.folder().moveFolder(sourceFolderId, targetFolderId, precondition);
@@ -508,11 +509,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public FolderServerFolder findHomeFolderOf() {
+  public @Nullable FolderServerFolder findHomeFolderOf() {
     return proxies.folder().findHomeFolderOf(cu.getResourceId());
   }
 
-  public FolderServerFolder findHomeFolderOfUser(CedarUserId userId) {
+  public @Nullable FolderServerFolder findHomeFolderOfUser(CedarUserId userId) {
     return proxies.folder().findHomeFolderOf(userId);
   }
 
@@ -522,7 +523,9 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     Neo4jConfig config = proxies.config;
     FolderServerFolder currentUserHomeFolder;
     FolderServerFolder usersFolder = findFolderByPath(config.getUsersFolderPath());
-    // usersFolder should not be null at this point. If it is, we let the NPE to be thrown
+    if (usersFolder == null) {
+      throw new IllegalStateException("The users folder " + config.getUsersFolderPath() + " does not exist");
+    }
     String name = CedarUserNameUtil.getDisplayName(cedarConfig, cu);
     String description = CedarUserNameUtil.getHomeFolderDescription(cedarConfig, cu);
     FolderServerFolder newUserHome = new FolderServerFolder();
@@ -534,8 +537,12 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     newUserHome.setCreatedByTotal(userId);
     newUserHome.setHomeOf(userId.getId());
     CedarFolderId newHomeFolderId = linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class);
-    currentUserHomeFolder = createFolderAsChildOfId(newUserHome, usersFolder.getResourceId(), newHomeFolderId);
-    return currentUserHomeFolder;
+    FolderServerFolder created = createFolderAsChildOfId(newUserHome, usersFolder.getResourceId(), newHomeFolderId);
+    if (created == null) {
+      throw new IllegalStateException("The home folder of " + userId.getId() + " could not be created");
+    }
+    currentUserHomeFolder = created;
+    return created;
   }
 
   @Override
@@ -593,7 +600,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public FolderServerArtifactExtract findResourceExtractById(CedarArtifactId artifactId) {
+  public @Nullable FolderServerArtifactExtract findResourceExtractById(CedarArtifactId artifactId) {
     return proxies.artifact().findResourceExtractById(artifactId);
   }
 
@@ -665,7 +672,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public FolderServerFolder getParentFolder(CedarArtifactId artifactId) {
+  public @Nullable FolderServerFolder getParentFolder(CedarArtifactId artifactId) {
     return proxies.folder().getParentFolder(artifactId);
   }
 }

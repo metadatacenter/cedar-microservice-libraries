@@ -18,10 +18,11 @@ import java.util.Map;
 import static org.metadatacenter.model.ModelPaths.OSLC_MODIFIED_BY;
 import static org.metadatacenter.model.ModelPaths.PAV_CREATED_BY;
 import static org.metadatacenter.model.ModelPaths.SCHEMA_NAME;
+import org.jspecify.annotations.Nullable;
 
 public class CypherParamBuilderGroup extends AbstractCypherParamBuilder {
 
-  public static CypherParameters createGroup(CedarGroupId groupURL, String name, String description, CedarUserId ownerId, String specialGroup) {
+  public static CypherParameters createGroup(CedarGroupId groupURL, String name, String description, CedarUserId ownerId, @Nullable String specialGroup) {
     Instant now = Instant.now();
     String nowString = CedarConstants.xsdDateTimeFormatter.format(now);
     long nowTS = now.getEpochSecond();

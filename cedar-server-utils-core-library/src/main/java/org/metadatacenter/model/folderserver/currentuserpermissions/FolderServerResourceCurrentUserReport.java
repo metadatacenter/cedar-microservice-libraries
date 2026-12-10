@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
@@ -40,9 +41,8 @@ public abstract class FolderServerResourceCurrentUserReport extends FileSystemRe
       String s = JsonMapper.STRICT_MAPPER.writeValueAsString(resource);
       return JsonMapper.TOLERANT_MAPPER.readValue(s, FolderServerResourceCurrentUserReport.class);
     } catch (IOException e) {
-      log.error("Error while converting the file system resource to a current-user report", e);
+      throw new IllegalStateException("Error while converting the file system resource to a current-user report", e);
     }
-    return null;
   }
 
   @JsonProperty(NodeProperty.OnTheFly.CURRENT_USER_PERMISSIONS)

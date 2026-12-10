@@ -1,5 +1,6 @@
 package org.metadatacenter.server.service.mongodb;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.client.MongoClient;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
@@ -30,18 +31,18 @@ public class TemplateFieldServiceMongoDB extends GenericTemplateServiceMongoDB<S
   }
 
   @Override
-  public List<JsonNode> findAllTemplateFields(Integer limit, Integer offset, List<String> fieldNames, FieldNameInEx
+  public List<JsonNode> findAllTemplateFields(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldNames, FieldNameInEx
       includeExclude) throws IOException {
     return templateFieldDao.findAll(limit, offset, fieldNames, includeExclude);
   }
 
   @Override
-  public JsonNode findTemplateField(String templateFieldId) throws IOException {
+  public @Nullable JsonNode findTemplateField(String templateFieldId) throws IOException {
     return templateFieldDao.find(templateFieldId);
   }
 
   @Override
-  public ArtifactWithRevision<JsonNode> findTemplateFieldWithRevision(String templateFieldId) throws IOException {
+  public @Nullable ArtifactWithRevision<JsonNode> findTemplateFieldWithRevision(String templateFieldId) throws IOException {
     return templateFieldDao.findWithRevision(templateFieldId);
   }
 

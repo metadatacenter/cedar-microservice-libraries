@@ -2,19 +2,20 @@ package org.metadatacenter.server.neo4j.log;
 
 import java.time.Instant;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class CypherQueryLog {
 
   private String operation;
   private String originalQuery;
   private String runnableQuery;
-  private Map<String, Object> parameterMap;
+  private @Nullable Map<String, Object> parameterMap;
   private String interpolatedParamsQuery;
-  private Instant start;
-  private Instant end;
+  private @Nullable Instant start;
+  private @Nullable Instant end;
 
   public CypherQueryLog(String operation, String originalQuery, String runnableQuery,
-                        Map<String, Object> parameterMap, String interpolatedParamsQuery) {
+                        @Nullable Map<String, Object> parameterMap, String interpolatedParamsQuery) {
     this.operation = operation;
     this.originalQuery = originalQuery;
     this.runnableQuery = runnableQuery;
@@ -42,7 +43,7 @@ public class CypherQueryLog {
     return runnableQuery;
   }
 
-  public Map<String, Object> getParameterMap() {
+  public @Nullable Map<String, Object> getParameterMap() {
     return parameterMap;
   }
 
@@ -50,11 +51,11 @@ public class CypherQueryLog {
     return interpolatedParamsQuery;
   }
 
-  public Instant getStart() {
+  public @Nullable Instant getStart() {
     return start;
   }
 
-  public Instant getEnd() {
+  public @Nullable Instant getEnd() {
     return end;
   }
 

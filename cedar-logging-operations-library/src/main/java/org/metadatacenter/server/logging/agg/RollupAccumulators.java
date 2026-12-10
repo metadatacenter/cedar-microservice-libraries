@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * In-memory fold target for one aggregation batch. Raw rows are folded in via {@code foldRequest} /
@@ -30,6 +31,7 @@ public class RollupAccumulators {
   public record CypherKey(Instant hourUtc, String component, String operation, String runnableHash) {
   }
 
+  @SuppressWarnings("NullAway.Init")
   public static final class ReqAgg {
     public long reqCount, errorCount, sumHandlerNanos, sumPreHandlerNanos;
     public long minHandlerNanos = Long.MAX_VALUE, maxHandlerNanos = Long.MIN_VALUE;
@@ -47,8 +49,9 @@ public class RollupAccumulators {
     public final int[] hist = new int[LatencyHistogram.BUCKETS];
   }
 
+  @SuppressWarnings("NullAway.Init")
   public static final class CatalogEntry {
-    public String operation, runnableSample, interpolatedSample, className, methodName;
+    public @Nullable String operation, runnableSample, interpolatedSample, className, methodName;
     public Instant firstSeen, lastSeen;
   }
 
@@ -65,7 +68,7 @@ public class RollupAccumulators {
     return t.truncatedTo(ChronoUnit.HOURS);
   }
 
-  private static String orUnknown(String s) {
+  private static String orUnknown(@Nullable String s) {
     return (s == null || s.isEmpty()) ? UNKNOWN : s;
   }
 
@@ -77,10 +80,10 @@ public class RollupAccumulators {
    * @param apiKeyHash   md5 of the api key, or null for token/anonymous/history
    * @param handlerNanos handler duration in nanos (0 if unknown → folded but not histogrammed)
    */
-  public void foldRequest(Instant when, String component, String className, String methodName,
-                          String httpMethod, String statusClass, String authSource, String userId,
-                          String apiKeyHash, long handlerNanos, long preHandlerNanos, boolean isError,
-                          String path) {
+  public void foldRequest(Instant when, @Nullable String component, @Nullable String className, @Nullable String methodName,
+                          @Nullable String httpMethod, String statusClass, @Nullable String authSource, @Nullable String userId,
+                          @Nullable String apiKeyHash, long handlerNanos, long preHandlerNanos, boolean isError,
+                          @Nullable String path) {
     Instant h = hour(when);
     String comp = orUnknown(component);
     String cls = orUnknown(className);
@@ -120,9 +123,9 @@ public class RollupAccumulators {
   }
 
   /** Fold one Cypher row (also updates the query-text catalog for its hash). */
-  public void foldCypher(Instant when, String component, String operation, String runnableHash,
-                         long nanos, String runnableText, String interpolatedText, String className,
-                         String methodName) {
+  public void foldCypher(Instant when, @Nullable String component, @Nullable String operation, @Nullable String runnableHash,
+                         long nanos, @Nullable String runnableText, @Nullable String interpolatedText, @Nullable String className,
+                         @Nullable String methodName) {
     Instant h = hour(when);
     String comp = orUnknown(component);
     String op = orUnknown(operation);

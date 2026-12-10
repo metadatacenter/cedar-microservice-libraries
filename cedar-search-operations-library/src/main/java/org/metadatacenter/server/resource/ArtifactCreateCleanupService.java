@@ -15,6 +15,7 @@ import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import java.util.Optional;
 import java.util.concurrent.*;
+import org.jspecify.annotations.Nullable;
 
 /** Shared producer and relay for resource requests and background instance clones. */
 public final class ArtifactCreateCleanupService implements AutoCloseable {
@@ -22,8 +23,8 @@ public final class ArtifactCreateCleanupService implements AutoCloseable {
   private final CedarConfig config;
   private final UserService users;
   private final ArtifactCreateCleanupOutbox outbox;
-  private ScheduledExecutorService executor;
-  private ScheduledFuture<?> relayTask;
+  private @Nullable ScheduledExecutorService executor;
+  private @Nullable ScheduledFuture<?> relayTask;
 
   public ArtifactCreateCleanupService(CedarConfig config, UserService users) {
     this.config=config; this.users=users; this.outbox=new ArtifactCreateCleanupOutbox(config);
@@ -40,7 +41,7 @@ public final class ArtifactCreateCleanupService implements AutoCloseable {
     return identity.isPresent() ? outbox.prepare(type, operation, identity.get().getId()) : outbox.prepare(type, operation);
   }
 
-  public void created(String job, String id, String etag) { outbox.created(job,id,exactRevision(etag)); }
+  public void created(String job, String id, @Nullable String etag) { outbox.created(job,id,exactRevision(etag)); }
   public void rejected(String job, int status) { outbox.rejected(job,status); }
   public void notSent(String job) { outbox.notSent(job); }
 
@@ -49,7 +50,7 @@ public final class ArtifactCreateCleanupService implements AutoCloseable {
    * null when it names none or several. Jetty can suffix a response validator, as in "1--gzip", so
    * the validator is read with the parser conditional writes use, and a wildcard never counts.
    */
-  static String exactRevision(String etag) {
+  static @Nullable String exactRevision(@Nullable String etag) {
     if (etag == null) return null;
     var parsed = RevisionPreconditionParser.parse(etag);
     return !parsed.anyCurrentRevision() && parsed.revisions().size() == 1
@@ -57,7 +58,7 @@ public final class ArtifactCreateCleanupService implements AutoCloseable {
   }
 
   /** What an answer to reading a job's identity says is stored there. */
-  static Stored stored(int status, String etag) {
+  static Stored stored(int status, @Nullable String etag) {
     if (status == HttpStatus.SC_NOT_FOUND) return new Stored.Nothing();
     if (status != HttpStatus.SC_OK) return new Stored.Unknown(status);
     String revision = exactRevision(etag);

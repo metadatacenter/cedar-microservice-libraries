@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWithUsersData {
 
@@ -34,6 +35,7 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   protected boolean isOpen;
   protected NodeSharePermission everybodyPermission;
 
+  @SuppressWarnings("NullAway.Init")
   private FolderServerNodeInfo() {
     this.baseData = new BaseDataGroup();
     this.nameDescriptionIdentifierData = new NameDescriptionIdentifierGroup();
@@ -55,9 +57,8 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
       }
       return info;
     } catch (IOException e) {
-      log.error("Error while converting the file system resource to a FolderServerNodeInfo", e);
+      throw new IllegalStateException("The file system resource " + node.getId() + " does not convert to node info", e);
     }
-    return null;
   }
 
   @JsonProperty(NodeProperty.Label.ID)
@@ -131,7 +132,7 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   }
 
   @JsonProperty(NodeProperty.Label.PREVIOUS_VERSION)
-  public String getPreviousVersion() {
+  public @Nullable String getPreviousVersion() {
     return previousVersionData.getPreviousVersion() == null ? null : previousVersionData.getPreviousVersion().getId();
   }
 
@@ -156,7 +157,7 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   }
 
   @JsonProperty(NodeProperty.Label.DERIVED_FROM)
-  public String getDerivedFrom() {
+  public @Nullable String getDerivedFrom() {
     return derivedFromData.getDerivedFrom() == null ? null : derivedFromData.getDerivedFrom().getId();
   }
 
@@ -171,17 +172,17 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   }
 
   @JsonProperty(NodeProperty.Label.IS_BASED_ON)
-  public String getIsBasedOn() {
+  public @Nullable String getIsBasedOn() {
     return isBasedOnData.getIsBasedOn() == null ? null : isBasedOnData.getIsBasedOn().getId();
   }
 
   @JsonProperty(NodeProperty.Label.IS_BASED_ON)
-  public void setIsBasedOn(CedarTemplateId isBasedOn) {
+  public void setIsBasedOn(@Nullable CedarTemplateId isBasedOn) {
     isBasedOnData.setIsBasedOn(isBasedOn);
   }
 
   @JsonIgnore
-  public CedarTemplateId getIsBasedOnId() {
+  public @Nullable CedarTemplateId getIsBasedOnId() {
     return isBasedOnData.getIsBasedOn();
   }
 
@@ -216,10 +217,10 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   }
 
   @JsonProperty(NodeProperty.Label.PARENT_FOLDER_ID)
-  public String getParentFolderId() {return folderData.getParentFolderId();}
+  public @Nullable String getParentFolderId() {return folderData.getParentFolderId();}
 
   @JsonProperty(NodeProperty.Label.PARENT_FOLDER_ID)
-  public void setParentFolderId(String parentFolderId) {folderData.setParentFolderId(parentFolderId);}
+  public void setParentFolderId(@Nullable String parentFolderId) {folderData.setParentFolderId(parentFolderId);}
 
   @JsonProperty(NodeProperty.Label.IS_OPEN)
   public boolean getIsOpen() {

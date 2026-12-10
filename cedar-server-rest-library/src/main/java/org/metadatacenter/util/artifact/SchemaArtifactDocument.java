@@ -1,5 +1,6 @@
 package org.metadatacenter.util.artifact;
 
+import org.jspecify.annotations.Nullable;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.metadatacenter.model.ModelNodeNames;
 
@@ -19,6 +20,7 @@ import java.util.Map;
         + "keys it carries the model's versioning keys and the JSON Schema keys that declare the "
         + "properties an instance may hold. The entries under `properties` depend on the artifact.",
     additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
+@SuppressWarnings("NullAway.Init") // Only describes a document for OpenAPI; no code builds one.
 public class SchemaArtifactDocument extends ArtifactDocument {
 
   @Schema(name = ModelNodeNames.JSON_LD_TYPE, description = "IRI of the artifact kind.", format = "uri",
@@ -40,15 +42,15 @@ public class SchemaArtifactDocument extends ArtifactDocument {
 
   @Schema(name = ModelNodeNames.PAV_PREVIOUS_VERSION, description = "IRI of the version this one was "
       + "drafted from, when there is one.", format = "uri", nullable = true)
-  public String previousVersion;
+  public @Nullable String previousVersion;
 
   @Schema(name = ModelNodeNames.PAV_DERIVED_FROM, description = "IRI of the artifact this one was copied "
       + "from, when there is one.", format = "uri", nullable = true)
-  public String derivedFrom;
+  public @Nullable String derivedFrom;
 
   @Schema(name = ModelNodeNames.SCHEMA_ORG_IDENTIFIER, description = "Caller-assigned identifier.",
       nullable = true)
-  public String identifier;
+  public @Nullable String identifier;
 
   @Schema(name = ModelNodeNames.JSON_SCHEMA_SCHEMA, description = "The JSON Schema dialect IRI.",
       format = "uri")

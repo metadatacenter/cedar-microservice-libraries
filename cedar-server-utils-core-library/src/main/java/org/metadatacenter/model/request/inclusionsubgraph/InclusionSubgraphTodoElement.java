@@ -1,5 +1,6 @@
 package org.metadatacenter.model.request.inclusionsubgraph;
 
+@SuppressWarnings("NullAway.Init")
 public class InclusionSubgraphTodoElement {
 
   private String sourceId;

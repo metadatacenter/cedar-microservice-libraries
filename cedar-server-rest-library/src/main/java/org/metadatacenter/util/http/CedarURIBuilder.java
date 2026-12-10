@@ -11,12 +11,9 @@ import java.util.Optional;
 
 public class CedarURIBuilder {
 
-  private UriInfo uriInfo;
-  private UriBuilder builder;
+  private final UriInfo uriInfo;
+  private final UriBuilder builder;
   private final List<Object> queryValues = new ArrayList<>();
-
-  private CedarURIBuilder() {
-  }
 
   public CedarURIBuilder(UriInfo uriInfo) {
     this.uriInfo = uriInfo;

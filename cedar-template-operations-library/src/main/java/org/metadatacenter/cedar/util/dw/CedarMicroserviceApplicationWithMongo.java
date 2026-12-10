@@ -25,12 +25,19 @@ import java.util.concurrent.TimeoutException;
 public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicroserviceConfiguration>
     extends CedarMicroserviceApplication<T> {
 
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected static TemplateFieldService<String, JsonNode> templateFieldService;
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected static TemplateElementService<String, JsonNode> templateElementService;
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected static TemplateService<String, JsonNode> templateService;
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected static TemplateInstanceService<String, JsonNode> templateInstanceService;
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected MongoDocumentStoreHealthCheck mongoHealthCheck;
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected ArtifactIdIndexHealthCheck artifactIdIndexHealthCheck;
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   private ArtifactIdIndexProbe artifactIdIndexProbe;
 
   private static final Logger logger = LoggerFactory.getLogger(CedarMicroserviceApplicationWithMongo.class);

@@ -1,5 +1,7 @@
 package org.metadatacenter.server.search.elasticsearch.worker;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * One page of a deep search, with what the next page needs to resume.
  *
@@ -8,5 +10,6 @@ package org.metadatacenter.server.search.elasticsearch.worker;
  *                      last one and the snapshot has been released
  * @param nextSearchAfter the sort position the next page resumes at, or null when there is no next page
  */
-public record DeepSearchPage(SearchResponseResult result, String pointInTimeId, Object[] nextSearchAfter) {
+public record DeepSearchPage(SearchResponseResult result, @Nullable String pointInTimeId,
+                             Object @Nullable [] nextSearchAfter) {
 }

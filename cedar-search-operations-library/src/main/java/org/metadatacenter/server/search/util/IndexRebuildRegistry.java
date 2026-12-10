@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.util;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -72,7 +73,7 @@ public final class IndexRebuildRegistry {
    * whose index is no longer the one being built cannot switch off the mirroring a newer rebuild
    * depends on.
    */
-  public static void end(String indexName) {
+  public static void end(@Nullable String indexName) {
     store.end(indexName);
   }
 

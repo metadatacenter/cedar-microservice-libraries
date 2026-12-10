@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import org.jspecify.annotations.Nullable;
 
 /**
  * How times cross a native query on the log database: as text, never as {@code java.sql.Timestamp}.
@@ -35,17 +36,17 @@ public final class LogSqlTime {
   }
 
   /** An instant as the UTC wall-clock text the log tables store. */
-  public static String bind(Instant instant) {
+  public static @Nullable String bind(@Nullable Instant instant) {
     return instant == null ? null : BIND.format(instant.atOffset(ZoneOffset.UTC));
   }
 
   /** The instant of a time selected {@link #asText}. */
-  public static Instant parse(Object text) {
+  public static @Nullable Instant parse(@Nullable Object text) {
     return text == null ? null : LocalDateTime.parse(text.toString(), TEXT).toInstant(ZoneOffset.UTC);
   }
 
   /** The ISO-8601 instant of a time selected {@link #asText}, as the monitor's pages receive it. */
-  public static String iso(Object text) {
+  public static @Nullable String iso(Object text) {
     Instant instant = parse(text);
     return instant == null ? null : instant.toString();
   }

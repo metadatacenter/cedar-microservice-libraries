@@ -1,5 +1,6 @@
 package org.metadatacenter.bridge;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.exception.CedarObjectNotFoundException;
@@ -31,20 +32,21 @@ public class GraphDbPermissionReader {
   private GraphDbPermissionReader() {
   }
 
-  public static FolderServerArtifactCurrentUserReport getArtifactCurrentUserReport(CedarRequestContext context, FolderServiceSession folderSession,
+  public static @Nullable FolderServerArtifactCurrentUserReport getArtifactCurrentUserReport(CedarRequestContext context, FolderServiceSession folderSession,
                                                                                    ResourcePermissionServiceSession permissionSession,
-                                                                                   CedarArtifactId artifactId) throws CedarException {
-    if (artifactId != null) {
-      FolderServerArtifact artifact = folderSession.findArtifactById(artifactId);
-      if (artifact == null) {
-        throw new CedarObjectNotFoundException("The artifact can not be found by id")
-            .errorKey(CedarErrorKey.ARTIFACT_NOT_FOUND)
-            .parameter("id", artifactId);
-      }
-
-      return getArtifactCurrentUserReportForResource(context, folderSession, permissionSession, artifact);
+                                                                                   @Nullable CedarArtifactId artifactId) throws CedarException {
+    // No identifier asks for no report, and reads nothing.
+    if (artifactId == null) {
+      return null;
     }
-    return null;
+    FolderServerArtifact artifact = folderSession.findArtifactById(artifactId);
+    if (artifact == null) {
+      throw new CedarObjectNotFoundException("The artifact can not be found by id")
+          .errorKey(CedarErrorKey.ARTIFACT_NOT_FOUND)
+          .parameter("id", artifactId);
+    }
+
+    return getArtifactCurrentUserReportForResource(context, folderSession, permissionSession, artifact);
   }
 
   /** The body and ETag caller may already hold the same versioned artifact read. */
@@ -58,7 +60,7 @@ public class GraphDbPermissionReader {
   }
 
   /** Read the path once and access facts once for both the resource and all its breadcrumbs. */
-  public static ResourceAccess preparePath(CedarRequestContext context, FolderServiceSession folderSession,
+  public static @Nullable ResourceAccess preparePath(CedarRequestContext context, FolderServiceSession folderSession,
       ResourcePermissionServiceSession permissionSession,
       FileSystemResource resource) {
     var path = PathInfoBuilder.getResourcePath(folderSession, resource);
@@ -75,7 +77,7 @@ public class GraphDbPermissionReader {
   }
 
   public static void decorateResourceWithCurrentUserPermissions(CedarRequestContext context,
-      FilesystemResourceWithCurrentUserPermissions resource, ResourceAccess access) {
+      FilesystemResourceWithCurrentUserPermissions resource, @Nullable ResourceAccess access) {
     try (var phase = GraphReadPhaseEvent.start("report-actions", 1)) {
       CurrentUserPermissionUpdaterForGraphDbResource.updateFromAccess(access, context.getCedarUser(),
           CedarDataServices.getInstance().getVersionServiceSession(context), resource);
@@ -89,20 +91,21 @@ public class GraphDbPermissionReader {
     cupu.update(resource.getCurrentUserPermissions());
   }
 
-  public static FolderServerFolderCurrentUserReport getFolderCurrentUserReport(CedarRequestContext context, FolderServiceSession folderSession,
+  public static @Nullable FolderServerFolderCurrentUserReport getFolderCurrentUserReport(CedarRequestContext context, FolderServiceSession folderSession,
                                                                                ResourcePermissionServiceSession permissionSession,
-                                                                               CedarFolderId folderId) throws CedarException {
-    if (folderId != null) {
-      FolderServerFolder folder = folderSession.findFolderById(folderId);
-      if (folder == null) {
-        throw new CedarObjectNotFoundException("The folder can not be found by id")
-            .errorKey(CedarErrorKey.FOLDER_NOT_FOUND)
-            .parameter("id", folderId);
-      }
-
-      return getFolderCurrentUserReport(context, folderSession, permissionSession, folder);
+                                                                               @Nullable CedarFolderId folderId) throws CedarException {
+    // No identifier asks for no report, and reads nothing.
+    if (folderId == null) {
+      return null;
     }
-    return null;
+    FolderServerFolder folder = folderSession.findFolderById(folderId);
+    if (folder == null) {
+      throw new CedarObjectNotFoundException("The folder can not be found by id")
+          .errorKey(CedarErrorKey.FOLDER_NOT_FOUND)
+          .parameter("id", folderId);
+    }
+
+    return getFolderCurrentUserReport(context, folderSession, permissionSession, folder);
   }
 
   public static FolderServerFolderCurrentUserReport getFolderCurrentUserReport(
@@ -115,24 +118,25 @@ public class GraphDbPermissionReader {
     return folderReport;
   }
 
-  public static FolderServerCategoryCurrentUserReport getCategoryCurrentUserReport(CategoryServiceSession categorySession,
+  public static @Nullable FolderServerCategoryCurrentUserReport getCategoryCurrentUserReport(CategoryServiceSession categorySession,
                                                                                    CategoryPermissionServiceSession categoryPermissionSession,
-                                                                                   CedarCategoryId categoryId) throws CedarException {
-    if (categoryId != null) {
-      FolderServerCategory category = categorySession.getCategoryById(categoryId);
-      if (category == null) {
-        throw new CedarObjectNotFoundException("The category can not be found by id")
-            .errorKey(CedarErrorKey.CATEGORY_NOT_FOUND)
-            .parameter("id", categoryId);
-      }
-
-      FolderServerCategoryCurrentUserReport categoryReport = FolderServerCategoryCurrentUserReport.fromCategory(category);
-
-      decorateCategoryWithCurrentUserPermissions(categoryPermissionSession, categoryReport);
-
-      return categoryReport;
+                                                                                   @Nullable CedarCategoryId categoryId) throws CedarException {
+    // No identifier asks for no report, and reads nothing.
+    if (categoryId == null) {
+      return null;
     }
-    return null;
+    FolderServerCategory category = categorySession.getCategoryById(categoryId);
+    if (category == null) {
+      throw new CedarObjectNotFoundException("The category can not be found by id")
+          .errorKey(CedarErrorKey.CATEGORY_NOT_FOUND)
+          .parameter("id", categoryId);
+    }
+
+    FolderServerCategoryCurrentUserReport categoryReport = FolderServerCategoryCurrentUserReport.fromCategory(category);
+
+    decorateCategoryWithCurrentUserPermissions(categoryPermissionSession, categoryReport);
+
+    return categoryReport;
   }
 
   private static void decorateCategoryWithCurrentUserPermissions(CategoryPermissionServiceSession categoryPermissionSession,

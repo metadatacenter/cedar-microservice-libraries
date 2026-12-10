@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import com.google.common.collect.Maps;
 import org.metadatacenter.constant.CustomHttpConstants;
 import org.metadatacenter.constant.HttpConstants;
@@ -46,11 +47,11 @@ public abstract class CedarResponse {
 
     private final CedarErrorPack errorPack;
     private int statusCode = 500;
-    private Exception exception;
-    private Object entity;
-    private URI createdResourceUri;
-    private String type;
-    private String fileName;
+    private @Nullable Exception exception;
+    private @Nullable Object entity;
+    private @Nullable URI createdResourceUri;
+    private @Nullable String type;
+    private @Nullable String fileName;
     private Map<String, Object> headers = Maps.newHashMap();
 
     protected CedarResponseBuilder() {
@@ -148,7 +149,7 @@ public abstract class CedarResponse {
       return this.parameter("id", id);
     }
 
-    public CedarResponseBuilder parameter(String key, Object value) {
+    public CedarResponseBuilder parameter(String key, @Nullable Object value) {
       this.errorPack.parameter(key, value);
       return this;
     }
@@ -158,7 +159,7 @@ public abstract class CedarResponse {
       return this;
     }
 
-    public CedarResponseBuilder errorKey(CedarErrorKey errorKey) {
+    public CedarResponseBuilder errorKey(@Nullable CedarErrorKey errorKey) {
       this.errorPack.errorKey(errorKey);
       return this;
     }
@@ -168,7 +169,7 @@ public abstract class CedarResponse {
       return this;
     }
 
-    public CedarResponseBuilder message(String message) {
+    public CedarResponseBuilder message(@Nullable String message) {
       this.errorPack.message(message);
       return this;
     }
@@ -183,7 +184,7 @@ public abstract class CedarResponse {
       return status(CedarResponseStatus.CREATED);
     }
 
-    public CedarResponseBuilder header(String property, Object value) {
+    public CedarResponseBuilder header(String property, @Nullable Object value) {
       headers.put(property, value);
       return this;
     }

@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.extraction;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarProcessingException;
@@ -55,8 +56,15 @@ public class TemplateInstanceContentExtractor {
    * still worth indexing, so the artifact is indexed without its content rather than left out of
    * the index altogether. That matters most while a deletion is in flight, where failing instead
    * would abandon a permission update for every artifact behind this one.
+   * <p>
+   * A rebuild of the index is the exception. It throws {@link ArtifactContentMissingException}, so the
+   * rebuild leaves the artifact out rather than recreating an entry for an artifact nothing can read.
    */
-  private List<InfoField> noContentFor(String artifactId) {
+  private List<InfoField> noContentFor(String artifactId, boolean isIndexRegenerationTask)
+      throws ArtifactContentMissingException {
+    if (isIndexRegenerationTask) {
+      throw new ArtifactContentMissingException(artifactId);
+    }
     log.warn("The artifact is not in the artifact server, so it is indexed without its content:" + artifactId);
     return List.of();
   }
@@ -85,7 +93,7 @@ public class TemplateInstanceContentExtractor {
     else if (folderServerNode.getType().equals(CedarResourceType.TEMPLATE) ||
         folderServerNode.getType().equals(CedarResourceType.ELEMENT) ||
         folderServerNode.getType().equals(CedarResourceType.FIELD)) {
-      return generateInfoFieldsFromSchema(folderServerNode, requestContext);
+      return generateSchemaContent(folderServerNode, requestContext, isIndexRegenerationTask).infoFields();
     }
     else {
       throw new CedarProcessingException("The artifact must be an Instance, a Template, an Element, or a Field, but it is a "
@@ -132,7 +140,7 @@ public class TemplateInstanceContentExtractor {
       Optional<JsonNode> instance = extractionUtils.getArtifactById(folderServerNode.getId(),
           folderServerNode.getType(), requestContext);
       if (instance.isEmpty()) {
-        return noContentFor(folderServerNode.getId());
+        return noContentFor(folderServerNode.getId(), isIndexRegenerationTask);
       }
       JsonNode templateInstance = instance.get();
       JsonNode templateIdNode = templateInstance.get(SCHEMA_IS_BASED_ON);
@@ -203,29 +211,27 @@ public class TemplateInstanceContentExtractor {
     }
   }
 
-  /**
-   * Generates a list of InfoField objects from a template or an element.
-   *
-   * @param folderServerNode
-   * @param requestContext
-   * @return
-   */
-  private List<InfoField> generateInfoFieldsFromSchema(FileSystemResource folderServerNode,
-                                                       CedarRequestContext requestContext) throws CedarProcessingException {
-
-    return generateSchemaContent(folderServerNode, requestContext).infoFields();
-  }
-
   /** Fetch and parse a schema once for both its searchable fields and its possible-value sources. */
   public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext)
       throws CedarProcessingException {
+    return generateSchemaContent(resource, requestContext, false);
+  }
+
+  /**
+   * As {@link #generateSchemaContent(FileSystemResource, CedarRequestContext)}, except that a rebuild of
+   * the index throws {@link ArtifactContentMissingException} for a schema the artifact server does not hold.
+   */
+  public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext,
+                                             boolean isIndexRegenerationTask) throws CedarProcessingException {
     if (resource.getType() != CedarResourceType.TEMPLATE && resource.getType() != CedarResourceType.ELEMENT
         && resource.getType() != CedarResourceType.FIELD) {
       throw new CedarProcessingException("The artifact must be a Template, an Element, or a Field, but it is a "
           + resource.getType().name());
     }
     Optional<JsonNode> schema = extractionUtils.getArtifactById(resource.getId(), resource.getType(), requestContext);
-    if (schema.isEmpty()) return new SchemaContent(noContentFor(resource.getId()), List.of());
+    if (schema.isEmpty()) {
+      return new SchemaContent(noContentFor(resource.getId(), isIndexRegenerationTask), List.of());
+    }
     List<InfoField> fields = new ArrayList<>();
     List<String> valueSets = new ArrayList<>();
     for (TemplateNode node : templateContentExtractor.getTemplateNodes(schema.get(), resource.getType())) {
@@ -250,7 +256,8 @@ public class TemplateInstanceContentExtractor {
    * @throws CedarProcessingException
    */
   private List<FieldValue> getFieldValues(JsonNode currentNode, Map<List<String>, TemplateNode> templateNodesMap,
-                                          List<String> currentPath, List<FieldValue> results) throws CedarProcessingException {
+                                          @Nullable List<String> currentPath, @Nullable List<FieldValue> results)
+      throws CedarProcessingException {
 
     if (currentPath == null) {
       currentPath = new ArrayList<>();

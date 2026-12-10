@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 public abstract class QueueService {
 
@@ -147,7 +148,7 @@ public abstract class QueueService {
    *
    * @return the message, or null when {@code source} is empty
    */
-  protected static String moveHeadToTail(Jedis jedis, String source, String destination) {
+  protected static @Nullable String moveHeadToTail(Jedis jedis, String source, String destination) {
     return movedMessage(jedis.eval(HEAD_TO_TAIL_SCRIPT, List.of(source, destination), List.of()));
   }
 
@@ -156,12 +157,12 @@ public abstract class QueueService {
    *
    * @return the message, or null when {@code source} is empty
    */
-  protected static String moveTailToHead(Jedis jedis, String source, String destination) {
+  protected static @Nullable String moveTailToHead(Jedis jedis, String source, String destination) {
     return movedMessage(jedis.eval(TAIL_TO_HEAD_SCRIPT, List.of(source, destination), List.of()));
   }
 
   /** An empty list yields a nil reply, which is the signal that there was nothing to move. */
-  private static String movedMessage(Object reply) {
+  private static @Nullable String movedMessage(Object reply) {
     return reply instanceof String message ? message : null;
   }
 

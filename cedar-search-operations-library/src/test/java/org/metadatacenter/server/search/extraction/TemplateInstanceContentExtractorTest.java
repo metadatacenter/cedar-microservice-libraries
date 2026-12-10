@@ -386,6 +386,34 @@ class TemplateInstanceContentExtractorTest {
         extractor.generateValueSetsURIs(resource(CedarResourceType.FIELD, "field-1"), requestContext));
   }
 
+  /**
+   * A rebuild of the index is the exception: it leaves an artifact without a document out, rather than
+   * recreate a search entry for an artifact nothing can read.
+   */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"INSTANCE", "TEMPLATE", "ELEMENT", "FIELD"})
+  void aRebuildIsToldWhenAnArtifactHasNoDocument(CedarResourceType type) throws Exception {
+    when(extractionUtils.getArtifactById("artifact-1", type, requestContext)).thenReturn(Optional.empty());
+
+    ArtifactContentMissingException error = assertThrows(ArtifactContentMissingException.class,
+        () -> extractor.generateInfoFields(resource(type, "artifact-1"), requestContext, true));
+
+    assertEquals("artifact-1", error.getArtifactId());
+  }
+
+  /** An instance whose template is gone still has its own document, so a rebuild keeps it. */
+  @Test
+  void aRebuildKeepsAnInstanceWhoseTemplateIsAbsent() throws Exception {
+    ObjectNode instance = MAPPER.createObjectNode();
+    instance.put("schema:isBasedOn", TEMPLATE_ID);
+    when(extractionUtils.getArtifactById(INSTANCE_ID, CedarResourceType.INSTANCE, requestContext))
+        .thenReturn(Optional.of(instance));
+    when(extractionUtils.getArtifactById(TEMPLATE_ID, CedarResourceType.TEMPLATE, requestContext))
+        .thenReturn(Optional.empty());
+
+    assertEquals(List.of(), generateInstanceFields(true));
+  }
+
   private List<InfoField> generateInstanceFields(boolean regeneration) throws CedarProcessingException {
     return extractor.generateInfoFields(resource(CedarResourceType.INSTANCE, INSTANCE_ID), requestContext, regeneration);
   }

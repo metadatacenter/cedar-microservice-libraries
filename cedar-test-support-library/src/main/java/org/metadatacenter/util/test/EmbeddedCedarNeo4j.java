@@ -20,6 +20,7 @@ import org.neo4j.harness.Neo4jBuilders;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An in-process Neo4j for integration tests, replacing the live graph database. The embedded
@@ -47,7 +48,7 @@ import java.util.Map;
  */
 public final class EmbeddedCedarNeo4j {
 
-  private static volatile Neo4j embedded;
+  private static volatile @Nullable Neo4j embedded;
   private static boolean seeded;
   private static boolean closesAtExit;
 

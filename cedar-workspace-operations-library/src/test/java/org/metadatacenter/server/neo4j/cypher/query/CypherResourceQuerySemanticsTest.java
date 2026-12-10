@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CypherResourceQuerySemanticsTest {
 
   private static final String ALL_RESOURCE_ROLE_RELATIONSHIPS =
-      "CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE";
+      "VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE";
 
   @Test
   void sharedWithMeLookupAndCountBothDeduplicateResourcesReachedThroughMultipleGroups() {

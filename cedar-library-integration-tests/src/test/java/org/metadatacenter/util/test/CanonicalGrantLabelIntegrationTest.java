@@ -49,7 +49,6 @@ import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Session;
-import org.neo4j.driver.Transaction;
 
 import java.util.HashMap;
 import java.util.List;
@@ -58,10 +57,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Verifies canonical relationship writes ({@code VIEWER_ROLE}, {@code CLASSIFIER_ROLE},
- * {@code EDITOR_ROLE}, {@code MANAGER_ROLE}), backward-compatible reads of legacy relationships
- * ({@code CANREAD}, {@code CANWRITE}, {@code CANATTACHCATEGORY}, {@code CANWRITECATEGORY}),
- * draft sharing propagation, and the single-transaction Neo4j migration statements.
+ * Verifies canonical relationship reads and writes ({@code VIEWER_ROLE}, {@code CLASSIFIER_ROLE},
+ * {@code EDITOR_ROLE}, {@code MANAGER_ROLE}), draft sharing propagation, and that retired legacy
+ * relationship types ({@code CANREAD}, {@code CANWRITE}, {@code CANATTACHCATEGORY},
+ * {@code CANWRITECATEGORY}) are no longer read as grants.
  */
 @Tag("integration")
 public class CanonicalGrantLabelIntegrationTest {
@@ -127,11 +126,11 @@ public class CanonicalGrantLabelIntegrationTest {
   }
 
   @Test
-  public void replacingResourcePermissionsWritesOnlyCanonicalRelationsAndRemovesLegacyOnes() {
+  public void replacingResourcePermissionsWritesOnlyCanonicalRelations() {
     FolderServerArtifact artifact = createTemplate("Canonical resource writer");
     FolderServerGroup group = groupWithUser2("canonical-resource-writer-group");
-    grantWithLabel(user2.getId(), "CANREAD", artifact);
-    grantWithLabel(group.getId(), "CANWRITE", artifact);
+    grantWithLabel(user2.getId(), "EDITOR_ROLE", artifact);
+    grantWithLabel(group.getId(), "VIEWER_ROLE", artifact);
 
     ResourcePermissionsRequest request = new ResourcePermissionsRequest();
     request.setOwner(new ResourcePermissionUser(user1.getId()));
@@ -150,18 +149,18 @@ public class CanonicalGrantLabelIntegrationTest {
   }
 
   @Test
-  public void propagatingDraftSharingFromLegacyGrantsWritesCanonicalRelations() {
+  public void propagatingDraftSharingCopiesCanonicalRelations() {
     FolderServiceSession folders = CedarDataServices.getInstance().getFolderServiceSession(user1Context);
-    FolderServerTemplate source = createTemplate("Legacy draft propagation source");
+    FolderServerTemplate source = createTemplate("Canonical draft propagation source");
     CedarTemplateId sourceId = CedarTemplateId.build(source.getId());
     Map<NodeProperty, String> publish = new HashMap<>();
     publish.put(NodeProperty.VERSION, "1.0.0");
     publish.put(NodeProperty.PUBLICATION_STATUS, "bibo:published");
     Assertions.assertNotNull(folders.updateArtifactById(sourceId, CedarResourceType.TEMPLATE, publish));
 
-    FolderServerGroup group = groupWithUser2("legacy-draft-propagation-group");
-    grantWithLabel(user2.getId(), "CANREAD", source);
-    grantWithLabel(group.getId(), "CANWRITE", source);
+    FolderServerGroup group = groupWithUser2("canonical-draft-propagation-group");
+    grantWithLabel(user2.getId(), "VIEWER_ROLE", source);
+    grantWithLabel(group.getId(), "MANAGER_ROLE", source);
 
     FolderServerTemplate draft = new FolderServerTemplate();
     draft.setId(cedarConfig.getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.TEMPLATE));
@@ -184,23 +183,13 @@ public class CanonicalGrantLabelIntegrationTest {
   }
 
   @Test
-  public void categoryPermissionsReadBothLegacyAndCanonicalAndWriteOnlyCanonical() {
+  public void categoryPermissionsReadAndWriteOnlyCanonicalRelations() {
     FolderServerCategory parent = createCategory("Canonical parent category");
     FolderServerCategory child = createCategoryUnder(parent.getResourceId(), "Canonical child category");
     FolderServerGroup group = groupWithUser2("canonical-category-group");
 
-    // Seed legacy grants directly and verify authority + versioned ACL reads
-    grantCategoryWithLabel(user2.getId(), "CANATTACHCATEGORY", parent);
-    grantCategoryWithLabel(group.getId(), "CANWRITECATEGORY", parent);
-
-    CategoryAuthority inherited = categoryPermissionsOf(user2Context).getCategoryAuthority(child.getResourceId());
-    Assertions.assertEquals(CategoryRole.MANAGER, inherited.role());
-    VersionedCategoryPermissions fromLegacy = categoryPermissionsOf(user1Context)
+    VersionedCategoryPermissions initial = categoryPermissionsOf(user1Context)
         .getVersionedCategoryPermissions(parent.getResourceId());
-    Assertions.assertEquals(CategoryRole.CLASSIFIER,
-        fromLegacy.content().getUserPermissions().get(0).getRole());
-    Assertions.assertEquals(CategoryRole.MANAGER,
-        fromLegacy.content().getGroupPermissions().get(0).getRole());
 
     // Replace via production service: writes canonical CLASSIFIER_ROLE and MANAGER_ROLE
     CategoryPermissionRequest replace = new CategoryPermissionRequest();
@@ -211,7 +200,7 @@ public class CanonicalGrantLabelIntegrationTest {
         new CategoryPermissionGroup(group.getId()), CategoryRole.MANAGER));
 
     BackendCallResult<VersionedCategoryPermissions> updated = categoryPermissionsOf(user1Context)
-        .updateCategoryPermissions(parent.getResourceId(), replace, RevisionPrecondition.exact(fromLegacy.revision()));
+        .updateCategoryPermissions(parent.getResourceId(), replace, RevisionPrecondition.exact(initial.revision()));
     Assertions.assertFalse(updated.isError(), () -> updated.getFirstErrorMessage());
 
     Map<String, List<String>> stored = incomingGrantTypes(parent.getId());
@@ -221,73 +210,46 @@ public class CanonicalGrantLabelIntegrationTest {
     CategoryAuthority afterWrite = categoryPermissionsOf(user2Context).getCategoryAuthority(child.getResourceId());
     Assertions.assertEquals(CategoryRole.MANAGER, afterWrite.role());
 
-    // Ownership transfer clears canonical and legacy direct grants of the new owner
-    grantCategoryWithLabel(user2.getId(), "CANWRITECATEGORY", parent);
+    // Ownership transfer clears canonical direct grants of the new owner
     BackendCallResult<VersionedCategoryPermissions> transferred = categoryPermissionsOf(user1Context)
         .transferCategoryOwnership(parent.getResourceId(), user2.getResourceId(),
             RevisionPrecondition.exact(updated.getPayload().revision()));
     Assertions.assertFalse(transferred.isError(), () -> transferred.getFirstErrorMessage());
     Assertions.assertNull(incomingGrantTypes(parent.getId()).get(user2.getId()),
-        "transferring ownership must remove both canonical and legacy direct grants for the new owner");
+        "transferring ownership must remove canonical direct grants for the new owner");
   }
 
   @Test
-  public void singleTransactionMigrationRenamesAllLegacyGrantsIdempotentlyWithoutChangingAccess() {
-    FolderServerArtifact viewerArtifact = createTemplate("Migration CANREAD target");
-    FolderServerArtifact managerArtifact = createTemplate("Migration CANWRITE overlap target");
-    FolderServerCategory classifierCategory = createCategory("Migration CANATTACHCATEGORY target");
-    FolderServerCategory managerCategory = createCategory("Migration CANWRITECATEGORY target");
-    FolderServerGroup group = groupWithUser2("migration-rehearsal-group");
+  public void retiredLegacyRelationshipTypesGrantNoAccess() {
+    FolderServerArtifact viewerArtifact = createTemplate("Retired CANREAD target");
+    FolderServerArtifact managerArtifact = createTemplate("Retired CANWRITE target");
+    FolderServerCategory classifierCategory = createCategory("Retired CANATTACHCATEGORY target");
+    FolderServerCategory managerCategory = createCategory("Retired CANWRITECATEGORY target");
 
     grantWithLabel(user2.getId(), "CANREAD", viewerArtifact);
-    // Deliberate overlap: both legacy CANWRITE and canonical MANAGER_ROLE between the same nodes
-    grantWithLabel(group.getId(), "CANWRITE", managerArtifact);
-    grantWithLabel(group.getId(), "MANAGER_ROLE", managerArtifact);
+    grantWithLabel(user2.getId(), "CANWRITE", managerArtifact);
     grantCategoryWithLabel(user2.getId(), "CANATTACHCATEGORY", classifierCategory);
-    grantCategoryWithLabel(group.getId(), "CANWRITECATEGORY", managerCategory);
+    grantCategoryWithLabel(user2.getId(), "CANWRITECATEGORY", managerCategory);
 
-    // Run the four single-transaction migration statements twice to prove idempotency
-    for (int run = 0; run < 2; run++) {
-      runMigrationTransaction();
-    }
+    Assertions.assertNull(permissionsOf(user2Context).getResourceAuthority(viewerArtifact.getResourceId()).role());
+    Assertions.assertNull(permissionsOf(user2Context).getResourceAuthority(managerArtifact.getResourceId()).role());
+    Assertions.assertTrue(permissionsOf(user1Context).getVersionedResourcePermissions(viewerArtifact.getResourceId())
+        .content().getUserPermissions().isEmpty());
+    Assertions.assertTrue(permissionsOf(user1Context).getVersionedResourcePermissions(managerArtifact.getResourceId())
+        .content().getUserPermissions().isEmpty());
 
-    Assertions.assertEquals(0L, countLegacyGrants(), "no legacy relationship may remain after migration");
-    Assertions.assertEquals(List.of("VIEWER_ROLE"), incomingGrantTypes(viewerArtifact.getId()).get(user2.getId()));
-    Assertions.assertEquals(List.of("MANAGER_ROLE"), incomingGrantTypes(managerArtifact.getId()).get(group.getId()),
-        "MERGE must not duplicate an existing canonical relationship");
-    Assertions.assertEquals(List.of("CLASSIFIER_ROLE"), incomingGrantTypes(classifierCategory.getId()).get(user2.getId()));
-    Assertions.assertEquals(List.of("MANAGER_ROLE"), incomingGrantTypes(managerCategory.getId()).get(group.getId()));
-
-    assertUser2Holds(ResourceRole.VIEWER, viewerArtifact);
-    assertUser2Holds(ResourceRole.MANAGER, managerArtifact);
-    Assertions.assertEquals(CategoryRole.CLASSIFIER,
+    // Categories under root inherit VIEWER from the Everyone group; retired legacy grants must not elevate it.
+    Assertions.assertEquals(CategoryRole.VIEWER,
         categoryPermissionsOf(user2Context).getCategoryAuthority(classifierCategory.getResourceId()).role());
-    Assertions.assertEquals(CategoryRole.MANAGER,
+    Assertions.assertEquals(CategoryRole.VIEWER,
         categoryPermissionsOf(user2Context).getCategoryAuthority(managerCategory.getResourceId()).role());
+    Assertions.assertTrue(categoryPermissionsOf(user1Context)
+        .getVersionedCategoryPermissions(classifierCategory.getResourceId()).content().getUserPermissions().isEmpty());
+    Assertions.assertTrue(categoryPermissionsOf(user1Context)
+        .getVersionedCategoryPermissions(managerCategory.getResourceId()).content().getUserPermissions().isEmpty());
   }
 
   // ── fixtures and helpers ───────────────────────────────────────────────────
-
-  private static void runMigrationTransaction() {
-    String uri = cedarConfig.getNeo4jConfig().getBolt().getUri();
-    try (Driver driver = GraphDatabase.driver(uri, AuthTokens.none());
-         Session session = driver.session();
-         Transaction tx = session.beginTransaction()) {
-      tx.run("MATCH (p)-[r:CANREAD]->(t) MERGE (p)-[:VIEWER_ROLE]->(t) DELETE r").consume();
-      tx.run("MATCH (p)-[r:CANWRITE]->(t) MERGE (p)-[:MANAGER_ROLE]->(t) DELETE r").consume();
-      tx.run("MATCH (p)-[r:CANATTACHCATEGORY]->(t) MERGE (p)-[:CLASSIFIER_ROLE]->(t) DELETE r").consume();
-      tx.run("MATCH (p)-[r:CANWRITECATEGORY]->(t) MERGE (p)-[:MANAGER_ROLE]->(t) DELETE r").consume();
-      tx.commit();
-    }
-  }
-
-  private static long countLegacyGrants() {
-    String uri = cedarConfig.getNeo4jConfig().getBolt().getUri();
-    try (Driver driver = GraphDatabase.driver(uri, AuthTokens.none()); Session session = driver.session()) {
-      return session.run("MATCH ()-[r:CANREAD|CANWRITE|CANATTACHCATEGORY|CANWRITECATEGORY]->() RETURN count(r) AS n")
-          .single().get("n").asLong();
-    }
-  }
 
   private static Map<String, List<String>> incomingGrantTypes(String targetId) {
     Set<String> grantTypes = Set.of("CANREAD", "CANWRITE", "CANATTACHCATEGORY", "CANWRITECATEGORY",

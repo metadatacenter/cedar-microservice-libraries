@@ -11,6 +11,7 @@ public class SearchPermissionQueueEvent {
   private String createdAt;
   private long createdAtTS;
 
+  @SuppressWarnings("NullAway.Init")
   public SearchPermissionQueueEvent() {
   }
 

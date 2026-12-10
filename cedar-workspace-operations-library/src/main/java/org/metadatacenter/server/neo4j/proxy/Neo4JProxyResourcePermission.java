@@ -41,6 +41,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
 
@@ -157,7 +158,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
     return tx.run(query.getRunnableQuery(), query.getParameterMap());
   }
 
-  private VersionedResourcePermissions readVersionedPermissions(Result result) {
+  private @Nullable VersionedResourcePermissions readVersionedPermissions(Result result) {
     CedarNodePermissionsWithExtract permissions = new CedarNodePermissionsWithExtract();
     long revision = -1;
     while (result.hasNext()) {
@@ -188,7 +189,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
 
   private <T extends CedarResource> T buildNode(Node node, Class<T> clazz) {
     JsonNode json = JsonMapper.STRICT_MAPPER.valueToTree(node.asMap());
-    return buildClass(json, clazz);
+    return requireClass(json, clazz);
   }
 
   Map<String, ResourceAccess> getResourceAccess(
@@ -242,9 +243,9 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         CypherParamBuilderFilesystemResource.matchFilesystemResource(resourceId));
     for (Record row : executeInReadTransaction(tx -> run(tx, query).list(), "materializing named permissions")) {
       ResourceRole role = switch (row.get("role").asString()) {
-        case "CANREAD", "VIEWER_ROLE" -> ResourceRole.VIEWER;
+        case "VIEWER_ROLE" -> ResourceRole.VIEWER;
         case "EDITOR_ROLE" -> ResourceRole.EDITOR;
-        case "OWNS", "CANWRITE", "MANAGER_ROLE" -> ResourceRole.MANAGER;
+        case "OWNS", "MANAGER_ROLE" -> ResourceRole.MANAGER;
         default -> throw new IllegalStateException("Unknown materialized grant role");
       };
       if (role == ResourceRole.VIEWER && everybodyPermission != NodeSharePermission.NONE) continue;
@@ -258,7 +259,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
     return permissions;
   }
 
-  public NodeSharePermission getTransitiveEverybodyPermission(CedarFilesystemResourceId resourceId) {
+  public @Nullable NodeSharePermission getTransitiveEverybodyPermission(CedarFilesystemResourceId resourceId) {
     String cypher = CypherQueryBuilderFilesystemResourcePermission.getTransitiveEverybodyPermission();
     CypherParameters params = CypherParamBuilderFilesystemResource.matchId(resourceId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -297,9 +298,9 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         var permissions = new CedarNodeMaterializedPermissions(byId.get(id), everybody);
         for (var grant : row.get("grants").values()) {
           var role = switch (grant.get("role").asString()) {
-            case "CANREAD", "VIEWER_ROLE" -> ResourceRole.VIEWER;
+            case "VIEWER_ROLE" -> ResourceRole.VIEWER;
             case "EDITOR_ROLE" -> ResourceRole.EDITOR;
-            case "OWNS", "CANWRITE", "MANAGER_ROLE" -> ResourceRole.MANAGER;
+            case "OWNS", "MANAGER_ROLE" -> ResourceRole.MANAGER;
             default -> throw new IllegalStateException("Unknown materialized grant role");
           };
           if (role == ResourceRole.VIEWER && everybody != NodeSharePermission.NONE) continue;

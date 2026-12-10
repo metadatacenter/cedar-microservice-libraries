@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * How far an index rebuild has got: written by the job as it runs, read by whoever polls its status.
@@ -149,10 +150,11 @@ public final class IndexingProgress {
   }
 
   /** One more, of a known type, so the per-type breakdown advances with the total. */
-  public void advance(CedarResourceType type) {
+  public void advance(@Nullable CedarResourceType type) {
     long done = processed.incrementAndGet();
-    if (type != null) {
-      processedByType.get(type).incrementAndGet();
+    AtomicLong ofType = type == null ? null : processedByType.get(type);
+    if (ofType != null) {
+      ofType.incrementAndGet();
     }
     if (done % SAMPLE_EVERY == 0) {
       Instant now = clock.get();
@@ -184,7 +186,7 @@ public final class IndexingProgress {
    * than zero: "not measured yet" and "making no progress" are different answers, and only the
    * second is a reason to worry.
    */
-  private Double ratePerSecond() {
+  private @Nullable Double ratePerSecond() {
     long[] oldest;
     long[] newest;
     synchronized (samples) {
@@ -204,9 +206,10 @@ public final class IndexingProgress {
 
   /** What the status routes render. Timestamps are strings so this reads the same over HTTP as in Java. */
   public record Snapshot(String phase, String phaseDescription, long processed, long total,
-                         Double percentComplete, Map<String, Long> totalByType,
+                         @Nullable Double percentComplete, Map<String, Long> totalByType,
                          Map<String, Long> processedByType, String startedAt, String lastUpdatedAt,
-                         Double unitsPerSecond, Long secondsRemaining, String estimatedFinishAt) {
+                         @Nullable Double unitsPerSecond, @Nullable Long secondsRemaining,
+                         @Nullable String estimatedFinishAt) {
   }
 
   public Snapshot snapshot() {
@@ -231,7 +234,8 @@ public final class IndexingProgress {
     Map<String, Long> counted = new LinkedHashMap<>();
     totalByType.forEach((type, count) -> {
       totals.put(type.getValue(), count);
-      counted.put(type.getValue(), processedByType.get(type).get());
+      AtomicLong ofType = processedByType.get(type);
+      counted.put(type.getValue(), ofType == null ? 0L : ofType.get());
     });
 
     return new Snapshot(currentPhase.name(), currentPhase.getDescription(), done, denominator, percent,

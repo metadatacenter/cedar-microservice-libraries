@@ -28,6 +28,7 @@ import org.neo4j.driver.types.Node;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyFolder extends AbstractNeo4JProxy {
 
@@ -39,7 +40,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return moveFolder(sourceFolderId, targetFolderId, RevisionPrecondition.any()) != null;
   }
 
-  VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
+  @Nullable VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
                                                     CedarFolderId targetFolderId,
                                                     RevisionPrecondition precondition) {
     if (sourceFolderId.getId().equals(targetFolderId.getId())) {
@@ -62,7 +63,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     }, "moving a versioned folder");
   }
 
-  FolderServerFolder updateFolderById(CedarFolderId folderId, Map<NodeProperty, String> updateFields,
+  @Nullable FolderServerFolder updateFolderById(CedarFolderId folderId, Map<NodeProperty, String> updateFields,
                                       CedarUserId updatedBy) {
     String cypher = CypherQueryBuilderFolder.updateFolderById(updateFields);
     CypherParameters params = CypherParamBuilderFolder.updateFolderById(folderId, updateFields, updatedBy);
@@ -152,7 +153,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return tx.run(query.getRunnableQuery(), query.getParameterMap());
   }
 
-  private VersionedResource<FolderServerFolder> readVersionedFolder(Result result) {
+  private @Nullable VersionedResource<FolderServerFolder> readVersionedFolder(Result result) {
     if (!result.hasNext()) {
       return null;
     }
@@ -182,7 +183,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return findFolderPathGenericById(id, FolderServerFolder.class);
   }
 
-  FolderServerFolder findFolderByPath(String path) {
+  @Nullable FolderServerFolder findFolderByPath(String path) {
     List<FolderServerFolder> folderPath = findFolderPathByPath(path);
     if (folderPath != null && folderPath.size() > 0) {
       return folderPath.get(folderPath.size() - 1);
@@ -190,7 +191,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return null;
   }
 
-  FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, CedarFolderId parentFolderId, CedarFolderId newFolderId) {
+  @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId, CedarFolderId newFolderId) {
     String cypher = CypherQueryBuilderFolder.createFolderAsChildOfId(newFolder);
     CypherParameters params = CypherParamBuilderFolder.createFolder(newFolder, parentFolderId, newFolderId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -204,7 +205,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return executeWrite(q, "setting owner");
   }
 
-  FolderServerFolder createRootFolder(CedarUserId creatorId, CedarFolderId rootFolderId) {
+  @Nullable FolderServerFolder createRootFolder(CedarUserId creatorId, CedarFolderId rootFolderId) {
     FolderServerFolder newRoot = new FolderServerFolder();
     newRoot.setName(proxies.config.getRootFolderPath());
     newRoot.setDescription(proxies.config.getRootFolderDescription());
@@ -219,14 +220,14 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return executeWriteGetOne(q, FolderServerFolder.class);
   }
 
-  public FolderServerFolder findHomeFolderOf(CedarUserId userId) {
+  public @Nullable FolderServerFolder findHomeFolderOf(CedarUserId userId) {
     String cypher = CypherQueryBuilderFolder.getHomeFolderOf();
     CypherParameters params = CypherParamBuilderUser.matchUserId(userId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetOne(q, FolderServerFolder.class);
   }
 
-  public FolderServerFolder findFolderById(CedarFolderId folderId) {
+  public @Nullable FolderServerFolder findFolderById(CedarFolderId folderId) {
     String cypher = CypherQueryBuilderFolder.getFolderById();
     CypherParameters params = CypherParamBuilderFolder.matchId(folderId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -268,7 +269,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return executeReadGetLong(q);
   }
 
-  public FolderServerFolder getParentFolder(CedarArtifactId artifactId) {
+  public @Nullable FolderServerFolder getParentFolder(CedarArtifactId artifactId) {
     String cypher = CypherQueryBuilderFolder.getParentFolderById();
     CypherParameters params = CypherParamBuilderArtifact.matchId(artifactId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);

@@ -28,6 +28,7 @@ public class FieldValue {
    */
   private List<String> fieldPath;
 
+  @SuppressWarnings("NullAway.Init")
   public FieldValue() {
   }
 

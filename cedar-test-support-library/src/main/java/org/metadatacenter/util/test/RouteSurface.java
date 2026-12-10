@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reflection over the declared JAX-RS surface of a set of resource classes, plus a probe that
@@ -50,9 +51,9 @@ public final class RouteSurface {
     public final String verb;
     public final String fullPath;
     /** The first media type the endpoint declares via {@code @Consumes}, or null if it declares none. */
-    public final String consumes;
+    public final @Nullable String consumes;
 
-    private Endpoint(String declaringClass, String methodName, String verb, String fullPath, String consumes) {
+    private Endpoint(String declaringClass, String methodName, String verb, String fullPath, @Nullable String consumes) {
       this.declaringClass = declaringClass;
       this.methodName = methodName;
       this.verb = verb;
@@ -263,7 +264,7 @@ public final class RouteSurface {
     return resolved.toString();
   }
 
-  private static String httpVerbOf(Method method) {
+  private static @Nullable String httpVerbOf(Method method) {
     for (Annotation annotation : method.getAnnotations()) {
       HttpMethod httpMethod = annotation.annotationType().getAnnotation(HttpMethod.class);
       if (httpMethod != null) {

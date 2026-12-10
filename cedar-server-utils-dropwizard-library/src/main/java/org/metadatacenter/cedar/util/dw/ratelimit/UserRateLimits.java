@@ -4,6 +4,7 @@ import com.codahale.metrics.MetricRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import org.metadatacenter.config.RateLimitConfig;
 import org.metadatacenter.server.security.model.user.CedarUser;
+import org.jspecify.annotations.Nullable;
 
 /** Per-application service; per-request state is installed by the Jersey filter, never a header. */
 public final class UserRateLimits {
@@ -49,7 +50,7 @@ public final class UserRateLimits {
   private final class Admission {
     private final String policy;
     private boolean checked;
-    private UserRateLimitException rejection;
+    private @Nullable UserRateLimitException rejection;
     private Admission(String policy) { this.policy = policy; }
     private synchronized void check(String userId) {
       if (checked) {

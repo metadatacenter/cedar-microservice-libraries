@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public class FolderServerUserExtract extends AbstractCedarResourceWithDates implements CedarUserRepresentation {
 
@@ -21,6 +22,7 @@ public class FolderServerUserExtract extends AbstractCedarResourceWithDates impl
   private String lastName;
   private String email;
 
+  @SuppressWarnings("NullAway.Init")
   private FolderServerUserExtract() {
   }
 
@@ -30,9 +32,8 @@ public class FolderServerUserExtract extends AbstractCedarResourceWithDates impl
       FolderServerUserExtract extract = JsonMapper.TOLERANT_MAPPER.readValue(s, FolderServerUserExtract.class);
       return extract;
     } catch (IOException e) {
-      log.error("Error while converting the user to a user extract", e);
+      throw new IllegalStateException("Error while converting the user to a user extract", e);
     }
-    return null;
   }
 
   @Override

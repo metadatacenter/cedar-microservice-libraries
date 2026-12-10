@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.util;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * also indexes, because the two processes then disagree about whether a rebuild is running — which is
  * what {@link RedisIndexRebuildStore} exists to fix.
  */
+@SuppressWarnings("NullAway.Init")
 public final class InMemoryIndexRebuildStore implements IndexRebuildStore {
 
   private static final Logger log = LoggerFactory.getLogger(InMemoryIndexRebuildStore.class);
@@ -29,8 +31,8 @@ public final class InMemoryIndexRebuildStore implements IndexRebuildStore {
    */
   static final int MAX_TRACKED = 200_000;
 
-  private volatile String inProgressIndex;
-  private volatile String jobRecord;
+  private volatile @Nullable String inProgressIndex;
+  private volatile @Nullable String jobRecord;
   private volatile boolean overflowed;
   private final Set<String> written = ConcurrentHashMap.newKeySet();
   private final Set<String> deleted = ConcurrentHashMap.newKeySet();
@@ -49,7 +51,7 @@ public final class InMemoryIndexRebuildStore implements IndexRebuildStore {
   }
 
   @Override
-  public synchronized void end(String indexName) {
+  public synchronized void end(@Nullable String indexName) {
     if (indexName == null || !indexName.equals(inProgressIndex)) {
       return;
     }

@@ -1,5 +1,6 @@
 package org.metadatacenter.server.resource;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.exception.CedarException;
@@ -60,16 +61,16 @@ public final class ArtifactCopyOperations {
                                                   String name,
                                                   String description,
                                                   String identifier,
-                                                  CedarTemplateId instanceTemplateOverride,
-                                                  CedarUserId ownerOverride) throws CedarException {
+                                                  @Nullable CedarTemplateId instanceTemplateOverride,
+                                                  @Nullable CedarUserId ownerOverride) throws CedarException {
     return registerCopy(folderSession, oldId, newId, targetFolderId, resourceType, name, description,
         identifier, instanceTemplateOverride, ownerOverride, null);
   }
 
   public static FolderServerArtifact registerCopy(FolderServiceSession folderSession, CedarArtifactId oldId,
       CedarArtifactId newId, CedarFolderId targetFolderId, CedarResourceType resourceType, String name,
-      String description, String identifier, CedarTemplateId instanceTemplateOverride, CedarUserId ownerOverride,
-      String cleanupJobId) throws CedarException {
+      String description, String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
+      @Nullable CedarUserId ownerOverride, @Nullable String cleanupJobId) throws CedarException {
     return registerCopy(folderSession, oldId, newId, targetFolderId, resourceType, name, description, identifier,
         instanceTemplateOverride, ownerOverride, cleanupJobId, null);
   }
@@ -77,8 +78,8 @@ public final class ArtifactCopyOperations {
   /** As above, with the node carrying the times the stored copy states, when given. */
   public static FolderServerArtifact registerCopy(FolderServiceSession folderSession, CedarArtifactId oldId,
       CedarArtifactId newId, CedarFolderId targetFolderId, CedarResourceType resourceType, String name,
-      String description, String identifier, CedarTemplateId instanceTemplateOverride, CedarUserId ownerOverride,
-      String cleanupJobId, ArtifactCreationProvenance stated) throws CedarException {
+      String description, String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
+      @Nullable CedarUserId ownerOverride, @Nullable String cleanupJobId, @Nullable ArtifactCreationProvenance stated) throws CedarException {
     if (CedarResourceTypeUtil.isNotValidForRestCall(resourceType)) {
       throw new CedarProcessingException("You passed an illegal resourceType:'" + resourceType.getValue() +
           "'. The allowed values are:" + CedarResourceTypeUtil.getValidResourceTypesForRestCalls()).badRequest()

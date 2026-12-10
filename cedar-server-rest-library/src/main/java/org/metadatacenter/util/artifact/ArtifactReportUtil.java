@@ -1,5 +1,6 @@
 package org.metadatacenter.util.artifact;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.bridge.GraphDbPermissionReader;
 import org.metadatacenter.id.CedarTemplateId;
 import org.metadatacenter.model.CedarResourceType;
@@ -57,6 +58,8 @@ public final class ArtifactReportUtil {
       resourceReport = FolderServerSchemaArtifactReport.fromResource(artifact);
       decorateResourceWithVersionHistory(folderSession, (FolderServerSchemaArtifactReport) resourceReport);
       decorateResourceWithNumberOfInstances(folderSession, (FolderServerTemplateReport)resourceReport);
+    } else {
+      throw new IllegalArgumentException("A " + artifact.getType() + " has no artifact report");
     }
 
     decorateResourceWithDerivedFrom(folderSession, permissionSession, resourceReport);
@@ -69,7 +72,7 @@ public final class ArtifactReportUtil {
 
   public static FolderServerArtifactReport getArtifactReport(CedarRequestContext c, FolderServerArtifact artifact,
       FolderServiceSession folderSession, ResourcePermissionServiceSession permissionSession,
-      CategoryServiceSession categorySession, ResourceAccess access) {
+      CategoryServiceSession categorySession, @Nullable ResourceAccess access) {
     return getArtifactReport(c, artifact, folderSession, permissionSession, categorySession,
         (context, permissions, report) -> GraphDbPermissionReader.decorateResourceWithCurrentUserPermissions(
             context, report, access));

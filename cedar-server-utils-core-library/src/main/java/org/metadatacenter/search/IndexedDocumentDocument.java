@@ -6,27 +6,31 @@ import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public class IndexedDocumentDocument {
 
   protected String cid;
 
-  protected String summaryText;
+  protected @Nullable String summaryText;
 
   protected FolderServerNodeInfo info;
 
-  protected List<InfoField> infoFields;
+  protected @Nullable List<InfoField> infoFields;
 
-  protected PossibleValues possibleValues;
+  protected @Nullable PossibleValues possibleValues;
 
-  protected NodeSharePermission computedEverybodyPermission;
+  protected @Nullable NodeSharePermission computedEverybodyPermission;
 
   protected List<String> users;
 
   protected List<String> categories;
 
+  @SuppressWarnings("NullAway.Init")
   public IndexedDocumentDocument() { }
 
+  // The indexer sets the info, users and categories of every document before it writes one.
+  @SuppressWarnings("NullAway.Init")
   public IndexedDocumentDocument(String cid) {
     this.cid = cid;
   }
@@ -35,7 +39,7 @@ public class IndexedDocumentDocument {
     return cid;
   }
 
-  public String getSummaryText() {
+  public @Nullable String getSummaryText() {
     return summaryText;
   }
 
@@ -56,15 +60,15 @@ public class IndexedDocumentDocument {
     this.info = info;
   }
 
-  public List<InfoField> getInfoFields() { return infoFields; }
+  public @Nullable List<InfoField> getInfoFields() { return infoFields; }
 
   public void setInfoFields(List<InfoField> infoFields) { this.infoFields = infoFields; }
 
   public void setPossibleValues(PossibleValues possibleValues) { this.possibleValues = possibleValues; }
 
-  public PossibleValues getPossibleValues() { return this.possibleValues; }
+  public @Nullable PossibleValues getPossibleValues() { return this.possibleValues; }
 
-  public NodeSharePermission getComputedEverybodyPermission() {
+  public @Nullable NodeSharePermission getComputedEverybodyPermission() {
     return computedEverybodyPermission;
   }
 

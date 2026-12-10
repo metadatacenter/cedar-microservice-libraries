@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 
 public class SearchPermissionExecutorService implements AutoCloseable {
 
@@ -193,7 +194,7 @@ public class SearchPermissionExecutorService implements AutoCloseable {
     projectOne(resourceId, false);
   }
 
-  private NodeIndexingService.PermissionProjection projectOne(CedarFilesystemResourceId resourceId, boolean prepare)
+  private NodeIndexingService.@Nullable PermissionProjection projectOne(CedarFilesystemResourceId resourceId, boolean prepare)
       throws CedarProcessingException {
     FileSystemResource node = folderSession.findResourceById(resourceId);
     if (node == null) {

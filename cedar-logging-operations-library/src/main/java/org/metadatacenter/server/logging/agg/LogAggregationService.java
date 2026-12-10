@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The aggregation engine. Each {@code @UnitOfWork} method is one DB transaction, so a batch's rollup
@@ -128,12 +129,12 @@ public class LogAggregationService {
 
   /** Earliest not-yet-aggregated request time (drives the catch-up day loop); null if all caught up. */
   @UnitOfWork
-  public Instant earliestUnaggregatedRequestTime() {
+  public @Nullable Instant earliestUnaggregatedRequestTime() {
     return rollupDAO.earliestUnaggregated("requestTime", "log_request");
   }
 
   @UnitOfWork
-  public Instant earliestUnaggregatedCypherTime() {
+  public @Nullable Instant earliestUnaggregatedCypherTime() {
     return rollupDAO.earliestUnaggregated("logTime", "log_cypher");
   }
 

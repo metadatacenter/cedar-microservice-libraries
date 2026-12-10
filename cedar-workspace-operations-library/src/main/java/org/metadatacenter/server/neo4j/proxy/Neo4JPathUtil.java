@@ -6,6 +6,7 @@ import org.metadatacenter.server.neo4j.PathUtil;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JPathUtil implements PathUtil {
 
@@ -65,7 +66,7 @@ public class Neo4JPathUtil implements PathUtil {
   }
 
   @Override
-  public String extractName(String path) {
+  public @Nullable String extractName(String path) {
     if (path != null) {
       if (isRoot(path)) {
         return path;

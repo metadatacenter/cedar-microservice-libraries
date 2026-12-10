@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An in-process MariaDB for integration tests, replacing the live MySQL. Note the stand-in is
@@ -40,7 +41,7 @@ public final class EmbeddedCedarMySql {
 
   private static final int START_ATTEMPTS = 3;
 
-  private static DB db;
+  private static @Nullable DB db;
 
   private EmbeddedCedarMySql() {
   }
@@ -92,7 +93,7 @@ public final class EmbeddedCedarMySql {
     throw failure;
   }
 
-  private static void stopQuietly(DB candidate) {
+  private static void stopQuietly(@Nullable DB candidate) {
     if (candidate == null) {
       return;
     }

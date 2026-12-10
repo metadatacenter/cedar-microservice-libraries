@@ -7,6 +7,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One dependency of one server, probed on every health call.
@@ -73,7 +74,7 @@ public class CedarDependencyHealthCheck extends HealthCheck {
   private final boolean gating;
   private final long timeoutMillis;
 
-  private Future<?> inFlight;
+  private @Nullable Future<?> inFlight;
 
   private CedarDependencyHealthCheck(String dependencyName, Probe probe, boolean gating, long timeoutMillis) {
     this.dependencyName = dependencyName;

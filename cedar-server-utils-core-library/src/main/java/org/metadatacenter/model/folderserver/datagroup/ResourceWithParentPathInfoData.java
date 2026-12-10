@@ -5,16 +5,17 @@ import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public interface ResourceWithParentPathInfoData {
 
-  String getPath();
+  @Nullable String getPath();
 
-  void setPath(String path);
+  void setPath(@Nullable String path);
 
-  String getParentPath();
+  @Nullable String getParentPath();
 
-  void setParentPath(String parentPath);
+  void setParentPath(@Nullable String parentPath);
 
   @JsonProperty(NodeProperty.OnTheFly.PATH_INFO)
   List<FolderServerResourceExtract> getPathInfo();

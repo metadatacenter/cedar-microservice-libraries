@@ -10,17 +10,18 @@ import org.metadatacenter.server.neo4j.AbstractNeo4JUserSession;
 import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionUserService extends AbstractNeo4JUserSession implements UserServiceSession {
 
   private Neo4JUserSessionUserService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu,
-                                      String globalRequestId, String localRequestId) {
+                                      @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
   public static UserServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser,
-                                       String globalRequestId,
-                                       String localRequestId) {
+                                       @Nullable String globalRequestId,
+                                       @Nullable String localRequestId) {
     return new Neo4JUserSessionUserService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
 
@@ -30,7 +31,7 @@ public class Neo4JUserSessionUserService extends AbstractNeo4JUserSession implem
   }
 
   @Override
-  public FolderServerUser getUser(CedarUserId userId) {
+  public @Nullable FolderServerUser getUser(CedarUserId userId) {
     return proxies.user().findUserById(userId);
   }
 

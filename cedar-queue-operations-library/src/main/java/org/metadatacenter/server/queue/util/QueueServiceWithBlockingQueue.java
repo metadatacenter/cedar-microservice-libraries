@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import redis.clients.jedis.Jedis;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public abstract class QueueServiceWithBlockingQueue extends QueueService {
 
@@ -14,7 +15,7 @@ public abstract class QueueServiceWithBlockingQueue extends QueueService {
   // of inside Redis. One second was the timeout the blocking claim carried, so a message added to
   // an empty queue still waits no longer than a second before a consumer sees it.
   private static final long IDLE_WAIT_MILLIS = 1000;
-  protected Jedis blockingQueue;
+  protected @Nullable Jedis blockingQueue;
   protected String queueName;
   protected String processingQueueName;
 
@@ -63,7 +64,7 @@ public abstract class QueueServiceWithBlockingQueue extends QueueService {
    * caller loops on this, so an empty result is an ordinary idle turn rather than a failure.
    */
   public List<String> waitForMessages() {
-    String message = claimOne(blockingQueue);
+    String message = claimOne(blockingQueue());
     if (message != null) {
       return List.of(queueName, message);
     }
@@ -76,7 +77,7 @@ public abstract class QueueServiceWithBlockingQueue extends QueueService {
     if (limit < 0 || limit > 512) throw new IllegalArgumentException("Claim limit must be between 0 and 512");
     List<String> messages = new java.util.ArrayList<>();
     for (int i = 0; i < limit; i++) {
-      String message = claimOne(blockingQueue);
+      String message = claimOne(blockingQueue());
       if (message == null) break;
       messages.add(message);
     }
@@ -84,7 +85,7 @@ public abstract class QueueServiceWithBlockingQueue extends QueueService {
   }
 
   /** Subclasses may attach an ownership receipt to the same atomic claim. */
-  protected String claimOne(Jedis jedis) {
+  protected @Nullable String claimOne(Jedis jedis) {
     return moveHeadToTail(jedis, queueName, processingQueueName);
   }
 
@@ -152,13 +153,22 @@ public abstract class QueueServiceWithBlockingQueue extends QueueService {
   private void recoverInFlightMessages() {
     // A process can stop after claiming a message but before acknowledging it. Restore every such
     // message ahead of newer work, preserving FIFO order, before this consumer claims anything.
-    while (moveTailToHead(blockingQueue, processingQueueName, queueName) != null) {
+    while (moveTailToHead(blockingQueue(), processingQueueName, queueName) != null) {
       // The script performs the move atomically; no payload is materialized here.
     }
   }
 
   @Override
   public long messageCount() {
-    return blockingQueue.llen(queueName);
+    return blockingQueue().llen(queueName);
+  }
+
+  /** The connection the consumer holds between opening and closing the queue. */
+  protected Jedis blockingQueue() {
+    Jedis connection = blockingQueue;
+    if (connection == null) {
+      throw new IllegalStateException("The " + queueName + " queue is not open");
+    }
+    return connection;
   }
 }

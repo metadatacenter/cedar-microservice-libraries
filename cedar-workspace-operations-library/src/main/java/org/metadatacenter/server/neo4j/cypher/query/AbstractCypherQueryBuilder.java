@@ -240,10 +240,8 @@ public abstract class AbstractCypherQueryBuilder {
 
   protected static String getResourceRoleRelationLabels() {
     return String.join("|",
-        RelationLabel.CANREAD.toString(),
         RelationLabel.VIEWER_ROLE.toString(),
         RelationLabel.EDITOR_ROLE.toString(),
-        RelationLabel.CANWRITE.toString(),
         RelationLabel.MANAGER_ROLE.toString());
   }
 

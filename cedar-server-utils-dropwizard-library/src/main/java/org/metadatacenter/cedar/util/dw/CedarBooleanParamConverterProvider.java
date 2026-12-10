@@ -9,6 +9,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.Locale;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Converts a request parameter declared as a boolean, a Boolean or an Optional of Boolean, and
@@ -39,7 +40,7 @@ public final class CedarBooleanParamConverterProvider implements ParamConverterP
 
   @Override
   @SuppressWarnings("unchecked")
-  public <T> ParamConverter<T> getConverter(Class<T> rawType, Type genericType, Annotation[] annotations) {
+  public <T> @Nullable ParamConverter<T> getConverter(Class<T> rawType, Type genericType, Annotation[] annotations) {
     if (rawType == boolean.class) return (ParamConverter<T>) PRIMITIVE;
     if (rawType == Boolean.class) return (ParamConverter<T>) WRAPPER;
     if (rawType == Optional.class && isOptionalOfBoolean(genericType)) return (ParamConverter<T>) OPTIONAL;
@@ -69,14 +70,14 @@ public final class CedarBooleanParamConverterProvider implements ParamConverterP
   private static final class BooleanConverter implements ParamConverter<Boolean> {
 
     /** The value of a parameter that is absent and declares no default. */
-    private final Boolean absent;
+    private final @Nullable Boolean absent;
 
-    private BooleanConverter(Boolean absent) {
+    private BooleanConverter(@Nullable Boolean absent) {
       this.absent = absent;
     }
 
     @Override
-    public Boolean fromString(String value) {
+    public @Nullable Boolean fromString(@Nullable String value) {
       if (value == null) return absent;
       return parse(value);
     }

@@ -36,6 +36,7 @@ import org.neo4j.driver.types.Node;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyCategory extends AbstractNeo4JProxy {
 
@@ -62,14 +63,14 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     super(proxies, cedarConfig);
   }
 
-  public FolderServerCategory getRootCategory() {
+  public @Nullable FolderServerCategory getRootCategory() {
     String cypher = CypherQueryBuilderCategory.getRootCategory();
     CypherParameters params = new CypherParameters();
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetOne(q, FolderServerCategory.class);
   }
 
-  public FolderServerCategory createCategory(CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName,
+  public @Nullable FolderServerCategory createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName,
                                              String categoryDescription, String categoryIdentifier, CedarUserId userId) {
     String cypher = CypherQueryBuilderCategory.createCategory(parentCategoryId, userId);
     CypherParameters params = CypherParamBuilderCategory.createCategory(parentCategoryId, newCategoryId, categoryName, categoryDescription,
@@ -78,14 +79,14 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     return executeWriteGetOne(q, FolderServerCategory.class);
   }
 
-  public FolderServerCategory getCategoryByParentAndName(CedarCategoryId parentId, String name) {
+  public @Nullable FolderServerCategory getCategoryByParentAndName(CedarCategoryId parentId, String name) {
     String cypher = CypherQueryBuilderCategory.getCategoryByParentAndName();
     CypherParameters params = CypherParamBuilderCategory.getCategoryByParentAndName(parentId, name);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetOne(q, FolderServerCategory.class);
   }
 
-  public FolderServerCategory getCategoryById(CedarCategoryId categoryId) {
+  public @Nullable FolderServerCategory getCategoryById(CedarCategoryId categoryId) {
     String cypher = CypherQueryBuilderCategory.getCategoryById();
     CypherParameters params = CypherParamBuilderCategory.matchId(categoryId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -98,7 +99,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     return executeInReadTransaction(tx -> readVersionedCategory(run(tx, query)), "reading a versioned category");
   }
 
-  public FolderServerCategory getCategoryByIdentifier(String identifier) {
+  public @Nullable FolderServerCategory getCategoryByIdentifier(String identifier) {
     String cypher = CypherQueryBuilderCategory.getCategoryByIdentifier();
     CypherParameters params = CypherParamBuilderCategory.matchIdentifier(identifier);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -119,7 +120,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     return executeReadGetLong(q);
   }
 
-  public FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields, CedarUserId updatedBy) {
+  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields, CedarUserId updatedBy) {
     String cypher = CypherQueryBuilderGroup.updateCategoryById(updateFields);
     CypherParameters params = CypherParamBuilderCategory.updateCategoryById(categoryId, updateFields, updatedBy);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -182,7 +183,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     return tx.run(query.getRunnableQuery(), query.getParameterMap());
   }
 
-  private VersionedResource<FolderServerCategory> readVersionedCategory(Result result) {
+  private @Nullable VersionedResource<FolderServerCategory> readVersionedCategory(Result result) {
     if (!result.hasNext()) {
       return null;
     }
@@ -192,7 +193,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     return new VersionedResource<>(buildClass(json, FolderServerCategory.class), record.get("revision").asLong());
   }
 
-  public FolderServerUser getCategoryOwner(CedarCategoryId categoryId) {
+  public @Nullable FolderServerUser getCategoryOwner(CedarCategoryId categoryId) {
     String cypher = CypherQueryBuilderCategory.getCategoryOwner();
     CypherParameters params = CypherParamBuilderFilesystemResource.matchId(categoryId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);

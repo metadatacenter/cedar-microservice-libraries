@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.metadatacenter.error.CedarErrorType.*;
+import org.jspecify.annotations.Nullable;
 
 public class CategoryPermissionRequestValidator {
 
@@ -26,7 +27,7 @@ public class CategoryPermissionRequestValidator {
   private final CategoryPermissions permissions;
   private final CedarCategoryId categoryId;
 
-  private FolderServerCategory category;
+  private @Nullable FolderServerCategory category;
 
   public CategoryPermissionRequestValidator(CategoryPermissionServiceSession categoryPermissionService, Neo4JProxies proxies,
                                             CedarCategoryId categoryId, CategoryPermissionRequest request) {
@@ -266,6 +267,10 @@ public class CategoryPermissionRequestValidator {
   }
 
   private void ensureRootEveryoneViewer() {
+    FolderServerCategory category = this.category;
+    if (category == null) {
+      throw new IllegalStateException("The category is read before its existence was validated");
+    }
     if (category.getParentCategoryId() != null) {
       return;
     }

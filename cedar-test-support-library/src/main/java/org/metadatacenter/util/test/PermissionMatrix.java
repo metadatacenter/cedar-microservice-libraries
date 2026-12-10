@@ -1,5 +1,6 @@
 package org.metadatacenter.util.test;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 
 import java.net.URI;
@@ -68,7 +69,7 @@ public final class PermissionMatrix {
   }
 
   /** Start a row for an operation with a JSON request body. */
-  public Row when(String verb, String path, String jsonBody) {
+  public Row when(String verb, String path, @Nullable String jsonBody) {
     Row row = new Row(verb, path, jsonBody);
     rows.add(row);
     return row;
@@ -127,11 +128,11 @@ public final class PermissionMatrix {
   public final class Row {
     private final String verb;
     private final String path;
-    private final String jsonBody;
+    private final @Nullable String jsonBody;
     private final Map<Actor, int[]> expectations = new LinkedHashMap<>();
     private final Map<String, String> headers = new LinkedHashMap<>();
 
-    private Row(String verb, String path, String jsonBody) {
+    private Row(String verb, String path, @Nullable String jsonBody) {
       this.verb = verb;
       this.path = path;
       this.jsonBody = jsonBody;

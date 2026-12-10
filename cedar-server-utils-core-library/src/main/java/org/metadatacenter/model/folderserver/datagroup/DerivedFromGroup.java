@@ -6,6 +6,7 @@ public class DerivedFromGroup {
 
   protected CedarUntypedArtifactId derivedFrom;
 
+  @SuppressWarnings("NullAway.Init")
   public DerivedFromGroup() {
   }
 

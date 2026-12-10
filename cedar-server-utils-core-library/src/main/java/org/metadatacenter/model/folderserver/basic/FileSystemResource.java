@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
@@ -36,7 +37,7 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
   protected ParentPathInfoGroup parentPathInfoGroup;
   protected UsersDataGroup usersData;
   protected UserNamesDataGroup userNamesData;
-  protected NodeSharePermission everybodyPermission;
+  protected @Nullable NodeSharePermission everybodyPermission;
   protected boolean open;
 
   protected FileSystemResource(CedarResourceType resourceType) {
@@ -52,9 +53,8 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
       return JsonMapper.TOLERANT_MAPPER.readValue(
           JsonMapper.STRICT_MAPPER.writeValueAsString(node), FileSystemResource.class);
     } catch (IOException e) {
-      log.error("Error while converting the resource extract to a FileSystemResource", e);
+      throw new IllegalStateException("The resource extract " + node.getId() + " does not convert to a resource", e);
     }
-    return null;
   }
 
   @Override
@@ -88,22 +88,22 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
   }
 
   @Override
-  public String getPath() {
+  public @Nullable String getPath() {
     return parentPathInfoGroup.getPath();
   }
 
   @Override
-  public void setPath(String path) {
+  public void setPath(@Nullable String path) {
     parentPathInfoGroup.setPath(path);
   }
 
   @Override
-  public String getParentPath() {
+  public @Nullable String getParentPath() {
     return parentPathInfoGroup.getParentPath();
   }
 
   @Override
-  public void setParentPath(String parentPath) {
+  public void setParentPath(@Nullable String parentPath) {
     parentPathInfoGroup.setParentPath(parentPath);
   }
 
@@ -178,7 +178,7 @@ public abstract class FileSystemResource extends AbstractCedarResourceWithDates 
   }
 
   @Override
-  public NodeSharePermission getEverybodyPermission() {
+  public @Nullable NodeSharePermission getEverybodyPermission() {
     return everybodyPermission;
   }
 

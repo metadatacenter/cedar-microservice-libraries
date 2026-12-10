@@ -10,6 +10,7 @@ import org.metadatacenter.util.FolderServerNodeContext;
 import java.util.List;
 import java.util.Map;
 
+@SuppressWarnings("NullAway.Init")
 public class FolderServerNodeListResponse extends AbstractNodeListResponse {
 
   private List<? extends FolderServerResourceExtract> resources;

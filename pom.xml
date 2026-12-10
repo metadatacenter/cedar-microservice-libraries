@@ -5,12 +5,12 @@
   <parent>
     <groupId>org.metadatacenter</groupId>
     <artifactId>cedar-parent</artifactId>
-    <version>3.0.3</version>
+    <version>3.0.4</version>
   </parent>
 
   <groupId>org.metadatacenter</groupId>
   <artifactId>cedar-microservice-libraries</artifactId>
-  <version>3.0.3</version>
+  <version>3.0.4</version>
   <packaging>pom</packaging>
 
   <name>CEDAR Microservice Libraries</name>
@@ -21,6 +21,12 @@
     <url>https://github.com/metadatacenter/cedar-microservice-libraries</url>
     <tag>HEAD</tag>
   </scm>
+
+  <properties>
+    <!-- The opt-in -Pnullaway profile checks every package these libraries own. cedar-parent lists
+         them, so that a server can list them beside its own packages. -->
+    <nullaway.annotated.packages>${nullaway.microservice.libraries.packages}</nullaway.annotated.packages>
+  </properties>
 
   <modules>
     <module>cedar-auth-operations-library</module>

@@ -7,6 +7,7 @@ import org.metadatacenter.error.CedarErrorType;
 import org.metadatacenter.exception.CedarException;
 
 import static com.google.common.base.Preconditions.checkNotNull;
+import org.jspecify.annotations.Nullable;
 
 public class ResourceTypeDetector {
   public static ResourceType detectType(String resourceType) throws CedarException {
@@ -18,7 +19,7 @@ public class ResourceTypeDetector {
     return checkNotUnknownType(resType);
   }
 
-  private static ResourceType checkNotUnknownType(ResourceType resourceType) throws CedarException {
+  private static ResourceType checkNotUnknownType(@Nullable ResourceType resourceType) throws CedarException {
     if (resourceType == null) {
       throw unknownResourceTypeException();
     }

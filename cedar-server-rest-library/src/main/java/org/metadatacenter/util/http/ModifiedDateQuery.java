@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.rest.exception.CedarAssertionException;
@@ -52,7 +53,7 @@ public final class ModifiedDateQuery {
     return Instant.ofEpochMilli(milliseconds).toString();
   }
 
-  private static Long bound(String name, List<String> values) throws CedarException {
+  private static @Nullable Long bound(String name, @Nullable List<String> values) throws CedarException {
     if (values == null || values.isEmpty()) {
       return null;
     }

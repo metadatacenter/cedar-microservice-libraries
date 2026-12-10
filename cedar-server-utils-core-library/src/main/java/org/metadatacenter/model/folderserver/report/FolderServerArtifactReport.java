@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
@@ -32,10 +33,10 @@ public abstract class FolderServerArtifactReport extends FolderServerArtifactCur
 
   private static final Logger log = LoggerFactory.getLogger(FolderServerArtifactReport.class);
 
-  private FolderServerArtifactExtract derivedFromExtract;
+  private @Nullable FolderServerArtifactExtract derivedFromExtract;
   private List<FolderServerArtifactExtract> versions;
   private List<List<FolderServerCategoryExtract>> categories;
-  private String trustedBy;
+  private @Nullable String trustedBy;
 
   private DOIGroup doiDataGroup;
 
@@ -52,13 +53,12 @@ public abstract class FolderServerArtifactReport extends FolderServerArtifactCur
       String s = JsonMapper.STRICT_MAPPER.writeValueAsString(resource);
       return JsonMapper.TOLERANT_MAPPER.readValue(s, FolderServerArtifactReport.class);
     } catch (IOException e) {
-      log.error("Error while converting the artifact to an artifact report", e);
+      throw new IllegalStateException("Error while converting the artifact to an artifact report", e);
     }
-    return null;
   }
 
   @JsonProperty(NodeProperty.OnTheFly.DERIVED_FROM)
-  public FolderServerArtifactExtract getDerivedFromExtract() {
+  public @Nullable FolderServerArtifactExtract getDerivedFromExtract() {
     return derivedFromExtract;
   }
 
@@ -88,7 +88,7 @@ public abstract class FolderServerArtifactReport extends FolderServerArtifactCur
   }
 
   @JsonProperty("trustedBy")
-  public String getTrustedBy() {
+  public @Nullable String getTrustedBy() {
     return trustedBy;
   }
 

@@ -27,6 +27,7 @@ public class FolderServerUser extends AbstractCedarResourceWithDates implements 
 
   private static final Logger log = LoggerFactory.getLogger(FolderServerUser.class);
 
+  @SuppressWarnings("NullAway.Init")
   public FolderServerUser() {
     super();
     apiKeys = new ArrayList<>();

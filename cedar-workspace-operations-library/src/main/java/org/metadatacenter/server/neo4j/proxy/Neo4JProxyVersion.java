@@ -8,6 +8,7 @@ import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderArtifact;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderVersion;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyVersion extends AbstractNeo4JProxy {
 
@@ -15,7 +16,7 @@ public class Neo4JProxyVersion extends AbstractNeo4JProxy {
     super(proxies, cedarConfig);
   }
 
-  public FolderServerArtifact resourceWithPreviousVersion(CedarSchemaArtifactId resourceId) {
+  public @Nullable FolderServerArtifact resourceWithPreviousVersion(CedarSchemaArtifactId resourceId) {
     String cypher = CypherQueryBuilderVersion.getResourceWithPreviousVersion();
     CypherParameters params = CypherParamBuilderArtifact.matchId(resourceId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);

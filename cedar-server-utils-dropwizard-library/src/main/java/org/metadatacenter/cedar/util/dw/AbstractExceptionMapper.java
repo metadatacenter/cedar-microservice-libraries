@@ -1,5 +1,6 @@
 package org.metadatacenter.cedar.util.dw;
 
+import org.jspecify.annotations.Nullable;
 import com.mongodb.MongoConnectionPoolClearedException;
 import com.mongodb.MongoNodeIsRecoveringException;
 import com.mongodb.MongoNotPrimaryException;
@@ -31,7 +32,7 @@ public abstract class AbstractExceptionMapper {
   }
 
   protected void logMappedException(Logger logger, String marker, Throwable exception, int statusCode,
-                                    boolean includeClientStackTrace, String errorId) {
+                                    boolean includeClientStackTrace, @Nullable String errorId) {
     String correlatedMarker = errorId == null ? marker : marker + " errorId=" + errorId + " ";
     if (isServerErrorStatus(statusCode)) {
       logger.error(correlatedMarker + "full:", exception);

@@ -84,14 +84,14 @@ class CypherPermissionQueryEquivalenceTest {
           CREATE (privateRoot)-[:CONTAINS]->(privateSpecial)
           CREATE (owner)-[:OWNS]->(shared)
           CREATE (otherOwner)-[:OWNS]->(privateRoot)
-          CREATE (viewer)-[:CANREAD]->(shared)
+          CREATE (viewer)-[:VIEWER_ROLE]->(shared)
           CREATE (editor)-[:EDITOR_ROLE]->(shared)
-          CREATE (manager)-[:CANWRITE]->(shared)
+          CREATE (manager)-[:MANAGER_ROLE]->(shared)
           CREATE (overlap)-[:OWNS]->(shared)
-          CREATE (overlap)-[:CANREAD]->(shared)
+          CREATE (overlap)-[:VIEWER_ROLE]->(shared)
           CREATE (overlap)-[:MEMBEROF]->(group)
-          CREATE (group)-[:CANREAD]->(root)
-          CREATE (group)-[:CANREAD]->(shared)
+          CREATE (group)-[:VIEWER_ROLE]->(root)
+          CREATE (group)-[:VIEWER_ROLE]->(shared)
           CREATE (canonicalViewer)-[:VIEWER_ROLE]->(shared)
           CREATE (canonicalManager)-[:MANAGER_ROLE]->(shared)
           CREATE (canonicalViewerMember)-[:MEMBEROF]->(canonicalViewerGroup)
@@ -298,7 +298,7 @@ class CypherPermissionQueryEquivalenceTest {
   /** The permission check as it was written before it walked up from the resource. */
   private static String pathFromUserPermission(String nodeAlias) {
     return "((user)-[:OWNS]->()-[:CONTAINS*0..]->(" + nodeAlias + ")"
-        + " OR (user)-[:MEMBEROF*0..1]->()-[:CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]->()"
+        + " OR (user)-[:MEMBEROF*0..1]->()-[:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->()"
         + "-[:CONTAINS*0..]->(" + nodeAlias + "))";
   }
 
@@ -381,8 +381,7 @@ class CypherPermissionQueryEquivalenceTest {
   }
 
   /**
-   * The role checks accept both the legacy CANREAD and CANWRITE labels and the canonical
-   * VIEWER_ROLE, EDITOR_ROLE and MANAGER_ROLE labels. Each
+   * The role checks accept the canonical VIEWER_ROLE, EDITOR_ROLE and MANAGER_ROLE labels. Each
    * row names one user and the answer each production role query must give for them. The canonical
    * grants are held both directly and through a group.
    */
@@ -407,7 +406,7 @@ class CypherPermissionQueryEquivalenceTest {
             (:FileSystemResource {_id:'matrix-child'})
           CREATE (:User {_id:'matrix-owner'})-[:OWNS]->(root)
           """).consume();
-      for (String role : List.of("CANREAD", "VIEWER_ROLE", "EDITOR_ROLE", "CANWRITE", "MANAGER_ROLE")) {
+      for (String role : List.of("VIEWER_ROLE", "EDITOR_ROLE", "MANAGER_ROLE")) {
         session.run("MATCH (root {_id:'matrix-root'}) "
             + "CREATE (:User {_id:$user})-[:" + role + "]->(root) "
             + "CREATE (:User {_id:$member})-[:MEMBEROF]->(g:Group {_id:$group}) "
@@ -415,12 +414,12 @@ class CypherPermissionQueryEquivalenceTest {
             Map.of("user", "matrix-user-" + role, "member", "matrix-member-" + role,
                 "group", "matrix-group-" + role)).consume();
       }
-      session.run("MATCH (u:User {_id:'matrix-user-CANREAD'}), (r {_id:'matrix-child'}) "
+      session.run("MATCH (u:User {_id:'matrix-user-VIEWER_ROLE'}), (r {_id:'matrix-child'}) "
           + "CREATE (u)-[:MANAGER_ROLE]->(r)").consume();
     }
     for (String target : List.of(RESOURCE_ID, "resource-special-private", "matrix-child", "absent")) {
       Map<String, Integer> expected = new java.util.HashMap<>();
-      var labels = List.of("CANREAD|VIEWER_ROLE", "EDITOR_ROLE", "CANWRITE|MANAGER_ROLE");
+      var labels = List.of("VIEWER_ROLE", "EDITOR_ROLE", "MANAGER_ROLE");
       for (int strength = 0; strength < labels.size(); strength++) {
         for (String id : strings(oldTransitiveUsers(labels.get(strength)), Map.of("fsResourceId", target))) {
           expected.merge("user:" + id, strength, Math::max);
@@ -433,7 +432,7 @@ class CypherPermissionQueryEquivalenceTest {
       for (var row : records(CypherQueryBuilderFilesystemResourcePermission.getMaterializedNamedRoles(),
           Map.of("fsResourceId", target))) {
           int strength = switch (row.get("role").asString()) {
-            case "CANREAD", "VIEWER_ROLE" -> 0;
+            case "VIEWER_ROLE" -> 0;
             case "EDITOR_ROLE" -> 1;
             default -> 2;
           };
@@ -466,9 +465,9 @@ class CypherPermissionQueryEquivalenceTest {
 
   private static void assertRoleEquivalent(String userId, String role) {
     String labels = switch (role) {
-      case "VIEWER" -> "CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE";
-      case "EDITOR" -> "EDITOR_ROLE|CANWRITE|MANAGER_ROLE";
-      case "MANAGER" -> "CANWRITE|MANAGER_ROLE";
+      case "VIEWER" -> "VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE";
+      case "EDITOR" -> "EDITOR_ROLE|MANAGER_ROLE";
+      case "MANAGER" -> "MANAGER_ROLE";
       default -> throw new IllegalArgumentException(role);
     };
     String replacement = switch (role) {
@@ -527,7 +526,7 @@ class CypherPermissionQueryEquivalenceTest {
         MATCH (resource:<LABEL.RESOURCE>)
         WHERE resource.<PROP.SPECIAL_FOLDER> IS NOT NULL
         OPTIONAL MATCH p1 = (resource)<-[:CONTAINS*0..]-()<-[:OWNS]-(user:User)
-        OPTIONAL MATCH p2 = (resource)<-[:CONTAINS*0..]-()<-[:CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]-()<-[:MEMBEROF*0..1]-(user:User)
+        OPTIONAL MATCH p2 = (resource)<-[:CONTAINS*0..]-()<-[:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]-()<-[:MEMBEROF*0..1]-(user:User)
         WITH user, resource, p1, p2
         WHERE p1 IS NOT NULL OR p2 IS NOT NULL
         RETURN DISTINCT resource
@@ -543,7 +542,7 @@ class CypherPermissionQueryEquivalenceTest {
           MATCH (resource:<LABEL.RESOURCE>)
           WHERE resource.<PROP.SPECIAL_FOLDER> IS NOT NULL
           OPTIONAL MATCH p1 = (resource)<-[:CONTAINS*0..]-()<-[:OWNS]-(user:User)
-          OPTIONAL MATCH p2 = (resource)<-[:CONTAINS*0..]-()<-[:CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]-()<-[:MEMBEROF*0..1]-(user:User)
+          OPTIONAL MATCH p2 = (resource)<-[:CONTAINS*0..]-()<-[:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]-()<-[:MEMBEROF*0..1]-(user:User)
           WITH user, resource, p1, p2
           WHERE p1 IS NOT NULL OR p2 IS NOT NULL
           RETURN DISTINCT resource

@@ -37,6 +37,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 
 
 public class NodeIndexingService extends AbstractIndexingService {
@@ -45,13 +46,13 @@ public class NodeIndexingService extends AbstractIndexingService {
 
   private final ElasticsearchIndexingWorker indexWorker;
   public final TemplateInstanceContentExtractor instanceContentExtractor;
-  private final String nciCADSRValueSetsOntologyFilePath;
+  private final @Nullable String nciCADSRValueSetsOntologyFilePath;
 
   /** Kept so that a write can be mirrored into an index this service was not built for. */
   private final String indexName;
   private final RestHighLevelClient client;
-  private volatile String mirrorIndexName;
-  private volatile ElasticsearchIndexingWorker mirrorWorker;
+  private volatile @Nullable String mirrorIndexName;
+  private volatile @Nullable ElasticsearchIndexingWorker mirrorWorker;
 
   NodeIndexingService(CedarConfig cedarConfig, String indexName, RestHighLevelClient client) {
     Map<String, String> environment = CedarEnvironmentVariableProvider.getFor(SystemComponent.SERVER_RESOURCE);
@@ -81,11 +82,13 @@ public class NodeIndexingService extends AbstractIndexingService {
     if (target == null || target.equals(indexName)) {
       return Optional.empty();
     }
-    if (!target.equals(mirrorIndexName)) {
-      mirrorWorker = new ElasticsearchIndexingWorker(target, client);
+    ElasticsearchIndexingWorker worker = mirrorWorker;
+    if (worker == null || !target.equals(mirrorIndexName)) {
+      worker = new ElasticsearchIndexingWorker(target, client);
+      mirrorWorker = worker;
       mirrorIndexName = target;
     }
-    return Optional.of(mirrorWorker);
+    return Optional.of(worker);
   }
 
   /**
@@ -133,7 +136,7 @@ public class NodeIndexingService extends AbstractIndexingService {
   }
 
   public IndexingDocumentDocument createIndexDocument(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
-                                                      CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
+                                                      @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
                                                       boolean isIndexRegenerationTask) throws CedarProcessingException {
     return createIndexDocument(node, permissions, categories, requestContext, isIndexRegenerationTask,
         CedarDataServices.getInstance().getFolderServiceSession(requestContext));
@@ -144,7 +147,7 @@ public class NodeIndexingService extends AbstractIndexingService {
    * builds documents on worker threads and resolves the session once for all of them.
    */
   public IndexingDocumentDocument createIndexDocument(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
-                                                      CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
+                                                      @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
                                                       boolean isIndexRegenerationTask, FolderServiceSession folderSession)
       throws CedarProcessingException {
     // Set node's path info.
@@ -162,15 +165,15 @@ public class NodeIndexingService extends AbstractIndexingService {
 
   /** Rebuild workers use the parent identifier already read with their bounded graph-fact batch. */
   public IndexingDocumentDocument createIndexDocumentWithParent(FileSystemResource node,
-      CedarNodeMaterializedPermissions permissions, CedarNodeMaterializedCategories categories,
-      CedarRequestContext requestContext, String parentId) throws CedarProcessingException {
+      CedarNodeMaterializedPermissions permissions, @Nullable CedarNodeMaterializedCategories categories,
+      CedarRequestContext requestContext, @Nullable String parentId) throws CedarProcessingException {
     var info = FolderServerNodeInfo.fromNode(node);
     info.setParentFolderId(parentId);
     return createIndexDocument(node, permissions, categories, requestContext, true, info);
   }
 
   private IndexingDocumentDocument createIndexDocument(FileSystemResource node,
-      CedarNodeMaterializedPermissions permissions, CedarNodeMaterializedCategories categories,
+      CedarNodeMaterializedPermissions permissions, @Nullable CedarNodeMaterializedCategories categories,
       CedarRequestContext requestContext, boolean isIndexRegenerationTask, FolderServerNodeInfo info)
       throws CedarProcessingException {
     IndexingDocumentDocument ir = new IndexingDocumentDocument(node.getId());
@@ -179,7 +182,8 @@ public class NodeIndexingService extends AbstractIndexingService {
     ir.setMaterializedCategories(categories);
     ir.setSummaryText(getSummaryText(node));
     if (node.getType() == CedarResourceType.FIELD) {
-      var content = instanceContentExtractor.generateSchemaContent(node, requestContext);
+      var content = instanceContentExtractor.generateSchemaContent(node, requestContext,
+          isIndexRegenerationTask);
       ir.setInfoFields(content.infoFields());
       PossibleValues possibleValues = ValueSetsExtractor.getInstance()
           .extractPossibleValues(content.valueSetURIs(), nciCADSRValueSetsOntologyFilePath);
@@ -194,7 +198,7 @@ public class NodeIndexingService extends AbstractIndexingService {
   }
 
   public IndexedDocumentId indexDocument(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
-                                         CedarNodeMaterializedCategories categories,
+                                         @Nullable CedarNodeMaterializedCategories categories,
                                          CedarRequestContext requestContext) throws CedarProcessingException {
     return indexDocument(node, permissions, categories, requestContext, false);
   }
@@ -225,13 +229,13 @@ public class NodeIndexingService extends AbstractIndexingService {
   }
 
   public IndexedDocumentId indexDocument(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
-                                         CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
+                                         @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
                                          boolean isIndexRegenerationTask) throws CedarProcessingException {
     return indexDocument(resource, permissions, categories, requestContext, isIndexRegenerationTask, false);
   }
 
   IndexedDocumentId indexDocument(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
-                                  CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
+                                  @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
                                   boolean isIndexRegenerationTask, boolean durableProjection) throws CedarProcessingException {
     // A caller that could not find the resource has nothing to index. Say so, rather than
     // dereferencing null several frames deeper and reporting it as a NullPointerException.
@@ -263,7 +267,7 @@ public class NodeIndexingService extends AbstractIndexingService {
    * existing content extraction in place; reconstruct it only if the canonical document is absent.
    */
   public void updatePermissionProjection(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
-                                        CedarNodeMaterializedCategories categories, CedarRequestContext requestContext)
+                                        @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext)
       throws CedarProcessingException {
     var prepared = preparePermissionProjection(resource, permissions, categories, requestContext);
     ObjectNode patch = prepared.patch();
@@ -292,11 +296,11 @@ public class NodeIndexingService extends AbstractIndexingService {
   }
 
   public record PermissionProjection(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
-                                     CedarNodeMaterializedCategories categories, CedarRequestContext context,
+                                     @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext context,
                                      ObjectNode patch) {}
 
   public PermissionProjection preparePermissionProjection(FileSystemResource resource,
-      CedarNodeMaterializedPermissions permissions, CedarNodeMaterializedCategories categories,
+      CedarNodeMaterializedPermissions permissions, @Nullable CedarNodeMaterializedCategories categories,
       CedarRequestContext requestContext) throws CedarProcessingException {
     FolderServiceSession folderSession = CedarDataServices.getInstance().getFolderServiceSession(requestContext);
     resource.setPathInfo(PathInfoBuilder.getResourcePath(folderSession, resource));

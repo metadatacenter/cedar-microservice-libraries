@@ -28,6 +28,7 @@ import java.util.Map;
         description = "The CEDAR template model",
         url = "https://more.metadatacenter.org/tools-training/outreach/cedar-template-model"),
     additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
+@SuppressWarnings("NullAway.Init") // Only describes a document for OpenAPI; no code builds one.
 public class ArtifactDocument {
 
   @Schema(name = ModelNodeNames.JSON_LD_ID, description = "The artifact's IRI. The server mints it on a "

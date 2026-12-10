@@ -6,6 +6,7 @@ public class UserNamesDataGroup {
   private String lastUpdatedByUserName;
   private String ownedByUserName;
 
+  @SuppressWarnings("NullAway.Init")
   public UserNamesDataGroup() {
   }
 

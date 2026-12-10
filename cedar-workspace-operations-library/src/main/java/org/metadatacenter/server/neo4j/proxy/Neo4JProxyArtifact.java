@@ -34,6 +34,7 @@ import org.neo4j.driver.types.Node;
 
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
 
@@ -54,12 +55,12 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
     return createResourceAsChildOfId(newResource, parentId, null);
   }
 
-  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, String jobId) {
+  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, @Nullable String jobId) {
     return createResourceAsChildOfId(newResource, parentId, jobId, null);
   }
 
-  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, String jobId,
-      ArtifactCreationProvenance stated) {
+  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, @Nullable String jobId,
+      @Nullable ArtifactCreationProvenance stated) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       VersionChainTransaction.lock(tx);
@@ -78,12 +79,12 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
   }
 
   FolderServerArtifact createInstanceCloneAsChildOfId(FolderServerArtifact clone, CedarArtifactId sourceId,
-      CedarFolderId parentId, CedarUserId expectedOwner, String jobId) {
+      CedarFolderId parentId, CedarUserId expectedOwner, @Nullable String jobId) {
     return createInstanceCloneAsChildOfId(clone, sourceId, parentId, expectedOwner, jobId, null);
   }
 
   FolderServerArtifact createInstanceCloneAsChildOfId(FolderServerArtifact clone, CedarArtifactId sourceId,
-      CedarFolderId parentId, CedarUserId expectedOwner, String jobId, ArtifactCreationProvenance stated) {
+      CedarFolderId parentId, CedarUserId expectedOwner, @Nullable String jobId, @Nullable ArtifactCreationProvenance stated) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       VersionChainTransaction.lock(tx);
@@ -119,7 +120,7 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
   }
 
   FolderServerArtifact createDraftAsChildOfId(FolderServerArtifact draft, CedarFolderId parentId,
-      boolean propagateSharing, String jobId, ArtifactCreationProvenance stated) {
+      boolean propagateSharing, String jobId, @Nullable ArtifactCreationProvenance stated) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       VersionChainTransaction.lock(tx);
@@ -132,14 +133,9 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       if (created != null) {
         if (propagateSharing) {
           Map<String,Object> args=Map.of("source",schema.getPreviousVersion().getId(),"target",created.getId());
-          for (var role : List.of(
-              Map.entry("CANREAD", "VIEWER_ROLE"),
-              Map.entry("VIEWER_ROLE", "VIEWER_ROLE"),
-              Map.entry("EDITOR_ROLE", "EDITOR_ROLE"),
-              Map.entry("CANWRITE", "MANAGER_ROLE"),
-              Map.entry("MANAGER_ROLE", "MANAGER_ROLE"))) {
-            tx.run("MATCH (p)-[r:" + role.getKey() + "]->(s:Artifact {_id:$source}), (d:Artifact {_id:$target}) "
-                + "MERGE (p)-[copy:" + role.getValue() + "]->(d) SET copy=properties(r)",args).consume();
+          for (String role : List.of("VIEWER_ROLE", "EDITOR_ROLE", "MANAGER_ROLE")) {
+            tx.run("MATCH (p)-[r:" + role + "]->(s:Artifact {_id:$source}), (d:Artifact {_id:$target}) "
+                + "MERGE (p)-[copy:" + role + "]->(d) SET copy=properties(r)",args).consume();
           }
           tx.run("MATCH (s:Artifact {_id:$source}), (d:Artifact {_id:$target}) "
               + "SET d.everybodyPermission=s.everybodyPermission",args).consume();
@@ -156,18 +152,18 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
   }
 
   ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, Map<NodeProperty, String> updateFields,
-      CedarUserId updatedBy, String restoreJobId) {
+      CedarUserId updatedBy, @Nullable String restoreJobId) {
     return updateArtifactById(artifactId, updateFields, updatedBy, restoreJobId, null);
   }
 
   ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, Map<NodeProperty, String> updateFields,
-      CedarUserId updatedBy, String restoreJobId, String projectionContent) {
+      CedarUserId updatedBy, @Nullable String restoreJobId, @Nullable String projectionContent) {
     return updateArtifactById(artifactId, updateFields, updatedBy, restoreJobId, projectionContent, null);
   }
 
   ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, Map<NodeProperty, String> updateFields,
-      CedarUserId updatedBy, String restoreJobId, String projectionContent,
-      org.metadatacenter.server.ArtifactModificationProvenance modificationProvenance) {
+      CedarUserId updatedBy, @Nullable String restoreJobId, @Nullable String projectionContent,
+      org.metadatacenter.server.@Nullable ArtifactModificationProvenance modificationProvenance) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       // Use the relay's lock before touching graph state: an in-flight projection cannot be
@@ -234,18 +230,18 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
     }, "moving a versioned artifact");
   }
 
-  private <T extends CedarResource> T findResourceGenericById(CedarResourceId id, Class<T> klazz) {
+  private <T extends CedarResource> @Nullable T findResourceGenericById(CedarResourceId id, Class<T> klazz) {
     String cypher = CypherQueryBuilderResource.getResourceById();
     CypherParameters params = CypherParamBuilderResource.matchId(id);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetOne(q, klazz);
   }
 
-  public FolderServerArtifactExtract findResourceExtractById(CedarArtifactId artifactId) {
+  public @Nullable FolderServerArtifactExtract findResourceExtractById(CedarArtifactId artifactId) {
     return findResourceGenericById(artifactId, FolderServerArtifactExtract.class);
   }
 
-  public FolderServerArtifact findArtifactById(CedarArtifactId artifactId) {
+  public @Nullable FolderServerArtifact findArtifactById(CedarArtifactId artifactId) {
     return findResourceGenericById(artifactId, FolderServerArtifact.class);
   }
 
@@ -256,7 +252,7 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
         "reading a versioned artifact");
   }
 
-  public FolderServerSchemaArtifact findSchemaArtifactById(CedarSchemaArtifactId artifactId) {
+  public @Nullable FolderServerSchemaArtifact findSchemaArtifactById(CedarSchemaArtifactId artifactId) {
     return findResourceGenericById(artifactId, FolderServerSchemaArtifact.class);
   }
 
@@ -354,7 +350,7 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
     return tx.run(query.getRunnableQuery(), query.getParameterMap());
   }
 
-  private <T extends CedarResource> VersionedResource<T> readVersionedResource(Result result, Class<T> type) {
+  private <T extends CedarResource> @Nullable VersionedResource<T> readVersionedResource(Result result, Class<T> type) {
     if (!result.hasNext()) {
       return null;
     }

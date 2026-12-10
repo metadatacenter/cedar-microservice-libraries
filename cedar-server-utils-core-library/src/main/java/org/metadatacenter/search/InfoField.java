@@ -1,18 +1,21 @@
 package org.metadatacenter.search;
 
+import org.jspecify.annotations.Nullable;
 import java.util.Objects;
 
 public class InfoField {
 
-  private String fieldName;
-  private String fieldPrefLabel;
+  private @Nullable String fieldName;
+  private @Nullable String fieldPrefLabel;
   private String fieldPath;
-  private Object fieldValue;
-  private String fieldValueUri;
+  private @Nullable Object fieldValue;
+  private @Nullable String fieldValueUri;
 
+  @SuppressWarnings("NullAway.Init")
   public InfoField() {}
 
-  public InfoField(String fieldName, String fieldPrefLabel, String fieldPath, Object fieldValue, String fieldValueUri) {
+  public InfoField(@Nullable String fieldName, @Nullable String fieldPrefLabel, String fieldPath, @Nullable Object fieldValue,
+                   @Nullable String fieldValueUri) {
     this.fieldName = fieldName;
     this.fieldPrefLabel = fieldPrefLabel;
     this.fieldPath = fieldPath;
@@ -20,7 +23,7 @@ public class InfoField {
     this.fieldValueUri = fieldValueUri;
   }
 
-  public String getFieldName() {
+  public @Nullable String getFieldName() {
     return fieldName;
   }
 
@@ -28,7 +31,7 @@ public class InfoField {
     this.fieldName = fieldName;
   }
 
-  public String getFieldPrefLabel() { return fieldPrefLabel; }
+  public @Nullable String getFieldPrefLabel() { return fieldPrefLabel; }
 
   public void setFieldPrefLabel(String fieldPrefLabel) { this.fieldPrefLabel = fieldPrefLabel; }
 
@@ -36,7 +39,7 @@ public class InfoField {
 
   public void setFieldPath(String fieldPath) { this.fieldPath = fieldPath; }
 
-  public Object getFieldValue() {
+  public @Nullable Object getFieldValue() {
     return fieldValue;
   }
 
@@ -44,7 +47,7 @@ public class InfoField {
     this.fieldValue = fieldValue;
   }
 
-  public String getFieldValueUri() {
+  public @Nullable String getFieldValueUri() {
     return fieldValueUri;
   }
 

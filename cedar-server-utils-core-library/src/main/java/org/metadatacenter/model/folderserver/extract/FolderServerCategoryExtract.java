@@ -5,14 +5,16 @@ import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.datagroup.NameDescriptionIdentifierGroup;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
+import org.jspecify.annotations.Nullable;
 
 public class FolderServerCategoryExtract {
 
   protected String id;
   protected CedarResourceType resourceType;
   protected NameDescriptionIdentifierGroup nameDescriptionIdentifierGroup;
-  protected String parentCategoryId;
+  protected @Nullable String parentCategoryId;
 
+  @SuppressWarnings("NullAway.Init")
   public FolderServerCategoryExtract() {
     this.nameDescriptionIdentifierGroup = new NameDescriptionIdentifierGroup();
   }
@@ -28,11 +30,11 @@ public class FolderServerCategoryExtract {
     return c;
   }
 
-  public String getParentCategoryId() {
+  public @Nullable String getParentCategoryId() {
     return parentCategoryId;
   }
 
-  public void setParentCategoryId(String parentCategoryId) {
+  public void setParentCategoryId(@Nullable String parentCategoryId) {
     this.parentCategoryId = parentCategoryId;
   }
 

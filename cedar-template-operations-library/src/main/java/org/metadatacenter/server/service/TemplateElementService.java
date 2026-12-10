@@ -1,5 +1,6 @@
 package org.metadatacenter.server.service;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 
@@ -16,14 +17,14 @@ public interface TemplateElementService<K, T> {
 
   List<T> findAllTemplateElements() throws IOException;
 
-  List<T> findAllTemplateElements(List<String> fieldName, FieldNameInEx includeExclude) throws IOException;
+  List<T> findAllTemplateElements(@Nullable List<String> fieldName, FieldNameInEx includeExclude) throws IOException;
 
-  List<T> findAllTemplateElements(Integer limit, Integer offset, List<String> fieldName, FieldNameInEx
+  List<T> findAllTemplateElements(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldName, FieldNameInEx
       includeExclude) throws IOException;
 
-  T findTemplateElement(K templateElementId) throws IOException;
+  @Nullable T findTemplateElement(K templateElementId) throws IOException;
 
-  ArtifactWithRevision<T> findTemplateElementWithRevision(K templateElementId) throws IOException;
+  @Nullable ArtifactWithRevision<T> findTemplateElementWithRevision(K templateElementId) throws IOException;
 
   long getTemplateElementRevision(K templateElementId) throws ArtifactServerResourceNotFoundException;
 

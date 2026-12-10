@@ -1,5 +1,6 @@
 package org.metadatacenter.util.http;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -161,13 +162,15 @@ public final class SearchContinuation {
    * may take the rest of a walk in larger or smaller pages and the position does not depend on how it
    * was reached. The sort is in, because it is the order the position is expressed in.
    */
-  public static String fingerprint(String query, String id, List<String> resourceTypes, String version,
-                                   String publicationStatus, String categoryId, List<String> sortList) {
+  public static String fingerprint(@Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                   @Nullable String version, @Nullable String publicationStatus,
+                                   @Nullable String categoryId, List<String> sortList) {
     return fingerprint(query, id, resourceTypes, version, publicationStatus, categoryId, sortList, ModifiedDateRange.ALL);
   }
 
-  public static String fingerprint(String query, String id, List<String> resourceTypes, String version,
-                                   String publicationStatus, String categoryId, List<String> sortList, ModifiedDateRange modified) {
+  public static String fingerprint(@Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                   @Nullable String version, @Nullable String publicationStatus,
+                                   @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified) {
     String canonical = String.join("|",
         String.valueOf(query),
         String.valueOf(id),

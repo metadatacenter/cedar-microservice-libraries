@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The rebuild's state in Redis, so every process that indexes sees the same answer.
@@ -93,7 +94,7 @@ public final class RedisIndexRebuildStore implements IndexRebuildStore {
   private final JedisPool pool;
   private final RepeatedFailureLogger failures = new RepeatedFailureLogger();
 
-  private volatile String cachedIndex;
+  private volatile @Nullable String cachedIndex;
   private volatile long cachedUntilNanos;
 
   public RedisIndexRebuildStore(CacheServerPersistent cacheConfig) {
@@ -111,13 +112,19 @@ public final class RedisIndexRebuildStore implements IndexRebuildStore {
 
   /** Run one Redis operation, answering with {@code fallback} rather than throwing if it fails. */
   private <T> T withRedis(Function<Jedis, T> operation, T fallback, String what) {
+    T answer = withRedisOrNull(operation, what);
+    return answer == null ? fallback : answer;
+  }
+
+  /** Run one Redis operation, answering with null rather than throwing if it fails. */
+  private <T> @Nullable T withRedisOrNull(Function<Jedis, T> operation, String what) {
     try (Jedis jedis = pool.getResource()) {
       return operation.apply(jedis);
     } catch (Exception e) {
       failures.report(log, "The index rebuild state could not be reached in Redis (" + what
           + "). Live writes are not being mirrored into a rebuilding index while this lasts.",
           "failures", e);
-      return fallback;
+      return null;
     }
   }
 
@@ -127,7 +134,7 @@ public final class RedisIndexRebuildStore implements IndexRebuildStore {
     if (now < cachedUntilNanos) {
       return Optional.ofNullable(cachedIndex);
     }
-    String value = withRedis(jedis -> jedis.get(KEY_INDEX), null, "reading the index being rebuilt");
+    String value = withRedisOrNull(jedis -> jedis.get(KEY_INDEX), "reading the index being rebuilt");
     cachedIndex = value;
     cachedUntilNanos = System.nanoTime() + FRESH_FOR.toNanos();
     return Optional.ofNullable(value);
@@ -135,20 +142,20 @@ public final class RedisIndexRebuildStore implements IndexRebuildStore {
 
   @Override
   public void begin(String indexName) {
-    withRedis(jedis -> jedis.eval(BEGIN, List.of(KEY_INDEX, KEY_WRITTEN, KEY_DELETED),
-        List.of(indexName, Integer.toString(KEY_TTL_SECONDS))), null, "announcing the index being rebuilt");
+    withRedisOrNull(jedis -> jedis.eval(BEGIN, List.of(KEY_INDEX, KEY_WRITTEN, KEY_DELETED),
+        List.of(indexName, Integer.toString(KEY_TTL_SECONDS))), "announcing the index being rebuilt");
     cachedIndex = indexName;
     cachedUntilNanos = System.nanoTime() + FRESH_FOR.toNanos();
   }
 
   @Override
-  public void end(String indexName) {
+  public void end(@Nullable String indexName) {
     if (indexName == null) {
       return;
     }
     // An abandoned job may finish after its replacement starts. Compare and clear atomically.
-    withRedis(jedis -> jedis.eval(END, List.of(KEY_INDEX, KEY_WRITTEN, KEY_DELETED),
-        List.of(indexName)), null, "clearing the index being rebuilt");
+    withRedisOrNull(jedis -> jedis.eval(END, List.of(KEY_INDEX, KEY_WRITTEN, KEY_DELETED),
+        List.of(indexName)), "clearing the index being rebuilt");
     if (indexName.equals(cachedIndex)) {
       cachedIndex = null;
     }
@@ -176,9 +183,9 @@ public final class RedisIndexRebuildStore implements IndexRebuildStore {
     }
     // A cached name can outlive its rebuild. Such a write must not contaminate a replacement's
     // tracking sets. Already tracked identifiers may still change sides when the cap is reached.
-    withRedis(jedis -> jedis.eval(MOVE, List.of(KEY_INDEX, into, outOf),
+    withRedisOrNull(jedis -> jedis.eval(MOVE, List.of(KEY_INDEX, into, outOf),
         List.of(index.get(), cedarId, Integer.toString(MAX_TRACKED), Integer.toString(KEY_TTL_SECONDS))),
-        null, "recording a live write");
+        "recording a live write");
   }
 
   @Override
@@ -209,16 +216,16 @@ public final class RedisIndexRebuildStore implements IndexRebuildStore {
 
   @Override
   public void saveJobRecord(String json) {
-    withRedis(jedis -> jedis.setex(KEY_JOB, KEY_TTL_SECONDS, json), null, "saving the rebuild record");
+    withRedisOrNull(jedis -> jedis.setex(KEY_JOB, KEY_TTL_SECONDS, json), "saving the rebuild record");
   }
 
   @Override
   public Optional<String> loadJobRecord() {
-    return Optional.ofNullable(withRedis(jedis -> jedis.get(KEY_JOB), null, "reading the rebuild record"));
+    return Optional.ofNullable(withRedisOrNull(jedis -> jedis.get(KEY_JOB), "reading the rebuild record"));
   }
 
   @Override
   public void clearJobRecord() {
-    withRedis(jedis -> jedis.del(KEY_JOB), null, "clearing the rebuild record");
+    withRedisOrNull(jedis -> jedis.del(KEY_JOB), "clearing the rebuild record");
   }
 }

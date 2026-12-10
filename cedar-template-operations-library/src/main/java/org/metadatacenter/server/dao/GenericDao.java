@@ -1,5 +1,6 @@
 package org.metadatacenter.server.dao;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
 import org.metadatacenter.server.service.FieldNameInEx;
 
@@ -12,14 +13,15 @@ public interface GenericDao<K, T> {
 
   List<T> findAll() throws IOException;
 
-  List<T> findAll(Integer count, Integer page, List<String> fieldNames, FieldNameInEx includeExclude) throws
+  List<T> findAll(@Nullable Integer count, @Nullable Integer page, @Nullable List<String> fieldNames,
+                  FieldNameInEx includeExclude) throws
       IOException;
 
-  List<T> findAll(List<String> fieldNames, FieldNameInEx includeExclude) throws IOException;
+  List<T> findAll(@Nullable List<String> fieldNames, FieldNameInEx includeExclude) throws IOException;
 
-  T find(K id) throws IOException;
+  @Nullable T find(K id) throws IOException;
 
-  ArtifactWithRevision<T> findWithRevision(K id) throws IOException;
+  @Nullable ArtifactWithRevision<T> findWithRevision(K id) throws IOException;
 
   long getRevision(K id) throws ArtifactServerResourceNotFoundException;
 

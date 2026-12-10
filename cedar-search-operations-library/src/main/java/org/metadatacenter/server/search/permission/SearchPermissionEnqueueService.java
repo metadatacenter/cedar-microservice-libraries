@@ -17,6 +17,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import static org.metadatacenter.server.search.SearchPermissionQueueEventType.*;
+import org.jspecify.annotations.Nullable;
 
 public class SearchPermissionEnqueueService implements AutoCloseable {
 
@@ -28,7 +29,7 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
   private final SearchPermissionOutbox outbox;
   private final Object lifecycleLock = new Object();
   private final Semaphore wakeup = new Semaphore(0);
-  private ExecutorService relayExecutor;
+  private @Nullable ExecutorService relayExecutor;
   private volatile boolean closed;
 
   enum RelayResult { IDLE, MORE, RETRY }

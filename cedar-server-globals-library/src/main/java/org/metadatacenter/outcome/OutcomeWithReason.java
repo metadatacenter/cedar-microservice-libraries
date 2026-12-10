@@ -1,13 +1,14 @@
 package org.metadatacenter.outcome;
 
 import org.metadatacenter.error.CedarErrorKey;
+import org.jspecify.annotations.Nullable;
 
 public class OutcomeWithReason {
 
   private final boolean outcome;
-  private final CedarErrorKey reason;
+  private final @Nullable CedarErrorKey reason;
 
-  private OutcomeWithReason(boolean outcome, CedarErrorKey reason) {
+  private OutcomeWithReason(boolean outcome, @Nullable CedarErrorKey reason) {
     this.outcome = outcome;
     this.reason = reason;
   }
@@ -20,7 +21,8 @@ public class OutcomeWithReason {
     return new OutcomeWithReason(false, reason);
   }
 
-  public CedarErrorKey getReason() {
+  /** Why the outcome is negative, and null for a positive one. */
+  public @Nullable CedarErrorKey getReason() {
     return reason;
   }
 

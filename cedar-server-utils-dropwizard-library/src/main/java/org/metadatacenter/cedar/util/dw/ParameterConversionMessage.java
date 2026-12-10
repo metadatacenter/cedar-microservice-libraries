@@ -22,6 +22,7 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The message for a request parameter that Jersey could not convert to the type its route declares.
@@ -64,7 +65,7 @@ final class ParameterConversionMessage {
    * The message for a refused parameter of the given route. The route is null when the mapper runs
    * outside a request Jersey matched.
    */
-  static String of(ParamException refusal, Method route) {
+  static String of(ParamException refusal, @Nullable Method route) {
     String parameter = kind(refusal.getParameterType()) + " " + refusal.getParameterName();
     Type declared = route == null ? null : declaredType(route, refusal);
     boolean everyValue = false;
@@ -101,7 +102,7 @@ final class ParameterConversionMessage {
   }
 
   /** The declared type of the route's parameter that Jersey refused, or null when none matches. */
-  private static Type declaredType(Method route, ParamException refusal) {
+  private static @Nullable Type declaredType(Method route, ParamException refusal) {
     for (Parameter parameter : route.getParameters()) {
       Annotation source = parameter.getAnnotation(refusal.getParameterType());
       if (source != null && refusal.getParameterName().equals(declaredName(source))) {
@@ -111,7 +112,7 @@ final class ParameterConversionMessage {
     return null;
   }
 
-  private static String declaredName(Annotation source) {
+  private static @Nullable String declaredName(Annotation source) {
     if (source instanceof QueryParam query) return query.value();
     if (source instanceof PathParam path) return path.value();
     if (source instanceof HeaderParam header) return header.value();

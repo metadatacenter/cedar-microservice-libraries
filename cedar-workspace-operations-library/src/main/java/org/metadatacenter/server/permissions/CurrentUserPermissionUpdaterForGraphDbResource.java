@@ -15,14 +15,16 @@ import org.metadatacenter.server.security.model.auth.FilesystemResourceWithCurre
 import org.metadatacenter.server.security.model.permission.resource.ResourceAuthority;
 import org.metadatacenter.server.security.model.permission.resource.ResourceAction;
 import org.metadatacenter.server.security.model.permission.resource.ResourceActionPolicy;
+import org.jspecify.annotations.Nullable;
 
 public class CurrentUserPermissionUpdaterForGraphDbResource extends CurrentUserPermissionUpdater {
 
-  private final ResourcePermissionServiceSession permissionSession;
+  // Absent where only the actions are updated, which read the version session alone.
+  private final @Nullable ResourcePermissionServiceSession permissionSession;
   private final VersionServiceSession versionSession;
   private final FilesystemResourceWithCurrentUserPermissions resource;
 
-  private CurrentUserPermissionUpdaterForGraphDbResource(ResourcePermissionServiceSession permissionSession, VersionServiceSession versionSession,
+  private CurrentUserPermissionUpdaterForGraphDbResource(@Nullable ResourcePermissionServiceSession permissionSession, VersionServiceSession versionSession,
                                                          FilesystemResourceWithCurrentUserPermissions resource) {
     this.permissionSession = permissionSession;
     this.versionSession = versionSession;
@@ -36,6 +38,10 @@ public class CurrentUserPermissionUpdaterForGraphDbResource extends CurrentUserP
 
   @Override
   public void update(CurrentUserResourcePermissions currentUserResourcePermissions){
+    ResourcePermissionServiceSession permissionSession = this.permissionSession;
+    if (permissionSession == null) {
+      throw new IllegalStateException("An updater built for actions alone cannot update access");
+    }
     CedarFilesystemResourceId id = resource.getResourceId();
     ResourceAuthority authority = permissionSession.getResourceAuthority(id);
     currentUserResourcePermissions.applyAccess(authority, permissionSession.getResourceCapabilities(id));
@@ -43,7 +49,7 @@ public class CurrentUserPermissionUpdaterForGraphDbResource extends CurrentUserP
   }
 
   /** Project the access already read with the response's breadcrumbs, without re-reading its node or owner. */
-  public static void updateFromAccess(ResourceAccess access, CedarUser user, VersionServiceSession versionSession,
+  public static void updateFromAccess(@Nullable ResourceAccess access, CedarUser user, VersionServiceSession versionSession,
                                       FilesystemResourceWithCurrentUserPermissions resource) {
     var permissions = resource.getCurrentUserPermissions();
     var authority = access == null ? new ResourceAuthority(null, false) : access.authority();

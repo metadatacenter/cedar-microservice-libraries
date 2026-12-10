@@ -4,6 +4,7 @@ import org.metadatacenter.model.request.NodeListRequest;
 
 import java.util.Map;
 
+@SuppressWarnings("NullAway.Init")
 public class AbstractNodeListResponse {
 
   protected NodeListRequest request;

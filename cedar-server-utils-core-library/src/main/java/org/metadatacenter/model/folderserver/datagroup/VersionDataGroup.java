@@ -11,6 +11,7 @@ public class VersionDataGroup {
   private Boolean latestPublishedVersion;
   private BiboStatus publicationStatus;
 
+  @SuppressWarnings("NullAway.Init")
   public VersionDataGroup() {
   }
 

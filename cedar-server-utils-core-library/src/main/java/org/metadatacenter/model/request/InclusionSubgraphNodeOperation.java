@@ -2,6 +2,7 @@ package org.metadatacenter.model.request;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
+import org.jspecify.annotations.Nullable;
 
 public enum InclusionSubgraphNodeOperation {
 
@@ -20,7 +21,7 @@ public enum InclusionSubgraphNodeOperation {
   }
 
   @JsonCreator
-  public static InclusionSubgraphNodeOperation forValue(String value) {
+  public static @Nullable InclusionSubgraphNodeOperation forValue(String value) {
     for (InclusionSubgraphNodeOperation t : values()) {
       if (t.getValue().equals(value)) {
         return t;

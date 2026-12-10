@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implements FilesystemResourceWithIdAndType, ResourceWithUsersAndUserNamesData {
 
@@ -29,8 +30,9 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
 
   protected InclusionSubgraphNodeOperation operation = InclusionSubgraphNodeOperation.DO_NOT_UPDATE;
 
-  protected BiboStatus publicationStatus;
+  protected @Nullable BiboStatus publicationStatus;
 
+  @SuppressWarnings("NullAway.Init")
   public InclusionSubgraphNode() {
     super();
     this.usersData = new UsersDataGroup();
@@ -48,9 +50,8 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
     try {
       return JsonMapper.STRICT_MAPPER.readValue(JsonMapper.STRICT_MAPPER.writeValueAsString(node), InclusionSubgraphNode.class);
     } catch (IOException e) {
-      log.error("Error while converting the resource extract to an inclusion subgraph node", e);
+      throw new IllegalStateException("Error while converting the resource extract to an inclusion subgraph node", e);
     }
-    return null;
   }
 
   @Override
@@ -166,7 +167,7 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
    * that already has instances needs a new version of that template.
    */
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  public BiboStatus getPublicationStatus() {
+  public @Nullable BiboStatus getPublicationStatus() {
     return publicationStatus;
   }
 

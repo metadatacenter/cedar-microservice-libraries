@@ -7,6 +7,7 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
 /** Stage timings for local or production flight recordings; never includes queries or identifiers. */
+@SuppressWarnings("NullAway.Init")
 @Name("org.metadatacenter.SearchPhase")
 @Label("CEDAR search phase")
 @Category("CEDAR")

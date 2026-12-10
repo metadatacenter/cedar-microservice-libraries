@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyGroup extends AbstractNeo4JProxy {
 
@@ -36,8 +37,8 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     super(proxies, cedarConfig);
   }
 
-  FolderServerGroup createGroup(CedarGroupId groupId, String name, String description, CedarUserId ownerId,
-                                String specialGroup) {
+  @Nullable FolderServerGroup createGroup(CedarGroupId groupId, String name, String description, CedarUserId ownerId,
+                                @Nullable String specialGroup) {
     String cypher = CypherQueryBuilderGroup.createGroupWithAdministrator();
     CypherParameters params = CypherParamBuilderGroup.createGroup(groupId, name, description, ownerId, specialGroup);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -50,7 +51,7 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     return executeReadGetList(q, FolderServerGroup.class);
   }
 
-  FolderServerGroup findGroupById(CedarGroupId groupId) {
+  @Nullable FolderServerGroup findGroupById(CedarGroupId groupId) {
     String cypher = CypherQueryBuilderGroup.getGroupById();
     CypherParameters params = CypherParamBuilderGroup.matchId(groupId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -63,14 +64,14 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     return executeInReadTransaction(tx -> readVersionedGroup(run(tx, query)), "reading a versioned group");
   }
 
-  FolderServerGroup findGroupByName(String groupName) {
+  @Nullable FolderServerGroup findGroupByName(String groupName) {
     String cypher = CypherQueryBuilderGroup.getGroupByName();
     CypherParameters params = CypherParamBuilderGroup.getGroupByName(groupName);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetOne(q, FolderServerGroup.class);
   }
 
-  FolderServerGroup updateGroupById(CedarGroupId groupId, Map<NodeProperty, String> updateFields,
+  @Nullable FolderServerGroup updateGroupById(CedarGroupId groupId, Map<NodeProperty, String> updateFields,
                                     CedarUserId updatedBy) {
     String cypher = CypherQueryBuilderGroup.updateGroupById(updateFields);
     CypherParameters params = CypherParamBuilderGroup.updateGroupById(groupId, updateFields, updatedBy);
@@ -186,7 +187,7 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     return tx.run(query.getRunnableQuery(), query.getParameterMap());
   }
 
-  private VersionedResource<FolderServerGroup> readVersionedGroup(Result result) {
+  private @Nullable VersionedResource<FolderServerGroup> readVersionedGroup(Result result) {
     if (!result.hasNext()) {
       return null;
     }
@@ -196,7 +197,7 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     return new VersionedResource<>(buildClass(json, FolderServerGroup.class), record.get("revision").asLong());
   }
 
-  private VersionedGroupUsers readVersionedGroupUsers(Result result) {
+  private @Nullable VersionedGroupUsers readVersionedGroupUsers(Result result) {
     CedarGroupUsers groupUsers = new CedarGroupUsers();
     long revision = -1;
     while (result.hasNext()) {
@@ -205,7 +206,7 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
       if (!record.get("user").isNull()) {
         Node node = record.get("user").asNode();
         JsonNode json = JsonMapper.STRICT_MAPPER.valueToTree(node.asMap());
-        FolderServerUser user = buildClass(json, FolderServerUser.class);
+        FolderServerUser user = requireClass(json, FolderServerUser.class);
         groupUsers.addUser(new CedarGroupUser(user.buildExtract(),
             record.get("administrator").asBoolean(), record.get("member").asBoolean()));
       }
@@ -213,7 +214,7 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     return revision < 0 ? null : new VersionedGroupUsers(groupUsers, revision);
   }
 
-  FolderServerGroup findGroupBySpecialValue(String specialGroupName) {
+  @Nullable FolderServerGroup findGroupBySpecialValue(String specialGroupName) {
     String cypher = CypherQueryBuilderGroup.getGroupBySpecialValue();
     CypherParameters params = CypherParamBuilderGroup.getGroupBySpecialValue(specialGroupName);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -234,7 +235,7 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     return executeReadGetList(q, FolderServerGroup.class);
   }
 
-  public FolderServerGroup getEverybodyGroup() {
+  public @Nullable FolderServerGroup getEverybodyGroup() {
     return findGroupBySpecialValue(Neo4JFieldValues.SPECIAL_GROUP_EVERYBODY);
   }
 

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The column allowlist for the structured log query engine — see
@@ -50,10 +51,10 @@ public final class LogQueryColumns {
    *                 Those are selected as text ({@link #selectSql()}) so that the connection's time zone never touches
    *                 them; filters and sorts keep using {@link #sql()}, which keeps them on the index.
    */
-  public record ColumnDef(String key, String sql, Kind kind, ValType type, String label, String note,
+  public record ColumnDef(String key, String sql, Kind kind, ValType type, String label, @Nullable String note,
                           boolean datetime) {
 
-    public ColumnDef(String key, String sql, Kind kind, ValType type, String label, String note) {
+    public ColumnDef(String key, String sql, Kind kind, ValType type, String label, @Nullable String note) {
       this(key, sql, kind, type, label, note, kind == Kind.TIME);
     }
 
@@ -78,7 +79,7 @@ public final class LogQueryColumns {
    * 15-bucket histogram (merged by column-wise SUM, then interpolated in Java) and are therefore
    * approximate — which the result marks as {@code exact: false}.
    */
-  public record MeasureDef(String key, String sumCol, String minCol, String maxCol, boolean histogram) {
+  public record MeasureDef(String key, String sumCol, @Nullable String minCol, @Nullable String maxCol, boolean histogram) {
   }
 
   public record TableDef(String key, String sqlTable, String timeColumn, String idColumn,
@@ -91,7 +92,7 @@ public final class LogQueryColumns {
       this(key, sqlTable, timeColumn, idColumn, rowColumns, columns, false, "COUNT(*)", Map.of());
     }
 
-    public MeasureDef measure(String key) {
+    public MeasureDef measure(@Nullable String key) {
       MeasureDef m = measures.get(key);
       if (m == null) {
         throw new IllegalArgumentException("Column '" + key + "' is not an aggregatable measure on the "
@@ -166,7 +167,7 @@ public final class LogQueryColumns {
    * {@code raw|rollup}; which physical table that means is decided here, so the same spec can be run
    * against either source by flipping one field.
    */
-  public static TableDef table(String key, String source) {
+  public static TableDef table(String key, @Nullable String source) {
     String t = (key == null || key.isBlank()) ? T_REQUEST : key;
     String s = (source == null || source.isBlank()) ? SOURCE_RAW : source.toLowerCase(java.util.Locale.ROOT);
     if (SOURCE_ROLLUP.equals(s)) {
@@ -346,7 +347,7 @@ public final class LogQueryColumns {
     dim(c, "dayOfWeek", "DAYOFWEEK(" + timeCol + ")", "Day of week", "derived: 1=Sunday");
   }
 
-  private static void dim(Map<String, ColumnDef> c, String key, String sql, String label, String note) {
+  private static void dim(Map<String, ColumnDef> c, String key, String sql, String label, @Nullable String note) {
     c.put(key, new ColumnDef(key, sql, Kind.DIM, ValType.STRING, label, note));
   }
 
@@ -360,7 +361,7 @@ public final class LogQueryColumns {
     c.put(key, new ColumnDef(key, sql, Kind.DIM, ValType.LONG, label, note));
   }
 
-  private static void num(Map<String, ColumnDef> c, String key, String sql, String label, String note) {
+  private static void num(Map<String, ColumnDef> c, String key, String sql, String label, @Nullable String note) {
     c.put(key, new ColumnDef(key, sql, Kind.NUM, ValType.LONG, label, note));
   }
 
@@ -368,7 +369,7 @@ public final class LogQueryColumns {
     c.put(key, new ColumnDef(key, sql, Kind.TIME, ValType.TIMESTAMP, label, null));
   }
 
-  private static void text(Map<String, ColumnDef> c, String key, String sql, String label, String note) {
+  private static void text(Map<String, ColumnDef> c, String key, String sql, String label, @Nullable String note) {
     c.put(key, new ColumnDef(key, sql, Kind.TEXT, ValType.STRING, label, note));
   }
 }

@@ -8,7 +8,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
     return """
         MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:{<PH.FS_RESOURCE_ID>}})
         OPTIONAL MATCH (owner:<LABEL.USER>)-[:<REL.OWNS>]->(resource)
-        OPTIONAL MATCH (principal)-[grant:CANREAD|CANWRITE|EDITOR_ROLE|VIEWER_ROLE|MANAGER_ROLE]->(resource)
+        OPTIONAL MATCH (principal)-[grant:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(resource)
         WHERE principal IS NULL OR principal:<LABEL.USER> OR principal:<LABEL.GROUP>
         RETURN owner, principal,
           CASE WHEN principal:<LABEL.USER> THEN 'user'
@@ -32,7 +32,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:{<PH.FS_RESOURCE_ID>}})
         MATCH (currentOwner:<LABEL.USER> {<PROP.ID>:{<PH.OWNER_ID>}})-[ownership:<REL.OWNS>]->(resource)
         MATCH (newOwner:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})
-        OPTIONAL MATCH (newOwner)-[newOwnerGrant:CANREAD|CANWRITE|EDITOR_ROLE|VIEWER_ROLE|MANAGER_ROLE]->(resource)
+        OPTIONAL MATCH (newOwner)-[newOwnerGrant:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(resource)
         WITH resource, ownership, newOwner, collect(newOwnerGrant) AS newOwnerGrants
         DELETE ownership
         FOREACH (grant IN newOwnerGrants | DELETE grant)
@@ -41,7 +41,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
             resource._cedarAclRevision = {<PH.CURRENT_REVISION>} + 1
         WITH resource
         OPTIONAL MATCH (owner:<LABEL.USER>)-[:<REL.OWNS>]->(resource)
-        OPTIONAL MATCH (principal)-[grant:CANREAD|CANWRITE|EDITOR_ROLE|VIEWER_ROLE|MANAGER_ROLE]->(resource)
+        OPTIONAL MATCH (principal)-[grant:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(resource)
         WHERE principal IS NULL OR principal:<LABEL.USER> OR principal:<LABEL.GROUP>
         RETURN owner, principal,
           CASE WHEN principal:<LABEL.USER> THEN 'user'
@@ -65,7 +65,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         WITH resource, owner, users, collect(DISTINCT group) AS groups
         WHERE size(groups) = size({<PH.GROUP_ID_LIST>})
         OPTIONAL MATCH ()-[oldOwner:<REL.OWNS>]->(resource)
-        OPTIONAL MATCH ()-[oldGrant:CANREAD|CANWRITE|EDITOR_ROLE|VIEWER_ROLE|MANAGER_ROLE|CANCHANGEOWNER|CANCHANGEPERMISSIONS|CANPUBLISH|CANCREATEDRAFT]->(resource)
+        OPTIONAL MATCH ()-[oldGrant:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE|CANCHANGEOWNER|CANCHANGEPERMISSIONS|CANPUBLISH|CANCREATEDRAFT]->(resource)
         WITH resource, owner, users, groups,
           collect(DISTINCT oldOwner) + collect(DISTINCT oldGrant) AS oldRelations
         FOREACH (relation IN oldRelations | DELETE relation)
@@ -86,7 +86,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
             resource._cedarAclRevision = {<PH.CURRENT_REVISION>} + 1
         WITH resource
         OPTIONAL MATCH (newOwner:<LABEL.USER>)-[:<REL.OWNS>]->(resource)
-        OPTIONAL MATCH (principal)-[grant:CANREAD|CANWRITE|EDITOR_ROLE|VIEWER_ROLE|MANAGER_ROLE]->(resource)
+        OPTIONAL MATCH (principal)-[grant:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(resource)
         WHERE principal IS NULL OR principal:<LABEL.USER> OR principal:<LABEL.GROUP>
         RETURN newOwner AS owner, principal,
           CASE WHEN principal:<LABEL.USER> THEN 'user'
@@ -105,13 +105,13 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
         CALL {
           WITH resource, user
-          OPTIONAL MATCH (resource)<-[:CONTAINS*0..]-()<-[grant:OWNS|CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]-(principal)
+          OPTIONAL MATCH (resource)<-[:CONTAINS*0..]-()<-[grant:OWNS|VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]-(principal)
           WHERE principal = user OR (type(grant) <> 'OWNS' AND EXISTS {
             MATCH (user)-[:MEMBEROF]->(principal)
           })
           RETURN max(CASE type(grant)
-            WHEN 'OWNS' THEN 3 WHEN 'CANWRITE' THEN 3 WHEN 'MANAGER_ROLE' THEN 3
-            WHEN 'EDITOR_ROLE' THEN 2 WHEN 'CANREAD' THEN 1 WHEN 'VIEWER_ROLE' THEN 1
+            WHEN 'OWNS' THEN 3 WHEN 'MANAGER_ROLE' THEN 3
+            WHEN 'EDITOR_ROLE' THEN 2 WHEN 'VIEWER_ROLE' THEN 1
             ELSE 0 END) AS role
         }
         RETURN resource.<PROP.ID> AS id, resource.<PROP.RESOURCE_TYPE> AS resourceType,
@@ -136,9 +136,9 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
 
   private static String userHasRoleOnFilesystemResource(ResourceRole requiredRole) {
     String grantLabels = switch (requiredRole) {
-      case VIEWER -> "CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE";
-      case EDITOR -> "EDITOR_ROLE|CANWRITE|MANAGER_ROLE";
-      case MANAGER -> "CANWRITE|MANAGER_ROLE";
+      case VIEWER -> "VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE";
+      case EDITOR -> "EDITOR_ROLE|MANAGER_ROLE";
+      case MANAGER -> "MANAGER_ROLE";
     };
     return """
         MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})
@@ -158,7 +158,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:{<PH.FS_RESOURCE_ID>}})
           <-[:CONTAINS*0..]-(ancestor)
         WITH DISTINCT ancestor
-        MATCH (principal)-[grant:OWNS|CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]->(ancestor)
+        MATCH (principal)-[grant:OWNS|VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(ancestor)
         CALL {
           WITH principal, grant
           WITH principal, grant WHERE principal:User
@@ -199,7 +199,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
           WITH resource
           MATCH (resource)<-[:CONTAINS*0..]-(ancestor)
           WITH DISTINCT ancestor
-          MATCH (principal)-[grant:OWNS|CANREAD|VIEWER_ROLE|EDITOR_ROLE|CANWRITE|MANAGER_ROLE]->(ancestor)
+          MATCH (principal)-[grant:OWNS|VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(ancestor)
           CALL {
             WITH principal, grant
             WITH principal, grant WHERE principal:User

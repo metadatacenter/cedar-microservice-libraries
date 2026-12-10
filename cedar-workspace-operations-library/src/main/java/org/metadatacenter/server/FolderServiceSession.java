@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 public interface FolderServiceSession {
 
@@ -46,13 +47,13 @@ public interface FolderServiceSession {
 
   FileSystemResource findResourceById(CedarFilesystemResourceId resourceId);
 
-  FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, CedarFolderId parentFolderId, CedarFolderId newFolderId);
+  FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId, CedarFolderId newFolderId);
 
-  FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, CedarFolderId parentFolderId, CedarFolderId newFolderId, CedarUserId userId);
+  FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId, CedarFolderId newFolderId, CedarUserId userId);
 
   FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentFolderId);
 
-  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentFolderId, CedarUserId userId);
+  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentFolderId, @Nullable CedarUserId userId);
 
   /** Background clones must still belong to the enumerated owner when registered. */
   FolderServerArtifact createInstanceCloneAsChildOfId(FolderServerArtifact clone, CedarArtifactId sourceId,
@@ -93,16 +94,16 @@ public interface FolderServiceSession {
   FolderServerArtifact updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType, Map<NodeProperty, String> updateFields);
 
   ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType,
-      Map<NodeProperty, String> updateFields, String restoreJobId);
+      Map<NodeProperty, String> updateFields, @Nullable String restoreJobId);
 
   /** Commits the document-derived work with the graph update, including on the compensation fallback path. */
   ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType,
-      Map<NodeProperty, String> updateFields, String restoreJobId, String projectionContent);
+      Map<NodeProperty, String> updateFields, @Nullable String restoreJobId, @Nullable String projectionContent);
 
   /** A verbatim replacement projects its stated modification provenance, including explicit nulls. */
   ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType,
-      Map<NodeProperty, String> updateFields, String restoreJobId, String projectionContent,
-      ArtifactModificationProvenance modificationProvenance);
+      Map<NodeProperty, String> updateFields, @Nullable String restoreJobId, @Nullable String projectionContent,
+      @Nullable ArtifactModificationProvenance modificationProvenance);
 
   boolean deleteFolderById(CedarFolderId folderId);
 

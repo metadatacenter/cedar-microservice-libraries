@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.metadatacenter.server.security.model.auth.CedarPermission.READ_NOT_READABLE_NODE;
+import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyResource extends AbstractNeo4JProxy {
 
@@ -125,7 +126,7 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
     return executeReadGetMapList(q, fieldNameList);
   }
 
-  FileSystemResource findFilesystemResourceByParentFolderIdAndName(CedarFolderId parentId, String name) {
+  @Nullable FileSystemResource findFilesystemResourceByParentFolderIdAndName(CedarFolderId parentId, String name) {
     String cypher = CypherQueryBuilderFilesystemResource.getResourceByParentIdAndName();
     CypherParameters params = CypherParamBuilderFilesystemResource.getResourceByParentIdAndName(parentId, name);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);

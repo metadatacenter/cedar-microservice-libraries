@@ -1,5 +1,6 @@
 package org.metadatacenter.bridge;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.model.BiboStatus;
 import org.metadatacenter.model.CedarResourceType;
@@ -138,7 +139,7 @@ public final class PathInfoBuilder {
     }
   }
 
-  private static boolean activeUserCanRead(CedarRequestContext context, ResourceAccess access,
+  private static boolean activeUserCanRead(CedarRequestContext context, @Nullable ResourceAccess access,
                                            FolderServerResourceExtract nodeExtract) {
     if (context.getCedarUser().has(CedarPermission.READ_NOT_READABLE_NODE)) {
       return true;

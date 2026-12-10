@@ -1,5 +1,6 @@
 package org.metadatacenter.server.service;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 
@@ -14,25 +15,25 @@ public interface TemplateInstanceService<K, T> {
     throw new UnsupportedOperationException("The implementation must return the revision assigned by insertion");
   }
 
-  default ArtifactWithRevision<T> createTemplateInstanceWithRevision(T instance, Long templateRevision) throws IOException {
+  default ArtifactWithRevision<T> createTemplateInstanceWithRevision(T instance, @Nullable Long templateRevision) throws IOException {
     throw new UnsupportedOperationException("The instance write must fence its validated template revision");
   }
 
-  default T updateTemplateInstance(K id, T content, long expectedRevision, Long templateRevision)
+  default T updateTemplateInstance(K id, T content, long expectedRevision, @Nullable Long templateRevision)
       throws ArtifactServerResourceNotFoundException, IOException {
     throw new UnsupportedOperationException("The instance write must fence its validated template revision");
   }
 
   List<T> findAllTemplateInstances() throws IOException;
 
-  List<T> findAllTemplateInstances(List<String> fieldNames, FieldNameInEx includeExclude) throws IOException;
+  List<T> findAllTemplateInstances(@Nullable List<String> fieldNames, FieldNameInEx includeExclude) throws IOException;
 
-  List<T> findAllTemplateInstances(Integer limit, Integer offset, List<String> fieldNames, FieldNameInEx
+  List<T> findAllTemplateInstances(@Nullable Integer limit, @Nullable Integer offset, @Nullable List<String> fieldNames, FieldNameInEx
       includeExclude) throws IOException;
 
-  T findTemplateInstance(K templateInstanceId) throws IOException;
+  @Nullable T findTemplateInstance(K templateInstanceId) throws IOException;
 
-  ArtifactWithRevision<T> findTemplateInstanceWithRevision(K templateInstanceId) throws IOException;
+  @Nullable ArtifactWithRevision<T> findTemplateInstanceWithRevision(K templateInstanceId) throws IOException;
 
   long getTemplateInstanceRevision(K templateInstanceId) throws ArtifactServerResourceNotFoundException;
 
