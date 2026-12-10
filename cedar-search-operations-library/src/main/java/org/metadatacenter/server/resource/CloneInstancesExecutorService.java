@@ -283,13 +283,20 @@ public class CloneInstancesExecutorService implements AutoCloseable {
         JsonNode jsonNode = JsonMapper.STRICT_MAPPER.readTree(entityContent);
         String createdId = jsonNode.get("@id").asText();
         CedarArtifactId newInstanceId = CedarArtifactId.build(createdId, resourceType);
+        if (newInstanceId == null) {
+          throw new IllegalStateException("The type " + resourceType + " is not an artifact type");
+        }
+        String createdName = ModelUtil.extractNameFromResource(resourceType, jsonNode).getValue();
+        if (createdName == null) {
+          throw new IllegalStateException("The created artifact " + createdId + " carries no schema:name");
+        }
         Header validator = templateProxyResponse.getFirstHeader(HttpHeaders.ETAG);
         cleanupService.created(cleanupJob, createdId, validator == null ? null : validator.getValue());
 
         FolderServerArtifact folderServerCreatedResource =
             ArtifactCopyOperations.registerCopy(folderSession, oldInstanceId, newInstanceId,
                 destinationFolderId, resourceType,
-                ModelUtil.extractNameFromResource(resourceType, jsonNode).getValue(),
+                createdName,
                 ModelUtil.extractDescriptionFromResource(resourceType, jsonNode).getValue(),
                 ModelUtil.extractIdentifierFromResource(resourceType, jsonNode).getValue(),
                 newTemplateId,

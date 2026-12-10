@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion;
 
+import org.jspecify.annotations.Nullable;
 import org.apache.commons.validator.routines.UrlValidator;
 import org.metadatacenter.error.CedarAssertionResult;
 import org.metadatacenter.rest.CedarAssertionNoun;
@@ -18,13 +19,13 @@ public class ValidUrlAssertion implements CedarAssertion {
   }
 
   @Override
-  public CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
+  public @Nullable CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
     // we only check strings
     return null;
   }
 
   @Override
-  public CedarAssertionResult check(CedarRequestContext requestContext, Object target) {
+  public @Nullable CedarAssertionResult check(CedarRequestContext requestContext, Object target) {
     if (!(target instanceof String id)) {
       return new CedarAssertionResult("The id should be a non-null String").badRequest();
     } else {

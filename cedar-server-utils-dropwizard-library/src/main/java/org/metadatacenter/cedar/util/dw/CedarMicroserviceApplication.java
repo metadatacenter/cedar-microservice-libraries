@@ -64,8 +64,8 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
 
   /**
    * The generated OpenAPI document on the classpath, where a service ships one, and the path it is
-   * served at. Four of the services build a spec into their jar; the rest have none, and for them
-   * there is nothing to serve and nothing to advertise.
+   * served at. A service that builds no spec into its jar has nothing to serve and nothing to
+   * advertise.
    */
   static final String API_SPEC_ASSET = "/assets/swagger-api/swagger.json";
   static final String API_SPEC_PATH = "/swagger-api/swagger.json";
@@ -114,15 +114,15 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
         new SubstitutingSourceProvider(bootstrap.getConfigurationSourceProvider(), new EnvironmentVariableSubstitutor())
     );
 
-    // Only where there is a spec to serve. Registered unconditionally, the bundle answered 404 on
-    // the ten services that ship no document, while the index resource advertised the link anyway.
+    // Only where there is a spec to serve; registering unconditionally would answer 404 on any
+    // service that ships no document while the index resource advertised the link anyway.
     if (shipsApiSpec()) {
       bootstrap.addBundle(new AssetsBundle(API_SPEC_ASSET, API_SPEC_PATH));
     }
 
     log.info("********** Initializing CEDAR Config for " + getName());
     // Initialize map with environment vars that this server expects
-    SystemComponent systemComponent = SystemComponent.getFor(getServerName());
+    SystemComponent systemComponent = systemComponent();
     Map<String, String> environmentSandbox = CedarEnvironmentVariableProvider.getFor(systemComponent);
     // Initialize config
     cedarConfig = CedarConfig.getInstance(environmentSandbox);
@@ -164,8 +164,8 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
   public void run(T configuration, Environment environment) throws Exception {
     log.info("********** Initializing CEDAR microservice " + getName());
 
-    // Dropwizard 2 ignores unknown request-body properties by default; CEDAR's API contract
-    // predates that change and rejects them, so restore the strict behavior.
+    // Dropwizard ignores unknown request-body properties by default; CEDAR's API contract
+    // rejects them, so restore the strict behavior.
     org.metadatacenter.util.json.JsonMapper.applySourcePolicy(environment.getObjectMapper())
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
@@ -188,7 +188,7 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     Authorization.setUserService(CedarDataServices.getInstance().getNeoUserService());
 
     appLoggerQueueService = new AppLoggerQueueService(cedarConfig.getCacheConfig().getPersistent());
-    AppLogger.initLoggerQueueService(appLoggerQueueService, SystemComponent.getFor(getServerName()));
+    AppLogger.initLoggerQueueService(appLoggerQueueService, systemComponent());
 
     //Continue with the app
     initializeApp();
@@ -361,7 +361,7 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
    *
    * <p>Every handle already exists at this point: {@code run} initializes the Neo4j services, the
    * Keycloak deployment and the logger queue before calling this. A subclass that overrides
-   * {@code setupEnvironment} must call {@code super}, as {@link CedarMicroserviceApplicationWithMongo}
+   * {@code setupEnvironment} must call {@code super}, as {@code CedarMicroserviceApplicationWithMongo}
    * does when it adds the document store.
    */
   private void registerSharedHealthChecks(Environment environment) {
@@ -408,6 +408,14 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
   protected abstract void runApp(T configuration, Environment environment);
 
   protected abstract ServerName getServerName();
+
+  private SystemComponent systemComponent() {
+    SystemComponent component = SystemComponent.getFor(getServerName());
+    if (component == null) {
+      throw new IllegalStateException("No system component is defined for the server " + getServerName());
+    }
+    return component;
+  }
 
   protected abstract void initializeWithBootstrap(Bootstrap<T> bootstrap, CedarConfig cedarConfig);
 

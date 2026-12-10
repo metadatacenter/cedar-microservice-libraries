@@ -36,7 +36,7 @@ public class CurrentUserPermissionUpdaterForGraphDbFolder extends CurrentUserPer
         CedarResourceType.FOLDER, currentUserResourcePermissions.getCapabilities(), folder.isOpen()));
   }
 
-  public static void updateFromAccess(@Nullable ResourceAccess access, CedarUser user, FolderWithCurrentUserPermissions folder) {
+  public static void updateFromAccess(@Nullable ResourceAccess access, @Nullable CedarUser user, FolderWithCurrentUserPermissions folder) {
     var permissions = folder.getCurrentUserPermissions();
     var authority = access == null ? new ResourceAuthority(null, false) : access.authority();
     permissions.applyAccess(authority, ResourceCapabilityPolicy.evaluate(authority,

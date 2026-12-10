@@ -295,7 +295,11 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
           }
         }
         var id = row.get("id").asString();
-        var permissions = new CedarNodeMaterializedPermissions(byId.get(id), everybody);
+        var resourceId = byId.get(id);
+        if (resourceId == null) {
+          throw new IllegalStateException("The graph returned permissions for " + id + ", which was not requested");
+        }
+        var permissions = new CedarNodeMaterializedPermissions(resourceId, everybody);
         for (var grant : row.get("grants").values()) {
           var role = switch (grant.get("role").asString()) {
             case "VIEWER_ROLE" -> ResourceRole.VIEWER;

@@ -61,4 +61,18 @@ class CypherGraphResourceRevisionSemanticsTest {
     assertTrue(blockers.contains("CONTAINSARTIFACT"));
     assertFalse(CypherQueryBuilderCategory.deleteCategoryById().contains("DETACH DELETE"));
   }
+
+  @Test
+  void eachRevisionLockIsTakenByAConstantWriteBeforeTheRevisionIsRead() {
+    Map<String, String> locks = Map.of(
+        "artifact", CypherQueryBuilderArtifact.lockArtifactRevision(),
+        "category", CypherQueryBuilderCategory.lockCategoryRevision(),
+        "folder", CypherQueryBuilderFolder.lockFolderRevision(),
+        "group", CypherQueryBuilderGroup.lockGroupRevision());
+    locks.forEach((node, lock) -> {
+      int write = lock.indexOf(" SET " + node + "._cedarLock = true REMOVE " + node + "._cedarLock");
+      int read = lock.indexOf("coalesce(" + node + "._cedarRevision, 1)");
+      assertTrue(write >= 0 && read > write, lock);
+    });
+  }
 }

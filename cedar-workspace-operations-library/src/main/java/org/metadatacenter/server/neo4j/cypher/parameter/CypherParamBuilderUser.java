@@ -35,6 +35,9 @@ public class CypherParamBuilderUser extends AbstractCypherParamBuilder {
 
   public static CypherParameters createUser(CedarUser user, CedarConfig cedarConfig) throws CedarProcessingException {
     String displayName = CedarUserNameUtil.getDisplayName(cedarConfig, user);
+    if (displayName == null) {
+      throw new IllegalStateException("The user " + user.getId() + " has no display name");
+    }
     Instant now = Instant.now();
     String nowString = CedarConstants.xsdDateTimeFormatter.format(now);
     long nowTS = now.getEpochSecond();

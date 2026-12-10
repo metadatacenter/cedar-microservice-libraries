@@ -1,5 +1,6 @@
 package org.metadatacenter.util;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.extract.FolderServerArtifactExtract;
@@ -23,7 +24,7 @@ public class TrustedByUtil {
     artifactReport.setTrustedBy(generateTrustedBy(parentFolderId, artifactReport.getType(), folderIdsToEntitiesMap));
   }
 
-  public static void decorateWithTrustedBy(FolderServerResourceExtract resourceExtract, String parentFolderId,
+  public static void decorateWithTrustedBy(FolderServerResourceExtract resourceExtract, @Nullable String parentFolderId,
                                            Map<String, String> folderIdsToEntitiesMap) {
     if (!resourceExtract.getType().equals(CedarResourceType.FOLDER)) { // cast exception when using folders
       ((FolderServerArtifactExtract) resourceExtract).
@@ -35,13 +36,13 @@ public class TrustedByUtil {
    * A resource deleted after a search found it has no parent folder by the time its result is decorated.
    * It is left untrusted rather than failing the whole listing.
    */
-  public static void decorateWithTrustedBy(FolderServerResourceExtract resourceExtract, FolderServerFolder parentFolder,
+  public static void decorateWithTrustedBy(FolderServerResourceExtract resourceExtract, @Nullable FolderServerFolder parentFolder,
                                            Map<String, String> folderIdsToEntitiesMap) {
     decorateWithTrustedBy(resourceExtract, parentFolder == null ? null : parentFolder.getId(), folderIdsToEntitiesMap);
   }
 
-  private static String generateTrustedBy(String parentFolderId, CedarResourceType resourceType,
-                                          Map<String, String> folderIdsToEntitiesMap) {
+  private static @Nullable String generateTrustedBy(@Nullable String parentFolderId, CedarResourceType resourceType,
+                                                    @Nullable Map<String, String> folderIdsToEntitiesMap) {
     if (resourceType.equals(CedarResourceType.TEMPLATE) ||
         resourceType.equals(CedarResourceType.ELEMENT) ||
         resourceType.equals(CedarResourceType.FIELD) ||
@@ -54,7 +55,7 @@ public class TrustedByUtil {
     return null;
   }
 
-  private static String extractParentFolderIdFromPathInfo(List<FolderServerResourceExtract> pathInfo) {
+  private static @Nullable String extractParentFolderIdFromPathInfo(@Nullable List<FolderServerResourceExtract> pathInfo) {
     if (pathInfo == null || pathInfo.isEmpty()) {
       return null;
     }

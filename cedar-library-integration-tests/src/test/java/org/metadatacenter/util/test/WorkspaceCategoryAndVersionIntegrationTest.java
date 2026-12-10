@@ -35,7 +35,11 @@ import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionTransitionConflictException;
 import org.metadatacenter.server.VersionedCategoryPermissions;
 import org.metadatacenter.server.VersionedResource;
+import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
+import org.metadatacenter.server.neo4j.Neo4jDrivers;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
+import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderCategory;
+import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderCategory;
 import org.metadatacenter.server.result.BackendCallResult;
 import org.metadatacenter.server.security.model.permission.category.CategoryCapability;
 import org.metadatacenter.server.security.model.permission.category.CategoryPermissionGroup;
@@ -51,10 +55,19 @@ import org.metadatacenter.server.security.model.permission.resource.ResourcePerm
 import org.metadatacenter.server.security.model.permission.resource.ResourcePermissionsRequest;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
+import org.neo4j.driver.Driver;
+import org.neo4j.driver.Record;
+import org.neo4j.driver.Session;
+import org.neo4j.driver.Transaction;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -169,6 +182,62 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
     Assertions.assertEquals("newer description",
         categories.getCategoryById(category.getResourceId()).getDescription());
     Assertions.assertTrue(categories.deleteCategoryById(category.getResourceId(), RevisionPrecondition.any()));
+  }
+
+  /**
+   * Writers queued behind a category delete must wait for it, not deadlock with it. Each step runs in
+   * an explicit transaction, which the driver never retries, so a deadlock fails a waiter here
+   * instead of being hidden by a retry. Once the delete commits, each waiter finds no revision.
+   */
+  @Test
+  public void writersQueuedBehindACategoryDeleteDoNotDeadlockWithIt() throws Exception {
+    FolderServerCategory category = createCategoryAsUser1(rootCategoryId, "Queued Delete Category");
+    Map<String, Object> params = CypherParamBuilderCategory.matchId(category.getResourceId()).asMap();
+    String lock = runnable(CypherQueryBuilderCategory.lockCategoryRevision(), category.getResourceId());
+    String blockers = runnable(CypherQueryBuilderCategory.getCategoryDeletionBlockers(), category.getResourceId());
+    String delete = runnable(CypherQueryBuilderCategory.deleteCategoryById(), category.getResourceId());
+    int waiters = 5;
+    ExecutorService executor = Executors.newFixedThreadPool(waiters);
+    try (Driver driver = Neo4jDrivers.open(cedarConfig);
+         Session holderSession = driver.session();
+         Transaction holder = holderSession.beginTransaction()) {
+      Assertions.assertEquals(1L, holder.run(lock, params).single().get("revision").asLong());
+      List<Future<List<Record>>> queued = new ArrayList<>();
+      for (int i = 0; i < waiters; i++) {
+        queued.add(executor.submit(() -> {
+          try (Session session = driver.session(); Transaction tx = session.beginTransaction()) {
+            List<Record> rows = tx.run(lock, params).list();
+            tx.commit();
+            return rows;
+          }
+        }));
+      }
+      awaitBlockedTransactions(driver, waiters);
+      holder.run(blockers, params).consume();
+      Assertions.assertTrue(holder.run(delete, params).hasNext());
+      holder.commit();
+      for (Future<List<Record>> waiter : queued) {
+        List<Record> rows = waiter.get(30, TimeUnit.SECONDS);
+        Assertions.assertTrue(rows.stream().allMatch(row -> row.get("revision").isNull()), rows::toString);
+      }
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  private static String runnable(String cypher, CedarCategoryId categoryId) {
+    return new CypherQueryWithParameters(cypher, CypherParamBuilderCategory.matchId(categoryId)).getRunnableQuery();
+  }
+
+  private static void awaitBlockedTransactions(Driver driver, int expected) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    try (Session session = driver.session()) {
+      while (session.run("SHOW TRANSACTIONS YIELD status WHERE status STARTS WITH 'Blocked' RETURN count(*) AS blocked")
+          .single().get("blocked").asLong() < expected) {
+        Assertions.assertTrue(System.nanoTime() < deadline, "The queued writers never blocked on the category");
+        Thread.sleep(20);
+      }
+    }
   }
 
   @Test

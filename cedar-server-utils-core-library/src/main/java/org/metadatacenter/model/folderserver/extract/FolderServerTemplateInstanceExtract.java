@@ -13,6 +13,11 @@ public class FolderServerTemplateInstanceExtract extends FolderServerInstanceArt
   @Override
   @JsonIgnore
   public CedarInstanceArtifactId getResourceId() {
-    return CedarInstanceArtifactId.build(this.getId(), this.getType());
+    CedarInstanceArtifactId resourceId = CedarInstanceArtifactId.build(getId(), getType());
+    if (resourceId == null) {
+      throw new IllegalStateException(
+          "The resource " + getId() + " has the type " + getType() + ", which has no CedarInstanceArtifactId");
+    }
+    return resourceId;
   }
 }

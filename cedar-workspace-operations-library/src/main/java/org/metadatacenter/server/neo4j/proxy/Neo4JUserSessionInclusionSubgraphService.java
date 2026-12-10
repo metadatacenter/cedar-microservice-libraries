@@ -13,11 +13,11 @@ import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionInclusionSubgraphService extends AbstractNeo4JUserSession implements InclusionSubgraphServiceSession {
 
-  private Neo4JUserSessionInclusionSubgraphService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId, @Nullable String localRequestId) {
+  private Neo4JUserSessionInclusionSubgraphService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu, @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static InclusionSubgraphServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId, @Nullable String localRequestId) {
+  public static InclusionSubgraphServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cedarUser, @Nullable String globalRequestId, @Nullable String localRequestId) {
     return new Neo4JUserSessionInclusionSubgraphService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }
 

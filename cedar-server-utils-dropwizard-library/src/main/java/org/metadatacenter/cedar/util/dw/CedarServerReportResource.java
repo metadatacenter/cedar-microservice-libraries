@@ -31,9 +31,9 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.LoggedIn;
  * <p>Every CEDAR service resolves its configuration from its own sandbox of environment variables,
  * and the three routes here report the stages of that: the variables that went in
  * ({@code /environment}), the configuration that came out ({@code /configuration}), and the code
- * that is running it ({@code /build}). Until now the first was written to the service's log at boot
- * and the other two to nowhere, so a variable missing from one container out of fifteen was found by
- * reading fifteen log files, and a box pulled but not rebuilt was found by noticing the symptom.
+ * that is running it ({@code /build}). Previously the first was written only to each service's boot
+ * log and the other two nowhere, so a variable missing from one container had to be hunted across
+ * service logs, and a box pulled but not rebuilt was found only by noticing the symptom.
  *
  * <p>Published on the application connector, beside {@link CedarHealthCheckResource} and for the
  * same reason: the admin connector is bound to loopback, and under Docker every service is its own
@@ -87,6 +87,9 @@ public class CedarServerReportResource extends CedarMicroserviceResource {
     mustBeAllowedToReadTheServer();
 
     SystemComponent component = SystemComponent.getFor(serverName);
+    if (component == null) {
+      throw new IllegalStateException("No system component is defined for the server " + serverName);
+    }
     Map<String, String> sandbox = CedarConfig.getInstanceEnvironment();
     List<CedarEnvironmentReport.VariableEntry> variables =
         CedarEnvironmentReport.forComponent(component, sandbox);

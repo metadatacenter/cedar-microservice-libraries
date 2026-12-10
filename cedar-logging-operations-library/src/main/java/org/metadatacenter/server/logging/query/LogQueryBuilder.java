@@ -32,8 +32,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Two shapes are emitted (see {@code LOG-EXPLORER-UI-PLAN.md} §3):
  * <ul>
- *   <li><b>raw</b> ({@code groupBy} empty) — the display columns, newest first, keyset-paged on
- *       (timeColumn, id) so page N costs the same as page 1.</li>
+ *   <li><b>raw</b> ({@code groupBy} and {@code metrics} both empty) — the display columns, newest
+ *       first, keyset-paged on (timeColumn, id) so page N costs the same as page 1.</li>
  *   <li><b>grouped</b> — GROUP BY the requested dimensions with the requested metrics. When a
  *       percentile is asked for, the query is wrapped: an inner SELECT adds
  *       {@code ROW_NUMBER()/COUNT() OVER (PARTITION BY dims)} and the outer picks the
@@ -60,8 +60,9 @@ public final class LogQueryBuilder {
   private LogQueryBuilder() {
   }
 
-  /** SQL plus everything the DAO and the UI need to interpret the result. */
   /**
+   * SQL plus everything the DAO and the UI need to interpret the result.
+   *
    * @param sqlValueCount        how many leading result cells map 1:1 to {@code columns}. On the rollup
    *                             source the trailing 15 cells are the merged histogram, which the DAO
    *                             turns into the remaining percentile columns — they have no SQL column

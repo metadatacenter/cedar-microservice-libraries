@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.error.CedarAssertionResult;
 import org.metadatacenter.exception.CedarHelperException;
 import org.metadatacenter.rest.CedarAssertionNoun;
@@ -14,7 +15,7 @@ public class LoggedInAssertion implements CedarAssertion {
   }
 
   @Override
-  public CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
+  public @Nullable CedarAssertionResult check(CedarRequestContext requestContext, CedarAssertionNoun target) {
     if (!(target instanceof CedarUserNoun cedarUserNoun)) {
       return new CedarAssertionResult("Only instances of CedarUserNoun can be checked with this assertion");
     }

@@ -39,12 +39,12 @@ public abstract class FolderServerSchemaArtifactReport extends FolderServerArtif
   }
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  public BiboStatus getPublicationStatus() {
+  public @Nullable BiboStatus getPublicationStatus() {
     return versionData.getPublicationStatus();
   }
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  public void setPublicationStatus(String s) {
+  public void setPublicationStatus(@Nullable String s) {
     versionData.setPublicationStatus(BiboStatus.forValue(s));
   }
 
@@ -58,7 +58,12 @@ public abstract class FolderServerSchemaArtifactReport extends FolderServerArtif
   @Override public void setLatestPublishedVersion(Boolean latest) { versionData.setLatestPublishedVersion(latest); }
 
   public CedarSchemaArtifactId getResourceId() {
-    return CedarSchemaArtifactId.build(this.getId(), this.getType());
+    CedarSchemaArtifactId resourceId = CedarSchemaArtifactId.build(getId(), getType());
+    if (resourceId == null) {
+      throw new IllegalStateException(
+          "The resource " + getId() + " has the type " + getType() + ", which has no CedarSchemaArtifactId");
+    }
+    return resourceId;
   }
 
 }

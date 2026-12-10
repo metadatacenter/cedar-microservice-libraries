@@ -33,7 +33,6 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
     sb.append(buildCreateAssignment(NodeProperty.CREATED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.LAST_UPDATED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.OWNED_BY)).append(",");
-    //
     sb.append(buildCreateAssignment(NodeProperty.PARENT_CATEGORY_ID)).append(",");
     sb.append("_cedarRevision:1");
     sb.append("})");
@@ -65,8 +64,23 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
         + " RETURN category AS resource, coalesce(category._cedarRevision, 1) AS revision";
   }
 
+  /**
+   * Takes the category's write lock for the rest of the transaction and returns its revision.
+   * <p>
+   * The lock comes from the first SET, which writes a constant. Such a write takes only the node's
+   * exclusive lock, so a writer queued behind it holds nothing else on the node. The REMOVE undoes
+   * the write, and nothing is stored.
+   * <p>
+   * A SET whose value reads the property it writes, like the {@code coalesce} that follows, makes
+   * Cypher lock the node before the read. That lock also covers the node's relationship groups, and a
+   * writer queued for it already holds them in shared mode. Deleting the node needs them exclusively.
+   * Were the coalesce to take the lock, a delete would deadlock with every writer queued behind it.
+   * It runs here only once the lock is held.
+   */
   public static String lockCategoryRevision() {
     return " MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:{<PH.ID>}})"
+        + " SET category._cedarLock = true"
+        + " REMOVE category._cedarLock"
         + " SET category._cedarRevision = coalesce(category._cedarRevision, 1)"
         + " RETURN category._cedarRevision AS revision";
   }

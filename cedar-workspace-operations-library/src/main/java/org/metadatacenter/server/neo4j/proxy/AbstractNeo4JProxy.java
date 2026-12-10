@@ -705,7 +705,12 @@ public abstract class AbstractNeo4JProxy {
   }
 
   private <T extends CedarResourceId> T buildIdClass(String idValue, Class<T> type) {
-    T cn = (T) CedarResourceId.build(idValue, CedarResourceType.forResourceIdClass(type));
+    CedarResourceType resourceType = CedarResourceType.forResourceIdClass(type);
+    CedarResourceId id = resourceType == null ? null : CedarResourceId.build(idValue, resourceType);
+    if (id == null) {
+      throw new IllegalArgumentException("No resource type has the identifier class " + type.getSimpleName());
+    }
+    T cn = (T) id;
     return cn;
   }
 

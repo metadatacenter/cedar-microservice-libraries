@@ -1,5 +1,6 @@
 package org.metadatacenter.model.folderserver.datagroup;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.model.BiboStatus;
 import org.metadatacenter.model.ResourceVersion;
 
@@ -9,7 +10,7 @@ public class VersionDataGroup {
   private Boolean latestVersion;
   private Boolean latestDraftVersion;
   private Boolean latestPublishedVersion;
-  private BiboStatus publicationStatus;
+  private @Nullable BiboStatus publicationStatus;
 
   @SuppressWarnings("NullAway.Init")
   public VersionDataGroup() {
@@ -47,11 +48,11 @@ public class VersionDataGroup {
     this.latestPublishedVersion = latestPublishedVersion;
   }
 
-  public BiboStatus getPublicationStatus() {
+  public @Nullable BiboStatus getPublicationStatus() {
     return publicationStatus;
   }
 
-  public void setPublicationStatus(BiboStatus publicationStatus) {
+  public void setPublicationStatus(@Nullable BiboStatus publicationStatus) {
     this.publicationStatus = publicationStatus;
   }
   

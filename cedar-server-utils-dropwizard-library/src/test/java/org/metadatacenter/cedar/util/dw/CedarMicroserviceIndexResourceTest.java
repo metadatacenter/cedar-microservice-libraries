@@ -23,7 +23,7 @@ class CedarMicroserviceIndexResourceTest {
 
   @Test
   void advertisesNothingWhereTheServiceShipsNoSpec() {
-    // Ten of the services ship none. Advertising the links anyway sent a caller to a 404 on both.
+    // A service that ships no spec must not advertise links that answer 404.
     assertTrue(CedarMicroserviceIndexResource.apiDocs(BASE, false).isEmpty());
   }
 

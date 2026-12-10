@@ -1,5 +1,6 @@
 package org.metadatacenter.util;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.id.CedarTypedSchemaArtifactId;
 import org.metadatacenter.model.CedarResourceType;
 
@@ -47,11 +48,11 @@ public class CedarResourceTypeUtil {
     return validRestTypesList;
   }
 
-  public static boolean isNotValidForRestCall(CedarResourceType resourceType) {
+  public static boolean isNotValidForRestCall(@Nullable CedarResourceType resourceType) {
     return !validRestTypesSet.contains(resourceType);
   }
 
-  public static CedarTypedSchemaArtifactId buildTypedArtifactId(String id) {
+  public static @Nullable CedarTypedSchemaArtifactId buildTypedArtifactId(String id) {
     if (id != null) {
       if (id.contains("/" + CedarResourceType.FIELD.getPrefix() + "/")) {
         return CedarTypedSchemaArtifactId.build(CedarResourceType.FIELD, id);

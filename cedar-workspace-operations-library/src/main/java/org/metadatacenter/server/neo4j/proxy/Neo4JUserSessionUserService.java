@@ -14,12 +14,12 @@ import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionUserService extends AbstractNeo4JUserSession implements UserServiceSession {
 
-  private Neo4JUserSessionUserService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu,
+  private Neo4JUserSessionUserService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu,
                                       @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static UserServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser,
+  public static UserServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cedarUser,
                                        @Nullable String globalRequestId,
                                        @Nullable String localRequestId) {
     return new Neo4JUserSessionUserService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);

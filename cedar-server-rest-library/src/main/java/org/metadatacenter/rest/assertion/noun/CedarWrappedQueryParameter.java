@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion.noun;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.rest.context.CedarParameterSource;
 
 import java.util.Optional;
@@ -27,7 +28,7 @@ public class CedarWrappedQueryParameter extends CedarParameterNoun {
   }
 
   @Override
-  public String stringValue() {
+  public @Nullable String stringValue() {
     if (wrapped != null && wrapped.isPresent()) {
       return getStringValue();
     } else {
@@ -69,7 +70,11 @@ public class CedarWrappedQueryParameter extends CedarParameterNoun {
 
   @Override
   public boolean isEmpty() {
-    return isNull() || stringValue().trim().isEmpty();
+    if (isNull()) {
+      return true;
+    }
+    String value = stringValue();
+    return value == null || value.trim().isEmpty();
   }
 
 }

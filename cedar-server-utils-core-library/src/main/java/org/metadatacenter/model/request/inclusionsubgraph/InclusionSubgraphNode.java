@@ -65,22 +65,22 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
   }
 
   @Override
-  public String getDescription() {
+  public @Nullable String getDescription() {
     return nameDescriptionIdentifierGroup.getDescription();
   }
 
   @Override
-  public void setDescription(String description) {
+  public void setDescription(@Nullable String description) {
     nameDescriptionIdentifierGroup.setDescription(description);
   }
 
   @Override
-  public String getIdentifier() {
+  public @Nullable String getIdentifier() {
     return nameDescriptionIdentifierGroup.getIdentifier();
   }
 
   @Override
-  public void setIdentifier(String identifier) {
+  public void setIdentifier(@Nullable String identifier) {
     nameDescriptionIdentifierGroup.setIdentifier(identifier);
   }
 
@@ -147,7 +147,12 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
   // Internal authorization helper; previews are sent back as strict request bodies by the selector.
   @JsonIgnore
   public CedarFilesystemResourceId getResourceId() {
-    return CedarFilesystemResourceId.build(this.getId(), this.getType());
+    CedarFilesystemResourceId resourceId = CedarFilesystemResourceId.build(getId(), getType());
+    if (resourceId == null) {
+      throw new IllegalStateException(
+          "The resource " + getId() + " has the type " + getType() + ", which has no CedarFilesystemResourceId");
+    }
+    return resourceId;
   }
 
   public InclusionSubgraphNodeOperation getOperation() {
@@ -172,7 +177,7 @@ public class InclusionSubgraphNode extends AbstractCedarResourceWithDates implem
   }
 
   @JsonProperty(NodeProperty.Label.PUBLICATION_STATUS)
-  public void setPublicationStatus(String s) {
+  public void setPublicationStatus(@Nullable String s) {
     this.publicationStatus = BiboStatus.forValue(s);
   }
 }

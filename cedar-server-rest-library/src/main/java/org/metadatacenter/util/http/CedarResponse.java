@@ -128,7 +128,7 @@ public abstract class CedarResponse {
       return responseBuilder.build();
     }
 
-    public CedarResponseBuilder status(CedarResponseStatus status) {
+    public CedarResponseBuilder status(@Nullable CedarResponseStatus status) {
       if (status == null) throw new IllegalArgumentException("HTTP status must not be null");
       return status(status.getStatusCode());
     }
@@ -266,7 +266,7 @@ public abstract class CedarResponse {
     return newResponseBuilder().status(CedarResponseStatus.CREATED).created(createdResourceLocation);
   }
 
-  public static CedarResponseBuilder status(CedarResponseStatus status) {
+  public static CedarResponseBuilder status(@Nullable CedarResponseStatus status) {
     return newResponseBuilder().status(status);
   }
 

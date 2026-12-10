@@ -1,5 +1,6 @@
 package org.metadatacenter.model.folderserver.currentuserpermissions;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.metadatacenter.id.CedarUntypedSchemaArtifactId;
 import org.metadatacenter.model.BiboStatus;
@@ -60,12 +61,12 @@ public class FolderServerSchemaArtifactCurrentUserReport extends FolderServerArt
   }
 
   @Override
-  public BiboStatus getPublicationStatus() {
+  public @Nullable BiboStatus getPublicationStatus() {
     return versionDataGroup.getPublicationStatus();
   }
 
   @Override
-  public void setPublicationStatus(String s) {
+  public void setPublicationStatus(@Nullable String s) {
     versionDataGroup.setPublicationStatus(BiboStatus.forValue(s));
   }
 

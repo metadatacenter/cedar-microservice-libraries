@@ -1,5 +1,6 @@
 package org.metadatacenter.util.json;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -72,7 +73,7 @@ public class JsonIdUtil {
     }
   }
 
-  private static String getKeyValueIfString(ObjectNode object, String key) {
+  private static @Nullable String getKeyValueIfString(ObjectNode object, String key) {
     JsonNode jsonNode = object.get(key);
     if (jsonNode != null) {
       if (jsonNode.isTextual()) {

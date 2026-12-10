@@ -616,7 +616,7 @@ class SearchIndexLifecycleTest {
     assertEquals(Set.of(F1), openSearch.index(names.iterator().next()).documents.keySet());
   }
 
-  /** A document a worker cannot build stops the rebuild, names its resource, and promotes nothing. */
+  /** A failed graph-fact batch stops the rebuild, names its cause, and promotes nothing. */
   @Test
   void aFailedGraphFactBatchFailsTheRebuildAndNamesItsCause() throws Exception {
     String old = alias + "-2026-01-01t000000";

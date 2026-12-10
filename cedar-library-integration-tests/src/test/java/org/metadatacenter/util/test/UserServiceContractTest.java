@@ -41,11 +41,11 @@ import static org.junit.jupiter.api.Named.named;
  * it was written; the stored one authenticated it, and no suite could tell, because the only suites
  * that reach the stored service are the handful that skip the double.
  *
- * <p>The rules below are about credentials and the keys that carry them, which is where the two had
- * drifted. The last three are about the profile patch. Both services judge a patch with
- * UserServiceUtil, and the stored one applies it inside a graph transaction. Each rule runs twice,
- * once against each implementation, from a user registered the way that implementation registers
- * one.
+ * <p>The rules below cover credentials and the keys that carry them (where the two had drifted),
+ * profile patches (judged by both services with UserServiceUtil, and applied inside a graph
+ * transaction by the stored one), user registration, writes, and key regeneration. Each rule runs
+ * twice, once against each implementation, from a user registered the way that implementation
+ * registers one.
  */
 @Tag("integration")
 public class UserServiceContractTest {

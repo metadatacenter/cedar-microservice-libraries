@@ -21,7 +21,7 @@ import static org.metadatacenter.config.environment.CedarEnvironmentVariable.*;
  * covers different variables on a developer's machine, in a CI job, and in a bare shell.
  *
  * <p>The values are fabricated and reach nothing. Ports follow the development map (9001 upwards,
- * admin +100, stop +200) so a failure message reads like the real deployment, and hosts are the
+ * admin +100) so a failure message reads like the real deployment, and hosts are the
  * loopback address. {@link #assertCoversEveryServerComponent()} fails the build when a new variable
  * enters the descriptor without a value here.
  */
@@ -147,7 +147,7 @@ public final class CedarTestEnvironment {
    * granted a variable this environment does not supply. Two kinds are exempt. A boolean, because the
    * variable provider defaults an absent one to {@code false}, so its absence resolves rather than
    * leaving a placeholder behind. And an optional variable, because the component that declares it
-   * carries its own default and is expected to run without it — the worker's fifteen log aggregation
+   * carries its own default and is expected to run without it — the worker's log aggregation
    * settings are all of this kind.
    */
   public static void assertCoversEveryServerComponent() {

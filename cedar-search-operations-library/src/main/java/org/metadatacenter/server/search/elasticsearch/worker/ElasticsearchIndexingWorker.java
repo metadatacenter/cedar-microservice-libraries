@@ -111,7 +111,7 @@ public class ElasticsearchIndexingWorker {
    * A document indexed through {@link #addToIndex(JsonNode, String)} sits under the CEDAR id, and
    * a delete by that id is a realtime operation: it reaches a document written moments earlier,
    * before any refresh has made it searchable. A document written under a backend-generated id —
-   * by an older build, or by the batch path — is reachable only by a query over the cid field,
+   * by an older build — is reachable only by a query over the cid field,
    * which sees just the refreshed segments. Doing both removes the resource whichever way it was
    * indexed, and confines the refresh race to documents that no current write path produces.
    * The generated-id sweep first counts matching legacy documents, avoiding an empty bulk-by-scroll
@@ -133,9 +133,8 @@ public class ElasticsearchIndexingWorker {
 
       if (removedCount == 0) {
         // Either the resource was never indexed, or it is held under a backend-generated id
-        // that is not yet searchable. The caller decides whether that is a real failure — the
-        // retry overload in NodeIndexingService treats it as retryable — so this is a warning
-        // here, not an error.
+        // that is not yet searchable. The caller decides whether that is a real failure, so this
+        // is a warning here, not an error.
         log.warn("The " + documentType + " cid:" + cedarId + " was not removed from the " + indexName + " index");
       } else {
         log.debug("Removed " + removedCount + " documents of type " + documentType + " cid:" + cedarId + " from the " + indexName + " index");
@@ -249,11 +248,6 @@ public class ElasticsearchIndexingWorker {
 
   /**
    * Removes from the index all documents with fieldName = fieldValue
-   *
-   * @param fieldName
-   * @param fieldValue
-   * @return
-   * @throws CedarProcessingException
    */
   public long removeAllFromIndex(String fieldName, String fieldValue) throws CedarProcessingException {
     log.debug("Removing from the " + indexName + " index the documents with " + fieldName + "=" + fieldValue);

@@ -122,8 +122,8 @@ public abstract class AbstractCedarConfigTest {
    * <p>What a server can be held to is narrow. Asserting that nothing anywhere is unsubstituted fails
    * every server, because withholding a peer's coordinates is the design rather than drift. Its own
    * base URL is no better: a server has no reason to address itself, so terminology carries a literal
-   * {@code ${CEDAR_TERMINOLOGY_SERVER_HOST}} in its own entry and ten of the fifteen have no
-   * {@code base} entry at all. The ports are the exception. A server binds them, so it must resolve
+   * {@code ${CEDAR_TERMINOLOGY_SERVER_HOST}} in its own {@code base} entry. The ports are the
+   * exception. A server binds them, so it must resolve
    * them, and a zero there is the value a withheld or unparsed variable produces.
    */
   private void assertOwnServerCoordinates(CedarConfig config) {

@@ -37,7 +37,12 @@ public abstract class FolderServerArtifactCurrentUserReport extends FolderServer
   }
 
   public CedarArtifactId getResourceId() {
-    return CedarArtifactId.build(getId(), getType());
+    CedarArtifactId resourceId = CedarArtifactId.build(getId(), getType());
+    if (resourceId == null) {
+      throw new IllegalStateException(
+          "The resource " + getId() + " has the type " + getType() + ", which has no CedarArtifactId");
+    }
+    return resourceId;
   }
 
 }

@@ -1,21 +1,20 @@
 package org.metadatacenter.rest.context;
 
-import org.metadatacenter.rest.assertion.noun.CedarUserNoun;
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.server.jsonld.LinkedDataUtil;
 import org.metadatacenter.server.security.model.user.CedarUser;
 
 public class LocalRequestContext extends AbstractRequestContext {
 
-  LocalRequestContext(LinkedDataUtil linkedDataUtil, CedarUser cedarUser) {
+  LocalRequestContext(@Nullable LinkedDataUtil linkedDataUtil, CedarUser cedarUser) {
+    super(linkedDataUtil, new LocalRequest(cedarUser));
     currentUser = cedarUser;
-    wrappedRequest = new LocalRequest(currentUser);
-    user = new CedarUserNoun(currentUser);
-    this.linkedDataUtil = linkedDataUtil;
   }
 
   @Override
-  public String getAuthorizationHeader() {
-    return currentUser.getFirstApiKeyAuthHeader();
+  public @Nullable String getAuthorizationHeader() {
+    CedarUser user = currentUser;
+    return user == null ? null : user.getFirstApiKeyAuthHeader();
   }
 
   @Override
@@ -24,27 +23,27 @@ public class LocalRequestContext extends AbstractRequestContext {
   }
 
   @Override
-  public String getGlobalRequestIdHeader() {
+  public @Nullable String getGlobalRequestIdHeader() {
     return null;
   }
 
   @Override
-  public String getLocalRequestIdHeader() {
+  public @Nullable String getLocalRequestIdHeader() {
     return null;
   }
 
   @Override
-  public String getClientSessionIdHeader() {
+  public @Nullable String getClientSessionIdHeader() {
     return null;
   }
 
   @Override
-  public String getSourceHashHeader() {
+  public @Nullable String getSourceHashHeader() {
     return null;
   }
 
   @Override
-  public String getIfMatchHeader() {
+  public @Nullable String getIfMatchHeader() {
     return null;
   }
 

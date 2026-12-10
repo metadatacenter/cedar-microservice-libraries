@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.assertion.noun;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.error.CedarErrorKey;
@@ -11,7 +12,16 @@ public interface CedarRequestBody extends CedarAssertionNoun {
 
   CedarParameter get(String name);
 
-  JsonNode asJson();
+  @Nullable JsonNode asJson();
+
+  /** The JSON of a body that an assertion has already required to be non-empty. */
+  default JsonNode requireJson() {
+    JsonNode json = asJson();
+    if (json == null) {
+      throw new IllegalStateException("The request has no JSON body: it was not required to be non-empty");
+    }
+    return json;
+  }
 
   String asJsonString() throws CedarProcessingException;
 

@@ -12,9 +12,10 @@ import org.jspecify.annotations.Nullable;
  * The Insight board catalog — the pre-defined questions, per
  * {@code cedar-development/ops/LOG-EXPLORER-UI-PLAN.md} §5.
  * <p>
- * A board is nothing but a saved {@link LogQuerySpec}: no bespoke SQL, no per-board endpoint. That is
- * the whole design — one engine, many presets — so a board is a starting point the operator can edit
- * in place rather than a dead end, and adding a question means adding a row here.
+ * Most boards are just a saved {@link LogQuerySpec} (no bespoke SQL, no per-board endpoint); only
+ * cross-table questions that join both log tables use a dedicated {@code endpoint}. That is the
+ * whole design — one engine, many presets — so a board is a starting point the operator can edit in
+ * place rather than a dead end, and adding a question means adding a row here.
  * <p>
  * The catalog is server-owned so the UI's list cannot drift from what the engine actually supports.
  * Specs carry no {@code from}/{@code to}: the page supplies the time range, and

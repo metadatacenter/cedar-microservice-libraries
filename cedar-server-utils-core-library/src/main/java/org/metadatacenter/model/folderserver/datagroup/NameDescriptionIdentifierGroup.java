@@ -1,10 +1,12 @@
 package org.metadatacenter.model.folderserver.datagroup;
 
+import org.jspecify.annotations.Nullable;
+
 public class NameDescriptionIdentifierGroup {
 
   private String name;
-  private String description;
-  private String identifier;
+  private @Nullable String description;
+  private @Nullable String identifier;
 
   @SuppressWarnings("NullAway.Init")
   public NameDescriptionIdentifierGroup() {
@@ -18,19 +20,19 @@ public class NameDescriptionIdentifierGroup {
     this.name = name;
   }
 
-  public String getDescription() {
+  public @Nullable String getDescription() {
     return description;
   }
 
-  public void setDescription(String description) {
+  public void setDescription(@Nullable String description) {
     this.description = description;
   }
 
-  public String getIdentifier() {
+  public @Nullable String getIdentifier() {
     return identifier;
   }
 
-  public void setIdentifier(String identifier) {
+  public void setIdentifier(@Nullable String identifier) {
     this.identifier = identifier;
   }
 }

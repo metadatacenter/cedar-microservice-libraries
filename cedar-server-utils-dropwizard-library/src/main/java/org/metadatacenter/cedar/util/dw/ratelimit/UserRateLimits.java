@@ -37,7 +37,7 @@ public final class UserRateLimits {
   }
 
   /** Called only after the existing authentication succeeded; anonymous handlers never call it. */
-  public static void check(HttpServletRequest request, CedarUser user) {
+  public static void check(HttpServletRequest request, @Nullable CedarUser user) {
     if (request != null && user != null && request.getAttribute(ADMISSION) instanceof Admission admission) {
       admission.check(user.getId());
     }

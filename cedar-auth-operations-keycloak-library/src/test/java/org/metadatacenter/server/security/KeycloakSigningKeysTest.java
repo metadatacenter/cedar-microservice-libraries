@@ -117,7 +117,7 @@ class KeycloakSigningKeysTest {
   }
 
   /**
-   * A Keycloak that accepts the connection and never answers is the case the adapter's read timeout exists for:
+   * A Keycloak that accepts the connection and never answers is the case the verifier's read timeout exists for:
    * without it, every bearer request waited on such a server for as long as the operating system allowed.
    */
   @Test

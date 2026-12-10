@@ -382,7 +382,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       }
     }
 
-    String userId = rctx.getCedarUser().getId();
+    CedarUser user = rctx.getCedarUser();
+    if (user == null) {
+      throw new IllegalStateException("A search requires a user");
+    }
+    String userId = user.getId();
     // Constrain before counting, sorting and paging, never by filtering a returned page. Shared
     // searches include descendants accessible through a shared folder; ownership is still excluded.
     if (sharing == SearchSharingFilter.SHARED_WITH_EVERYBODY) {
@@ -393,7 +397,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       mainQuery.mustNot(QueryBuilders.termQuery("info.ownedBy", userId));
       mainQuery.mustNot(QueryBuilders.existsQuery(COMPUTED_EVERYBODY_PERMISSION));
     }
-    if (!rctx.getCedarUser().has(CedarPermission.READ_NOT_READABLE_NODE)) {
+    if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
       // Filter by user
       QueryBuilder userIdQuery = QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER));
       BoolQueryBuilder permissionQuery = QueryBuilders.boolQuery();
@@ -461,7 +465,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       mainQuery.must(categoryIdQuery);
     }
 
-    // Set main query
+    // Filter by modified date range
     if (!modified.isUnbounded()) {
       var range = QueryBuilders.rangeQuery(INFO_PAV_LAST_UPDATED_ON);
       if (modified.after() != null) range.gte(modified.after());
@@ -773,9 +777,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
    * Exact match syntax (full match between the query and the value in the index, ignoring case):
    * [pv]=term, [pv]="term"
    * [pv]="term1 term2"
-   *
-   * @param query
-   * @return
    */
   private String preprocessPossibleValuesQuery(String query) {
     // Convert to lower case [PV] -> [pv]

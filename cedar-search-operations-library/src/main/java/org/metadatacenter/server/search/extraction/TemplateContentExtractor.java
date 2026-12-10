@@ -36,15 +36,8 @@ public class TemplateContentExtractor {
 
   private static final Logger log = LoggerFactory.getLogger(TemplateContentExtractor.class);
 
-  /**
-   *
-   * @param node
-   * @param resourceType
-   * @return
-   * @throws CedarProcessingException
-   */
   public List<TemplateNode> getTemplateNodes(JsonNode node, CedarResourceType resourceType) throws CedarProcessingException {
-    // If it's a field, we nest it in a JsonNode to make the getSchemaNodes method work
+    // If it's a field, we nest it in a JsonNode to make the getTemplateNodes method work
     if (resourceType.equals(CedarResourceType.FIELD)) {
       node = JsonMapper.TOLERANT_MAPPER.createObjectNode().set("field", node);
     }
@@ -168,9 +161,6 @@ public class TemplateContentExtractor {
 
   /**
    * Checks if a Json node corresponds to a CEDAR template field
-   *
-   * @param node
-   * @return
    */
   private boolean isTemplateFieldNode(JsonNode node) {
     if (node.get(JSON_LD_TYPE) != null && node.get(JSON_LD_TYPE).asText().equals(CedarResourceType.FIELD.getAtType())) {
@@ -182,9 +172,6 @@ public class TemplateContentExtractor {
 
   /**
    * Checks if a Json node corresponds to a CEDAR template element
-   *
-   * @param node
-   * @return
    */
   private boolean isTemplateElementNode(JsonNode node) {
     if (node.get(JSON_LD_TYPE) != null && node.get(JSON_LD_TYPE).asText().equals(CedarResourceType.ELEMENT.getAtType())) {
@@ -196,9 +183,6 @@ public class TemplateContentExtractor {
 
   /**
    * Returns the instance type of a field node
-   *
-   * @param fieldNode
-   * @return
    */
   private Optional<String> getInstanceType(JsonNode fieldNode) {
     if (isTemplateFieldNode(fieldNode)) {

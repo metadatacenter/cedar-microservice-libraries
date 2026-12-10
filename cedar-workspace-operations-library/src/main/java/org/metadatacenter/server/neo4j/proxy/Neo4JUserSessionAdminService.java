@@ -28,11 +28,11 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
 
   protected static final Logger log = LoggerFactory.getLogger(Neo4JUserSessionAdminService.class);
 
-  private Neo4JUserSessionAdminService(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cu, @Nullable String globalRequestId, @Nullable String localRequestId) {
+  private Neo4JUserSessionAdminService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu, @Nullable String globalRequestId, @Nullable String localRequestId) {
     super(cedarConfig, proxies, cu, globalRequestId, localRequestId);
   }
 
-  public static AdminServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, CedarUser cedarUser, @Nullable String globalRequestId,
+  public static AdminServiceSession get(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cedarUser, @Nullable String globalRequestId,
                                         @Nullable String localRequestId) {
     return new Neo4JUserSessionAdminService(cedarConfig, proxies, cedarUser, globalRequestId, localRequestId);
   }

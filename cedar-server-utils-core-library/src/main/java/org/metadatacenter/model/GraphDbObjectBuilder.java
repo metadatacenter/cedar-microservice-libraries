@@ -1,5 +1,6 @@
 package org.metadatacenter.model;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.id.CedarArtifactId;
 import org.metadatacenter.model.folderserver.basic.*;
 import org.metadatacenter.util.json.JsonMapper;
@@ -18,7 +19,7 @@ public abstract class GraphDbObjectBuilder {
     return (FolderServerArtifact) folderServerNode;
   }
 
-  public static FolderServerArtifact forResourceType(CedarResourceType resourceType) {
+  public static @Nullable FolderServerArtifact forResourceType(CedarResourceType resourceType) {
     return switch (resourceType) {
       case TEMPLATE -> new FolderServerTemplate();
       case ELEMENT -> new FolderServerElement();
@@ -28,15 +29,23 @@ public abstract class GraphDbObjectBuilder {
     };
   }
 
-  public static FolderServerArtifact forResourceType(CedarResourceType resourceType, CedarArtifactId newId, String name, String description,
-                                                     String identifier, ResourceVersion version, BiboStatus publicationStatus) {
+  public static FolderServerArtifact forResourceType(CedarResourceType resourceType, CedarArtifactId newId, String name, @Nullable String description,
+                                                     @Nullable String identifier, @Nullable ResourceVersion version,
+                                                     @Nullable BiboStatus publicationStatus) {
     FolderServerArtifact r = forResourceType(resourceType);
+    if (r == null) {
+      throw new IllegalArgumentException("The type " + resourceType + " is not an artifact type");
+    }
     r.setId(newId.getId());
     r.setType(resourceType);
     r.setName(name);
     r.setDescription(description);
     r.setIdentifier(identifier);
     if (resourceType.isVersioned()) {
+      if (version == null || publicationStatus == null) {
+        throw new IllegalArgumentException("The versioned artifact " + newId.getId()
+            + " needs a version and a publication status");
+      }
       FolderServerSchemaArtifact a = (FolderServerSchemaArtifact) r;
       a.setVersion(version.getValue());
       a.setPublicationStatus(publicationStatus.getValue());

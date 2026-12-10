@@ -14,6 +14,7 @@ import org.metadatacenter.server.GraphReadPhaseEvent;
 import org.metadatacenter.server.ResourceAccess;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
 import org.metadatacenter.server.security.model.auth.CedarPermission;
+import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.auth.CurrentUserResourcePermissions;
 import org.metadatacenter.server.security.model.permission.resource.ResourceAction;
 import org.metadatacenter.server.security.model.permission.resource.ResourceActionPolicy;
@@ -141,7 +142,11 @@ public final class PathInfoBuilder {
 
   private static boolean activeUserCanRead(CedarRequestContext context, @Nullable ResourceAccess access,
                                            FolderServerResourceExtract nodeExtract) {
-    if (context.getCedarUser().has(CedarPermission.READ_NOT_READABLE_NODE)) {
+    CedarUser user = context.getCedarUser();
+    if (user == null) {
+      throw new IllegalStateException("Reading a path requires a user");
+    }
+    if (user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
       return true;
     }
     if (nodeExtract instanceof FolderServerFolderExtract folderExtract) {
@@ -150,6 +155,6 @@ public final class PathInfoBuilder {
       }
     }
     return access != null && ResourceCapabilityPolicy.provides(access.authority(), access.context(),
-        context.getCedarUser(), ResourceCapability.READ_RESOURCE);
+        user, ResourceCapability.READ_RESOURCE);
   }
 }

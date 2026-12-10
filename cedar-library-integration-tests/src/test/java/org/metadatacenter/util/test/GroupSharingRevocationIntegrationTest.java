@@ -92,7 +92,7 @@ public class GroupSharingRevocationIntegrationTest {
     Assertions.assertTrue(user2Permissions().userHasRole(folder.getResourceId(), ResourceRole.MANAGER),
         "a member of a group holding Manager should have the Manager role");
 
-    // Only the membership changes. The folder's ACL still grants the group WRITE.
+    // Only the membership changes. The folder's ACL still grants the group Manager.
     setMembers(group, false);  // user2 removed; user1 remains administrator
 
     Assertions.assertFalse(user2Permissions().userHasRole(folder.getResourceId(), ResourceRole.MANAGER),

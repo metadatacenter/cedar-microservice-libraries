@@ -1,5 +1,6 @@
 package org.metadatacenter.rest.context;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.security.CedarAccessException;
 import org.metadatacenter.server.jsonld.LinkedDataUtil;
@@ -10,7 +11,7 @@ import org.slf4j.LoggerFactory;
 
 public class CedarRequestContextFactory {
 
-  private static LinkedDataUtil linkedDataUtil;
+  private static @Nullable LinkedDataUtil linkedDataUtil;
 
   private static final Logger log = LoggerFactory.getLogger(CedarRequestContextFactory.class);
 

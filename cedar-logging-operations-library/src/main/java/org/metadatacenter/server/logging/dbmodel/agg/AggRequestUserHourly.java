@@ -7,8 +7,10 @@ import java.time.Instant;
  * Hourly-UTC rollup of who is calling, keyed by user + auth source + individual API key.
  * <p>
  * {@code apiKeyHash} separates a single user's individual keys (CEDAR now supports multiple keys per
- * user + rotation); it is null for token/anonymous traffic and for history (pre-apiKeyHash rows).
- * Kept separate from {@link AggRequestHourly} so user x endpoint x hour never explodes.
+ * user + rotation); it is stored as {@code ""} ({@code RollupAccumulators.NONE}) for non-API-key
+ * traffic and for history (pre-apiKeyHash rows) so the unique key merges on conflict. Anonymous
+ * traffic (no {@code userId}) is omitted from this rollup. Kept separate from
+ * {@link AggRequestHourly} so user x endpoint x hour never explodes.
  */
 @Entity
 @Table(name = "agg_request_user_hourly",
@@ -34,7 +36,7 @@ public class AggRequestUserHourly {
   @Column(length = 9)
   private String authSource;
 
-  /** md5 of the API key (never the key itself); null unless authSource = apiKey. */
+  /** md5 of the API key (never the key itself); {@code ""} when no API key was used. */
   @Column(length = 32)
   private String apiKeyHash;
 

@@ -258,13 +258,16 @@ public class NodeSearchingService extends AbstractSearchingService {
       req.setVersion(version);
       req.setPublicationStatus(publicationStatus);
       req.setCategoryId(categoryId);
-      CedarCategoryId cid = CedarCategoryId.build(categoryId);
-      CategoryServiceSession categorySession = CedarDataServices.getInstance().getCategoryServiceSession(rctx);
-      FolderServerCategory category = categorySession.getCategoryById(cid);
-      if (category != null) {
-        response.setCategoryName(category.getName());
-        List<FolderServerCategoryExtract> categoryPath = categorySession.getCategoryPath(cid);
-        response.setCategoryPath(categoryPath);
+      // A search without a category names no category, so there is nothing to look up.
+      if (categoryId != null) {
+        CedarCategoryId cid = CedarCategoryId.build(categoryId);
+        CategoryServiceSession categorySession = CedarDataServices.getInstance().getCategoryServiceSession(rctx);
+        FolderServerCategory category = categorySession.getCategoryById(cid);
+        if (category != null) {
+          response.setCategoryName(category.getName());
+          List<FolderServerCategoryExtract> categoryPath = categorySession.getCategoryPath(cid);
+          response.setCategoryPath(categoryPath);
+        }
       }
       req.setLimit(limit);
       req.setOffset(offset);

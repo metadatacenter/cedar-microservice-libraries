@@ -247,7 +247,7 @@ public interface FolderServiceSession {
 
   long searchIsBasedOnCount(List<CedarResourceType> resourceTypeList, CedarTemplateId isBasedOn, ModifiedDateRange modified);
 
-  CedarResourceType getResourceType(CedarResourceId resourceId);
+  @Nullable CedarResourceType getResourceType(CedarResourceId resourceId);
 
   boolean isArtifactOpenImplicitly(CedarArtifactId artifactId);
 

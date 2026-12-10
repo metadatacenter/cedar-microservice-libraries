@@ -16,10 +16,9 @@ import org.jspecify.annotations.Nullable;
  * Restores field-level {@code @Context} injection for components registered as instances.
  *
  * CEDAR registers every resource and exception mapper as a pre-built instance, with the
- * request-scoped {@code @Context} fields declared on shared base classes. The Jersey version
- * shipped with Dropwizard 2 no longer injects such instances: Dropwizard wraps each resource
- * instance in a {@link DropwizardResourceConfig.SpecificBinder} that hands the instance to
- * Jersey on demand, bypassing injection entirely. This feature walks the registered instances
+ * request-scoped {@code @Context} fields declared on shared base classes. Dropwizard wraps each
+ * resource instance in a {@link DropwizardResourceConfig.SpecificBinder} that hands the instance to
+ * Jersey on demand, bypassing field injection entirely. This feature walks the registered instances
  * at startup, unwraps the binder-held resources, and injects each component explicitly. The
  * injected values are thread-safe per-request proxies, because Jersey binds the request-scoped
  * types as proxiable.

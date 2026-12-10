@@ -1,5 +1,6 @@
 package org.metadatacenter.model.folderserver.extract;
 
+import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.metadatacenter.id.CedarSchemaArtifactId;
 import org.metadatacenter.model.BiboStatus;
@@ -59,18 +60,23 @@ public class FolderServerSchemaArtifactExtract extends FolderServerArtifactExtra
   }
 
   @Override
-  public BiboStatus getPublicationStatus() {
+  public @Nullable BiboStatus getPublicationStatus() {
     return versionData.getPublicationStatus();
   }
 
   @Override
-  public void setPublicationStatus(String s) {
+  public void setPublicationStatus(@Nullable String s) {
     versionData.setPublicationStatus(BiboStatus.forValue(s));
   }
 
   @Override
   @JsonIgnore
   public CedarSchemaArtifactId getResourceId() {
-    return CedarSchemaArtifactId.build(this.getId(), this.getType());
+    CedarSchemaArtifactId resourceId = CedarSchemaArtifactId.build(getId(), getType());
+    if (resourceId == null) {
+      throw new IllegalStateException(
+          "The resource " + getId() + " has the type " + getType() + ", which has no CedarSchemaArtifactId");
+    }
+    return resourceId;
   }
 }

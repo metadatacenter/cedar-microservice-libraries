@@ -31,9 +31,9 @@ public class AggCypherQueryCatalog {
    * batch down with it (observed 2026-07-31: 309 failures, 6 of 224,529 rows aggregated, real
    * queries up to 4,574 chars).
    * <p>
-   * Note the same {@code @Lob} on {@code ApplicationCypherLog} produced LONGTEXT, because those
-   * tables were created under Hibernate 5, which ignored length for LOBs. Do not copy that pattern
-   * into a new entity without a length.
+   * {@code ApplicationCypherLog}'s original tables got LONGTEXT only because they were created under
+   * Hibernate 5 (which ignored length for LOBs), and its entity now specifies {@code Length.LONG32}
+   * explicitly. Do not declare an {@code @Lob} String on a new entity without a length.
    */
   @Lob
   @Column(length = 65535)

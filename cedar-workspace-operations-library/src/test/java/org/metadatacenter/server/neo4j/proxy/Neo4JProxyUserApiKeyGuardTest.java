@@ -8,8 +8,9 @@ import org.metadatacenter.server.security.model.user.CedarUserApiKeyMap;
 import java.util.List;
 
 /**
- * The guard that keeps a credential write from being derived from a record that could not be read.
- * Writing in that state replaces both stored properties with a key set built from nothing.
+ * The guard that keeps a credential write from being derived from a record whose key map could not
+ * be read. Writing in that state would overwrite both stored properties from metadata-free recovered
+ * entries instead of leaving the corrupted record for repair.
  */
 public class Neo4JProxyUserApiKeyGuardTest {
 
