@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Both error producers emit the same runtime envelope, and it carries only its declared fields.
  *
- * <p>{@link CedarErrorPack} remains the internal accumulator carried by exceptions. It is converted
+ * <p>{@link org.metadatacenter.error.CedarErrorPack} remains the internal accumulator carried by exceptions. It is converted
  * at the HTTP boundary, so neither it nor its exception fields can become a second public shape.
  */
 class ErrorShapeParityTest {

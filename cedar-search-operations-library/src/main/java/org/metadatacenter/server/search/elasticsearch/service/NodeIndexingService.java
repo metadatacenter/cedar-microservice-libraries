@@ -143,8 +143,7 @@ public class NodeIndexingService extends AbstractIndexingService {
   }
 
   /**
-   * The same, with the folder session the path is read through supplied by the caller. A rebuild
-   * builds documents on worker threads and resolves the session once for all of them.
+   * The same, with the folder session the path is read through supplied by the caller.
    */
   public IndexingDocumentDocument createIndexDocument(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
                                                       @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,

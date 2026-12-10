@@ -59,10 +59,10 @@ public class CedarMicroserviceIndexResource extends CedarMicroserviceResource {
   /**
    * The documentation links for a service, or nothing where it has no documentation.
    *
-   * <p>Both links were advertised from the root of every service, and ten of them serve neither, so
-   * a caller following either one arrived at a 404. Gating on the same fact the asset bundle is
-   * gated on keeps the two from disagreeing: a service either has a spec and offers both links, or
-   * has none and offers neither.
+   * <p>Previously both links were advertised from the root of every service even when a service
+   * shipped no spec, sending callers to a 404. Gating on the same fact the asset bundle is gated on
+   * keeps the two from disagreeing: a service either has a spec and offers both links, or has none
+   * and offers neither.
    *
    * <p>Returns a fresh map per call. The links resolve against the requesting base URI, so they
    * differ between callers reaching the same service by different names, and the map they went into

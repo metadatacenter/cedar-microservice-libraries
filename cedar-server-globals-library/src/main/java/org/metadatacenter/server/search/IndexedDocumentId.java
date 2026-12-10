@@ -1,7 +1,7 @@
 package org.metadatacenter.server.search;
 
 /**
- * Wrap an elasticsearch internal id
+ * Wrap an OpenSearch document id.
  */
 public class IndexedDocumentId {
 

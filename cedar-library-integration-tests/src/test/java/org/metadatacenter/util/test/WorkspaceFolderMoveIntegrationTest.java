@@ -35,12 +35,12 @@ import java.util.Set;
 
 /**
  * Direct tests of folder reparenting through FolderServiceSession.moveFolder, against an
- * in-process Neo4j. The move (Neo4JProxyFolder.moveFolder) is purely structural: it deletes the
- * single incoming CONTAINS relation and creates one from the new parent. Nothing else changes,
- * because nothing else is stored: a folder's path is computed on demand from the CONTAINS chain
- * (addPathAndParentId, findFolderByPath), and permissions are resolved by walking the same chain
- * at query time. The session applies no ACL check; the resource server's command layer
- * authorizes before calling.
+ * in-process Neo4j. The move (Neo4JProxyFolder.moveFolder) deletes the single incoming CONTAINS
+ * relation, creates one from the new parent, updates the folder's parentFolderId property, and
+ * advances _cedarRevision on the moved folder and both parents. A folder's path is computed on
+ * demand from the CONTAINS chain (addPathAndParentId, findFolderByPath), and permissions are
+ * resolved by walking the same chain at query time. The session applies no ACL check; the resource
+ * server's command layer authorizes before calling.
  */
 @Tag("integration")
 public class WorkspaceFolderMoveIntegrationTest {

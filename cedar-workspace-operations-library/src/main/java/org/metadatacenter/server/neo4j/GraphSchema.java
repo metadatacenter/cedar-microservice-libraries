@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * The uniqueness constraints and indexes of a provisioned CEDAR graph, which the admin tool's
- * {@code graphDb-createIndicesAndConstraints} creates. The embedded test graph creates the constraints
+ * {@code graphDb-createIndices} creates. The embedded test graph creates the constraints
  * when it is seeded, so a suite meets the uniqueness rules the deployed graph enforces. The constraints
  * the servers create for themselves when they start are not listed here.
  */

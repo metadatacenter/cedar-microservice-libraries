@@ -34,7 +34,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * <strong>What it cannot do.</strong> The cache is per-JVM and every service has one. A key revoked
  * through the user server clears that server's cache at once ({@code UserServiceNeo4j} invalidates on
- * every mutation it performs) but not the other fourteen, which wait out the TTL. Anything needing a
+ * every mutation it performs) but not the other services, which wait out the TTL. Anything needing a
  * revocation to be immediate estate-wide has to restart the services, and the TTL is short precisely
  * so that is never the answer.
  * <p>

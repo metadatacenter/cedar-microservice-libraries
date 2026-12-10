@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
  * authorization a suite asserts is only as truthful as the actor it asserts it about, so the roles
  * are derived rather than restated.
  *
- * Call installInMemoryUserService once per test class, after the DropwizardAppRule has started:
+ * Call installInMemoryUserService once per test class, after DropwizardTestSupport has started:
  * the application's own startup wires the Neo4j-backed user service, and this call replaces it
  * for the lifetime of the test JVM.
  */

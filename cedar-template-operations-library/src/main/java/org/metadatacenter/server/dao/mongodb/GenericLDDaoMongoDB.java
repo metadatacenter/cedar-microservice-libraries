@@ -182,13 +182,15 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
   }
 
   /**
-   * Update an element using its linked data ID  (@id in JSON-LD)
+   * Update an element using its linked data ID (@id in JSON-LD)
    *
-   * @param id      The linked data ID of the element to update
-   * @param content The new content of the document
+   * @param id               The linked data ID of the element to update
+   * @param content          The new content of the document
+   * @param expectedRevision The storage revision the caller observed (0 for a document without a revision field)
    * @return The updated JSON representation of the element
    * @throws IllegalArgumentException                If the ID is not valid
    * @throws ArtifactServerResourceNotFoundException If the element is not found
+   * @throws ArtifactRevisionConflictException       If the stored revision does not match {@code expectedRevision}
    * @throws IOException                             If an error occurs during update
    */
   @Override

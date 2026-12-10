@@ -100,11 +100,9 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
     List<FolderServerCategory> allCategories = loadAllCategories(this::getAllCategories);
     FolderServerCategory rootCategory = requireRootCategory();
 
-    //Map<String, FolderServerCategoryExtractWithChildren> categoryMap = new HashMap<>();
     Map<String, List<FolderServerCategoryExtractWithChildren>> categoryChildMap = new HashMap<>();
     for (FolderServerCategory category : allCategories) {
       FolderServerCategoryExtractWithChildren extract = FolderServerCategoryExtractWithChildren.fromCategory(category);
-      //categoryMap.put(extract.getId(), extract);
 
       String parentId = extract.getParentCategoryId();
       categoryChildMap.computeIfAbsent(parentId, k -> new ArrayList<>());

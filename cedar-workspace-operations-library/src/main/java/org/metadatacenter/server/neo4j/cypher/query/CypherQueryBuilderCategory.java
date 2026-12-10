@@ -33,7 +33,6 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
     sb.append(buildCreateAssignment(NodeProperty.CREATED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.LAST_UPDATED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.OWNED_BY)).append(",");
-    //
     sb.append(buildCreateAssignment(NodeProperty.PARENT_CATEGORY_ID)).append(",");
     sb.append("_cedarRevision:1");
     sb.append("})");

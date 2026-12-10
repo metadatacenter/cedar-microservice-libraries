@@ -255,7 +255,7 @@ public final class LogQueryColumns {
   private static TableDef requestTable() {
     Map<String, ColumnDef> c = new LinkedHashMap<>();
 
-    // dimensions — all indexed except the derived expressions (bounded by the mandatory time range)
+    // dimensions — most are indexed; derived expressions and unindexed columns are bounded by the mandatory time range
     dim(c, "component", "systemComponentName", "Component", null);
     dim(c, "httpMethod", "httpMethod", "Method", null);
     dim(c, "authSource", "authSource", "Auth source", null);

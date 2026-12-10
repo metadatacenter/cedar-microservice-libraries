@@ -42,7 +42,7 @@ public class ValueSetsExtractor
   private final String SCHEMAORG_URI = "https://schema.org/";
   private final String SCHEMAORG_STARTTIME_URI = SCHEMAORG_URI + "startTime";
   private final String SCHEMAORG_ENDTIME_URI = SCHEMAORG_URI + "endTime";
-  // Dublic Core URIs
+  // Dublin Core URIs
   private final String DUBLINCORE_URI = "http://purl.org/dc/terms/";
   private final String DUBLINCORE_IDENTIFIER_URI = DUBLINCORE_URI + "identifier";
   private final String DUBLINCORE_VERSION_URI = DUBLINCORE_URI + "hasVersion";

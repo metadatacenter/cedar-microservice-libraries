@@ -20,9 +20,10 @@ import org.jspecify.annotations.Nullable;
  * Wrapped with {@code UnitOfWorkAwareProxyFactory} (like {@code AppLoggerExecutorService}) so the
  * annotations take effect on the worker's background thread.
  * <p>
- * Phase 2a implements the historical (backfill) driver over {@code *_pre284}. The live driver
- * (settled UTC days over {@code log_request}/{@code log_cypher}) will reuse {@link #rollupDAO} and the
- * same fold, differing only in the source query and the state bucket key.
+ * Drives both the one-time historical backfill over {@code *_pre284} (resumable via
+ * {@code log_aggregation_state}) and the ongoing live aggregation over settled UTC days of
+ * {@code log_request}/{@code log_cypher} (marking folded raw rows with {@code aggregatedAt}),
+ * along with primary-key-windowed pruning and outlier capture.
  */
 public class LogAggregationService {
 

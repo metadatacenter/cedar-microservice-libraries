@@ -264,9 +264,9 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
       }
 
       if (hasUnreadableApiKeyMap(current)) {
-        // Writing here would derive the whole key set from a record that could not be read, and
-        // updateUserApiKeys SETs both stored properties from it, destroying the keys that still
-        // authenticate. Fail instead, leaving the stored record for an operator to repair.
+        // Writing here would derive the whole key set from a record whose metadata map could not be
+        // read, and updateUserApiKeys SETs both stored properties from it, overwriting the corrupted
+        // record with metadata-free recovered entries. Fail instead, leaving it for an operator to repair.
         return ApiKeyOutcome.serverError(new CedarProcessingException(
             "The stored API key map for this user could not be read; refusing to rewrite the key set"));
       }
@@ -291,8 +291,9 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
   }
 
   /**
-   * Whether the user's stored key map failed to parse. Such a record reports no keys while its
-   * secrets still authenticate, so it must not be used as the basis of a write.
+   * Whether the user's stored key map failed to parse. Such a record loses all key metadata (ids,
+   * descriptions and disabled flags) even though its secrets are recovered for reading and still
+   * authenticate, so it must not be used as the basis of a write.
    */
   static boolean hasUnreadableApiKeyMap(FolderServerUser user) {
     CedarUserApiKeyMap map = user.getApiKeyMap();

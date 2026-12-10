@@ -27,8 +27,8 @@ import org.jspecify.annotations.Nullable;
  * server boots on a random port, so it can never collide with, or write into, a real Neo4j; it
  * runs without authentication, so the configured credentials are accepted as-is.
  *
- * The usual shape: call startAndRedirectEnvironment from a static initializer, before the
- * DropwizardAppRule starts the application (which reads the Neo4j environment variables when it
+ * The usual shape: call startAndRedirectEnvironment from a static initializer, before
+ * DropwizardTestSupport starts the application (which reads the Neo4j environment variables when it
  * builds its configuration), then call seed after the application has started. The overload
  * taking extra environment entries lets a test also remap the server's own ports, so the test
  * instance never collides with a running development server.

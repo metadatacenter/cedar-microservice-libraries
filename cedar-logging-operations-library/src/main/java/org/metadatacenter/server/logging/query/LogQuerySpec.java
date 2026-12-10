@@ -16,8 +16,10 @@ import org.jspecify.annotations.Nullable;
  * {@link LogQueryColumns} and every value is bound as a parameter, so there is no injection surface
  * and the set of answerable questions is documented by the allowlist.
  * <p>
- * {@code groupBy} empty means raw-row mode (keyset-paged, newest first); non-empty means an
- * aggregate/pivot. Nulls are tolerated everywhere and normalized by {@link LogQueryBuilder}.
+ * {@code groupBy} and {@code metrics} both empty means raw-row mode (keyset-paged, newest first);
+ * non-empty {@code groupBy} or {@code metrics} means an aggregate/pivot (or single-row totals when
+ * {@code groupBy} is empty). Nulls are tolerated everywhere and normalized by
+ * {@link LogQueryBuilder}.
  * <p>
  * {@code source} selects {@code raw} (the log tables: exact, row-level, but only as far back as the
  * retention window) or {@code rollup} (the hourly agg_* tables: cheap, kept forever, hourly grain and

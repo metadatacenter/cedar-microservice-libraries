@@ -465,7 +465,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       mainQuery.must(categoryIdQuery);
     }
 
-    // Set main query
+    // Filter by modified date range
     if (!modified.isUnbounded()) {
       var range = QueryBuilders.rangeQuery(INFO_PAV_LAST_UPDATED_ON);
       if (modified.after() != null) range.gte(modified.after());
@@ -777,9 +777,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
    * Exact match syntax (full match between the query and the value in the index, ignoring case):
    * [pv]=term, [pv]="term"
    * [pv]="term1 term2"
-   *
-   * @param query
-   * @return
    */
   private String preprocessPossibleValuesQuery(String query) {
     // Convert to lower case [PV] -> [pv]

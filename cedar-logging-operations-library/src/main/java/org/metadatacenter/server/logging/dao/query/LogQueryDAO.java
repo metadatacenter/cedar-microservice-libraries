@@ -38,13 +38,15 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Executes {@link LogQueryBuilder} output against the raw log tables, and serves the two supporting
- * lookups the UI needs: facet values for the filter dropdowns, and coverage (what columns exist, what
- * time span is actually present) so the page can state its own limitations.
+ * Executes {@link LogQueryBuilder} output against the raw and rollup log tables, and serves the
+ * supporting queries the UI needs: facet values for filter dropdowns, coverage (what columns exist
+ * and what time span is present), pipeline freshness, distributed traces, and per-handler database
+ * time share.
  * <p>
- * Deliberately thin: all SQL generation and validation lives in the builder, which is why this class
- * has no query text of its own beyond the facet/coverage helpers. Methods assume an active session
- * (the resource is {@code @UnitOfWork}).
+ * All structured-query SQL generation and validation lives in the builder; this class executes it
+ * (plus histogram interpolation for rollup percentiles) alongside the supporting and cross-table
+ * queries that cannot be expressed as a single-table spec. Methods assume an active session (the
+ * resource is {@code @UnitOfWork}).
  * <p>
  * Times cross every query here as text ({@link LogSqlTime}): bound as UTC strings, selected with
  * {@code DATE_FORMAT}, returned as ISO-8601 instants. The columns hold UTC wall-clock and the connection
@@ -256,7 +258,7 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
    * Resolve one globalRequestId into a distributed trace: every component that handled the request,
    * plus every Cypher query underneath it, ordered on a shared timeline.
    *
-   * This is the one query that genuinely cannot be expressed by the generic engine — it spans both
+   * Like {@link #dbTimeShare}, this query cannot be expressed by the generic engine — it spans both
    * tables and computes cross-table totals — which is why it gets its own endpoint rather than
    * bending the spec. Both tables are indexed on globalRequestId, so each half is an index lookup.
    *

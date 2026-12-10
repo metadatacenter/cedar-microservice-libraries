@@ -4,14 +4,13 @@ import jakarta.persistence.*;
 import java.time.Instant;
 
 /**
- * Orchestration / idempotency / observability for the aggregation jobs. One row per unit of work:
- * <ul>
- *   <li>live path: one row per source table per UTC day being aggregated ({@code bucket} = "2026-07-29");</li>
- *   <li>backfill path: one row per source {@code *_pre284} table, with {@code cursorId} advancing by
- *       id-range so a crashed/restarted drain resumes exactly where it left off.</li>
- * </ul>
- * A bucket reaches {@link Status#AGGREGATED}/{@link Status#COMPLETE} only after its rollups are
- * committed; that is what makes re-runs skip and crashes safe.
+ * Orchestration / idempotency / observability for the historical backfill job. Holds one row per
+ * {@code *_pre284} source table (under {@code bucket = "backfill"}), with {@code cursorId}
+ * advancing by id-range in the same transaction as the rollup upserts so a crashed or restarted
+ * drain resumes where it left off and transitions to {@link Status#READY_TO_DROP} on completion.
+ * <p>
+ * The ongoing live aggregation path does not write rows here; it tracks progress by stamping
+ * {@code aggregatedAt} directly on the folded raw rows of {@code log_request} and {@code log_cypher}.
  */
 @Entity
 @Table(name = "log_aggregation_state",
@@ -32,11 +31,11 @@ public class LogAggregationState {
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
 
-  /** "log_request" | "log_cypher" | "log_request_pre284" | "log_cypher_pre284". */
+  /** Source table being drained, e.g. {@code "log_request_pre284"} or {@code "log_cypher_pre284"}. */
   @Column(length = 32)
   private String sourceTable;
 
-  /** UTC day ("2026-07-29") for the live path, or a fixed label like "backfill" for the drain. */
+  /** Work-unit label, e.g. {@code "backfill"} for the historical drain. */
   @Column(length = 40)
   private String bucket;
 

@@ -18,7 +18,7 @@ import java.util.function.IntSupplier;
  * binary is bundled rather than downloaded, so the tests need no network and no Docker.
  * <p>
  * A real server rather than a stub because what these tests are checking is Redis behaviour:
- * whether a blocking pop actually blocks and returns the queue it popped from, whether list order
+ * whether atomic claim and recovery scripts execute as Redis runs them, whether list order
  * survives a round trip, whether a pool recovers after the server goes away and comes back. A
  * reimplementation would only prove the reimplementation agrees with itself.
  */

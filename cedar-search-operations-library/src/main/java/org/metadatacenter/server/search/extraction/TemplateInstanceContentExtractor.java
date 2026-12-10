@@ -77,11 +77,6 @@ public class TemplateInstanceContentExtractor {
 
   /**
    * Generates a list of InfoField objects with information for fields and (when appropriate) their values.
-   * @param folderServerNode
-   * @param requestContext
-   * @param isIndexRegenerationTask
-   * @return
-   * @throws CedarProcessingException
    */
   public List<InfoField> generateInfoFields(FileSystemResource folderServerNode,
                                             CedarRequestContext requestContext, boolean isIndexRegenerationTask)
@@ -102,11 +97,7 @@ public class TemplateInstanceContentExtractor {
   }
 
   /**
-   * Generates a list of PossibleValues objects from a template field.
-   *
-   * @param folderServerNode
-   * @param requestContext
-   * @return
+   * Extracts value set URIs from a template field.
    */
   public List<String> generateValueSetsURIs(FileSystemResource folderServerNode, CedarRequestContext requestContext)
     throws CedarProcessingException {
@@ -124,11 +115,6 @@ public class TemplateInstanceContentExtractor {
   /**
    * Generates a list of InfoField objects from a template instance. These InfoFields objects contain information
    * about the template fields and the values entered for the template instance
-   *
-   * @param folderServerNode
-   * @param requestContext
-   * @return
-   * @throws CedarProcessingException
    */
   private List<InfoField> generateInfoFieldsFromInstance(FileSystemResource folderServerNode,
                                             CedarRequestContext requestContext, boolean isIndexRegenerationTask)
@@ -246,14 +232,7 @@ public class TemplateInstanceContentExtractor {
   /**
    * Extracts field and field values from a template instance. Note that some information, such as the field name,
    * cannot be extracted from the instance because it's not available there. The field names will be extracted from
-   * the template in the method 'generateInfoFields'.
-   *
-   * @param currentNode
-   * @param templateNodesMap
-   * @param currentPath Used internally
-   * @param results Used internally
-   * @return
-   * @throws CedarProcessingException
+   * the template in the method 'generateInfoFieldsFromInstance'.
    */
   private List<FieldValue> getFieldValues(JsonNode currentNode, Map<List<String>, TemplateNode> templateNodesMap,
                                           @Nullable List<String> currentPath, @Nullable List<FieldValue> results)

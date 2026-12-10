@@ -41,7 +41,6 @@ public class CypherParamBuilderCategory extends AbstractCypherParamBuilder {
     params.put(NodeProperty.CREATED_BY, userId);
     params.put(NodeProperty.LAST_UPDATED_BY, userId);
     params.put(NodeProperty.OWNED_BY, userId);
-    //
     params.put(NodeProperty.PARENT_CATEGORY_ID, parentCategoryId);
     params.put(ParameterPlaceholder.USER_ID, userId);
     return params;

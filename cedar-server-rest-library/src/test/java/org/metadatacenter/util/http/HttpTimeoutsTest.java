@@ -36,8 +36,8 @@ import static org.mockito.Mockito.mock;
  * that wait is three minutes, taken before either the connect or the response timeout is consulted,
  * which is how a hop nominally bounded at 21 seconds held a worker for 201.
  *
- * <p>Both tests exhaust a pool of one against a server that accepts a connection and then says
- * nothing, so the second caller can only be waiting on the lease.
+ * <p>The pool-exhaustion tests use a pool of one against a server that accepts a connection and then
+ * says nothing, so the second caller can only be waiting on the lease.
  */
 @Tag("integration")
 class HttpTimeoutsTest {

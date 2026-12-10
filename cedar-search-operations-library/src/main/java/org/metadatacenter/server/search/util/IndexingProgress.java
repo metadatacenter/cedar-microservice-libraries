@@ -27,13 +27,11 @@ import org.jspecify.annotations.Nullable;
  * resources — tracks the rate the job is actually achieving now, which is what an estimate has to be
  * built from.
  *
- * <p><b>Why the estimate does not model cost per resource type.</b> An instance costs far more than a
- * folder: two artifact-server fetches and a parse against almost nothing. That would matter if the
- * expensive resources were grouped, because the rate would then differ systematically between the
- * start of the run and the end. They are not: the work list is ordered by lowercased name, which is
- * uncorrelated with type, so every type is interleaved evenly throughout and the trailing window
- * already sees a representative mix. The per-type counts are reported because they say what the
- * repository holds and let a reader sanity-check the total — not because the estimate needs them.
+ * <p><b>Per-type counts and the rate estimate.</b> The work list is scanned in identifier order, so
+ * resources are grouped by type (for example folders, elements, fields, instances and templates)
+ * whose per-resource costs differ substantially. The trailing window therefore reflects the rate of
+ * the resource types currently being indexed rather than modeling cost per type; the per-type counts
+ * are reported so a reader can see what the repository holds and sanity-check the total.
  *
  * <p><b>Threads.</b> One writer — the job's own thread — and any number of readers on HTTP threads.
  * The counters are written on the hot path, once per resource, so they are plain fields and atomics

@@ -21,8 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Enqueueing is best-effort: it must never fail the request that produced the event, every drop
  * must be counted, and the service must come back on its own once Redis does - a queue outage is
  * supposed to suspend enqueueing, not disable it for the life of the process. These run against a
- * real server that is genuinely stopped and restarted, because a stub cannot reproduce a pool full
- * of connections to a server that has gone away.
+ * real server with outages injected through a loopback fault proxy that resets connections, because
+ * a stub cannot reproduce a pool full of connections to a server that has gone away.
  */
 @Timeout(60)
 @Tag("integration")

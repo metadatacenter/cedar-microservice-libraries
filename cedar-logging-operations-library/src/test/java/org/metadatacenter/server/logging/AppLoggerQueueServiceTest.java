@@ -150,7 +150,7 @@ class AppLoggerQueueServiceTest {
 
   /**
    * The filter has to take effect before the message reaches Redis, not after: the point of it is
-   * that the excluded queries never occupy the queue the consumer drains at ~6 rows/s.
+   * that the excluded queries never occupy the queue the worker has to drain.
    */
   @Test
   void anExcludedCypherMessageNeverReachesTheQueue() {

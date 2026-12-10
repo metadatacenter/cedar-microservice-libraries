@@ -33,7 +33,7 @@ public abstract class CedarUrlUtil {
       }
       return encodedUri;
     }
-    // If was already encoded
+    // It was already encoded
     else {
       return uri;
     }
