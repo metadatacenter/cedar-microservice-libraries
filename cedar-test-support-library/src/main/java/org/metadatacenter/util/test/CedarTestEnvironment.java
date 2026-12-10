@@ -83,6 +83,11 @@ public final class CedarTestEnvironment {
     put(env, CEDAR_LOG_MYSQL_DB, "cedar_log");
     put(env, CEDAR_LOG_MYSQL_USER, "cedar_log_user");
     put(env, CEDAR_LOG_MYSQL_PASSWORD, "cedar_log_password");
+    // Every suite starts from an empty embedded database and relies on Hibernate to build the schema.
+    // Named as a string so this library can publish before the configuration library that declares
+    // it. Once that library publishes, cedar-main.yml validates by default, and a suite without this
+    // would fail.
+    env.put("CEDAR_MYSQL_SCHEMA_ACTION", "update");
 
     // The terminology server's BioPortal credentials. The suites that call BioPortal live are
     // tagged and excluded by default; these only have to substitute.
