@@ -25,8 +25,8 @@ import java.util.Map;
         + "SchemaArtifactDocument and InstanceArtifactDocument; the authoritative definition of each "
         + "kind is the CEDAR model's JSON Schema.",
     externalDocs = @io.swagger.v3.oas.annotations.ExternalDocumentation(
-        description = "The CEDAR template model",
-        url = "https://more.metadatacenter.org/tools-training/outreach/cedar-template-model"),
+        description = "CEDAR JSON Schema Specification",
+        url = "https://metadatacenter.readthedocs.io/en/latest/json-schema-spec/"),
     additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
 @SuppressWarnings("NullAway.Init") // Only describes a document for OpenAPI; no code builds one.
 public class ArtifactDocument {
