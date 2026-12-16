@@ -5,15 +5,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.metadatacenter.exception.CedarProcessingException;
-import org.semanticweb.owlapi.apibinding.OWLManager;
-import org.semanticweb.owlapi.model.IRI;
-import org.semanticweb.owlapi.model.OWLClass;
-import org.semanticweb.owlapi.model.OWLDataFactory;
-import org.semanticweb.owlapi.model.OWLOntology;
-import org.semanticweb.owlapi.model.OWLOntologyManager;
-import org.semanticweb.owlapi.vocab.OWLRDFVocabulary;
-import org.semanticweb.owlapi.vocab.SKOSVocabulary;
-
 import java.nio.file.Path;
 import java.nio.file.Files;
 import java.util.Map;
@@ -86,122 +77,90 @@ class ValueSetsExtractorTest {
   }
 
   private Path writeYesNoOntology(String label) throws Exception {
-    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-    OWLDataFactory data = manager.getOWLDataFactory();
-    OWLOntology ontology = manager.createOntology();
-    OWLClass base = data.getOWLClass(IRI.create(NS + "yes-no"));
-    OWLClass value = data.getOWLClass(IRI.create(NS + "yes"));
-    manager.addAxiom(ontology, data.getOWLSubClassOfAxiom(value, base));
-    manager.addAxiom(ontology, data.getOWLAnnotationAssertionAxiom(data.getRDFSLabel(), value.getIRI(),
-        data.getOWLLiteral(label)));
-    manager.addAxiom(ontology, data.getOWLAnnotationAssertionAxiom(
-        data.getOWLAnnotationProperty(IRI.create("http://www.w3.org/2004/02/skos/core#notation")),
-        value.getIRI(), data.getOWLLiteral("Y")));
-    manager.addAxiom(ontology, data.getOWLAnnotationAssertionAxiom(
-        data.getOWLAnnotationProperty(SKOSVocabulary.RELATEDMATCH.getIRI()), value.getIRI(),
-        IRI.create("http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C49488")));
-    Path path = tempDir.resolve("yes-no.owl");
-    manager.saveOntology(ontology, IRI.create(path.toUri()));
-    return path;
+    return write("""
+        <owl:Class rdf:about="yes">
+          <rdfs:subClassOf rdf:resource="yes-no"/>
+          <rdfs:label>%s</rdfs:label>
+          <skos:notation>Y</skos:notation>
+          <skos:relatedMatch rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C49488"/>
+        </owl:Class>
+        """.formatted(label));
+  }
+
+  private Path write(String body) throws Exception {
+    return Files.writeString(tempDir.resolve("yes-no.owl"), """
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+          xml:base="%s" xmlns:owl="http://www.w3.org/2002/07/owl#"
+          xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+          xmlns:terms="http://purl.org/dc/terms/" xmlns:schema="https://schema.org/"
+          xmlns:skos="http://www.w3.org/2004/02/skos/core#">%s</rdf:RDF>
+        """.formatted(NS, body));
   }
 
   @Test
   void loadsDirectHierarchyAndEverySupportedAnnotationFromARealOntology() throws Exception {
-    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-    OWLDataFactory data = manager.getOWLDataFactory();
-    OWLOntology ontology = manager.createOntology();
-    OWLClass base = data.getOWLClass(IRI.create(NS + "base"));
-    OWLClass child = data.getOWLClass(IRI.create(NS + "child"));
-    manager.addAxiom(ontology, data.getOWLDeclarationAxiom(base));
-    manager.addAxiom(ontology, data.getOWLDeclarationAxiom(child));
-    manager.addAxiom(ontology, data.getOWLSubClassOfAxiom(child, base));
-    Map<IRI, String> literals = Map.of(
-        IRI.create("http://purl.org/dc/terms/identifier"), "VS-17",
-        IRI.create("http://purl.org/dc/terms/hasVersion"), "4.2",
-        IRI.create("http://www.w3.org/2004/02/skos/core#notation"), "VS17",
-        OWLRDFVocabulary.RDFS_COMMENT.getIRI(), "A curated value set",
-        OWLRDFVocabulary.RDFS_LABEL.getIRI(), "Value set 17",
-        IRI.create("https://schema.org/startTime"), "2024-01-01",
-        IRI.create("https://schema.org/endTime"), "2025-01-01");
-    literals.forEach((property, value) -> manager.addAxiom(ontology,
-        data.getOWLAnnotationAssertionAxiom(data.getOWLAnnotationProperty(property), child.getIRI(),
-            data.getOWLLiteral(value))));
-    IRI related = IRI.create("https://terminology.example/value-set/17");
-    manager.addAxiom(ontology, data.getOWLAnnotationAssertionAxiom(
-        data.getOWLAnnotationProperty(SKOSVocabulary.RELATEDMATCH.getIRI()), child.getIRI(), related));
-
-    ValueSetsExtractor extractor = load(manager, ontology, "complete.owl");
-
-    assertEquals(Set.of(child.getIRI().toString()), extractor.getSubClassURIs(base.getIRI().toString()));
-    assertEquals("VS-17", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.IDENTIFIER).orElseThrow());
-    assertEquals("4.2", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.VERSION).orElseThrow());
-    assertEquals("VS17", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.NOTATION).orElseThrow());
-    assertEquals(related.toString(), extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.RELATED_MATCH).orElseThrow());
-    assertEquals("A curated value set", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.COMMENT).orElseThrow());
-    assertEquals("Value set 17", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.LABEL).orElseThrow());
-    assertEquals("2024-01-01", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.START_TIME).orElseThrow());
-    assertEquals("2025-01-01", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.END_TIME).orElseThrow());
+    Path path = write("""
+        <owl:Class rdf:about="base"/>
+        <owl:Class rdf:about="child">
+          <rdfs:subClassOf rdf:resource="base"/>
+          <terms:identifier>VS-17</terms:identifier>
+          <terms:hasVersion>4.2</terms:hasVersion>
+          <skos:notation>VS17</skos:notation>
+          <skos:relatedMatch rdf:resource="https://terminology.example/value-set/17"/>
+          <rdfs:comment>A curated value set</rdfs:comment>
+          <rdfs:label>Value set 17</rdfs:label>
+          <schema:startTime>2024-01-01</schema:startTime>
+          <schema:endTime>2025-01-01</schema:endTime>
+        </owl:Class>
+        """);
+    var extractor = new ValueSetsExtractor();
+    extractor.loadValueSetsOntology(path.toString());
+    assertEquals(Set.of(NS + "child"), extractor.getSubClassURIs(NS + "base"));
+    Map<ValueSetsExtractor.Annotation, String> expected = Map.of(
+        ValueSetsExtractor.Annotation.IDENTIFIER, "VS-17",
+        ValueSetsExtractor.Annotation.VERSION, "4.2",
+        ValueSetsExtractor.Annotation.NOTATION, "VS17",
+        ValueSetsExtractor.Annotation.RELATED_MATCH, "https://terminology.example/value-set/17",
+        ValueSetsExtractor.Annotation.COMMENT, "A curated value set",
+        ValueSetsExtractor.Annotation.LABEL, "Value set 17",
+        ValueSetsExtractor.Annotation.START_TIME, "2024-01-01",
+        ValueSetsExtractor.Annotation.END_TIME, "2025-01-01");
+    expected.forEach((key, value) -> assertEquals(value, extractor.getAnnotation(NS + "child", key).orElseThrow()));
     assertThrows(UnsupportedOperationException.class, () -> extractor.getBaseClassURIs().clear());
-    assertThrows(UnsupportedOperationException.class,
-        () -> extractor.getSubClassURIs(base.getIRI().toString()).add("https://example.org/injected"));
+    assertThrows(UnsupportedOperationException.class, () -> extractor.getSubClassURIs(NS + "base").add("bad"));
   }
 
   @Test
-  void extractsAnnotationsFromClassesUsedWithoutExplicitDeclarationAxioms() throws Exception {
-    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-    OWLDataFactory data = manager.getOWLDataFactory();
-    OWLOntology ontology = manager.createOntology();
-    OWLClass base = data.getOWLClass(IRI.create(NS + "base"));
-    OWLClass child = data.getOWLClass(IRI.create(NS + "implicit-child"));
-    manager.addAxiom(ontology, data.getOWLSubClassOfAxiom(child, base));
-    manager.addAxiom(ontology, data.getOWLAnnotationAssertionAxiom(data.getRDFSLabel(), child.getIRI(),
-        data.getOWLLiteral("Implicitly declared child")));
-
-    ValueSetsExtractor extractor = load(manager, ontology, "implicit.owl");
-
-    assertEquals("Implicitly declared child", extractor.getAnnotation(child.getIRI().toString(),
-        ValueSetsExtractor.Annotation.LABEL).orElseThrow());
+  void preservesImplicitClassesAndIgnoresAnonymousRelationshipsAndSelfLinks() throws Exception {
+    Path path = write("""
+        <rdf:Description rdf:about="implicit">
+          <rdfs:subClassOf rdf:resource="parent"/>
+          <rdfs:subClassOf rdf:resource="implicit"/>
+          <rdfs:subClassOf><owl:Class><owl:intersectionOf rdf:parseType="Collection">
+            <owl:Class rdf:about="other"/>
+          </owl:intersectionOf></owl:Class></rdfs:subClassOf>
+          <rdfs:label>A &amp; B</rdfs:label>
+        </rdf:Description>
+        <owl:Class><rdfs:subClassOf rdf:resource="parent"/></owl:Class>
+        """);
+    var extractor = new ValueSetsExtractor();
+    extractor.loadValueSetsOntology(path.toString());
+    assertEquals(Set.of(NS + "parent"), extractor.getBaseClassURIs());
+    assertEquals(Set.of(NS + "implicit"), extractor.getSubClassURIs(NS + "parent"));
+    assertEquals("A & B", extractor.getAnnotation(NS + "implicit", ValueSetsExtractor.Annotation.LABEL).orElseThrow());
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void ignoresAnonymousClassRelationshipsWithoutDiscardingValidHierarchy(boolean anonymousSuperclass)
-      throws Exception {
-    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-    OWLDataFactory data = manager.getOWLDataFactory();
-    OWLOntology ontology = manager.createOntology();
-    OWLClass base = data.getOWLClass(IRI.create(NS + "base"));
-    OWLClass validChild = data.getOWLClass(IRI.create(NS + "valid-child"));
-    OWLClass condition = data.getOWLClass(IRI.create(NS + "condition"));
-    manager.addAxiom(ontology, data.getOWLSubClassOfAxiom(validChild, base));
-    if (anonymousSuperclass) {
-      manager.addAxiom(ontology, data.getOWLSubClassOfAxiom(validChild,
-          data.getOWLObjectIntersectionOf(base, condition)));
-    } else {
-      manager.addAxiom(ontology, data.getOWLSubClassOfAxiom(
-          data.getOWLObjectIntersectionOf(validChild, condition), base));
-    }
-
-    ValueSetsExtractor extractor = load(manager, ontology, "anonymous.owl");
-
-    assertEquals(Set.of(validChild.getIRI().toString()),
-        extractor.getSubClassURIs(base.getIRI().toString()));
-    assertTrue(extractor.getBaseClassURIs().contains(base.getIRI().toString()));
-  }
-
-  private ValueSetsExtractor load(OWLOntologyManager manager, OWLOntology ontology, String fileName) throws Exception {
-    Path ontologyPath = tempDir.resolve(fileName);
-    manager.saveOntology(ontology, IRI.create(ontologyPath.toUri()));
-    ValueSetsExtractor extractor = new ValueSetsExtractor();
-    extractor.loadValueSetsOntology(ontologyPath.toString());
-    return extractor;
+  @ValueSource(strings = {"<broken>", "<another/>", "<owl:Class rdf:about='unrelated'/>",
+      "<owl:Class rdf:about='x'><rdfs:label>&undefined;</rdfs:label></owl:Class>"})
+  void invalidCatalogDoesNotReplaceThePreviousSnapshot(String body) throws Exception {
+    var extractor = new ValueSetsExtractor();
+    var file = writeYesNoOntology("Yes");
+    extractor.loadValueSetsOntology(file.toString());
+    if (body.equals("<another/>")) Files.writeString(file, body);
+    else write(body);
+    assertThrows(CedarProcessingException.class, () -> extractor.loadValueSetsOntology(file.toString()));
+    assertEquals(Set.of("Yes", "Y"),
+        extractor.extractPossibleValues(Set.of(NS + "yes-no"), file.toString()).getValueLabels());
   }
 }

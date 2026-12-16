@@ -4,25 +4,17 @@ import org.jspecify.annotations.Nullable;
 import org.metadatacenter.constant.OntologyAndValueSetConstants;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.search.PossibleValues;
-import org.semanticweb.owlapi.apibinding.OWLManager;
-import org.semanticweb.owlapi.io.OWLOntologyInputSourceException;
-import org.semanticweb.owlapi.model.AxiomType;
-import org.semanticweb.owlapi.model.EntityType;
-import org.semanticweb.owlapi.model.IRI;
-import org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom;
-import org.semanticweb.owlapi.model.OWLAnnotationValue;
-import org.semanticweb.owlapi.model.OWLClass;
-import org.semanticweb.owlapi.model.OWLClassExpression;
-import org.semanticweb.owlapi.model.OWLDeclarationAxiom;
-import org.semanticweb.owlapi.model.OWLOntology;
-import org.semanticweb.owlapi.model.OWLOntologyCreationException;
-import org.semanticweb.owlapi.model.OWLOntologyManager;
-import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
-import org.semanticweb.owlapi.vocab.OWLRDFVocabulary;
-import org.semanticweb.owlapi.vocab.SKOSVocabulary;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
+import javax.xml.namespace.QName;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.EnumMap;
 import java.io.File;
 import java.util.Collections;
 import java.util.Collection;
@@ -38,28 +30,22 @@ public class ValueSetsExtractor
     IDENTIFIER, VERSION, NOTATION, RELATED_MATCH, COMMENT, LABEL, START_TIME, END_TIME
   }
 
-  // Schema.org URIs
-  private final String SCHEMAORG_URI = "https://schema.org/";
-  private final String SCHEMAORG_STARTTIME_URI = SCHEMAORG_URI + "startTime";
-  private final String SCHEMAORG_ENDTIME_URI = SCHEMAORG_URI + "endTime";
-  // Dublin Core URIs
-  private final String DUBLINCORE_URI = "http://purl.org/dc/terms/";
-  private final String DUBLINCORE_IDENTIFIER_URI = DUBLINCORE_URI + "identifier";
-  private final String DUBLINCORE_VERSION_URI = DUBLINCORE_URI + "hasVersion";
-  // SKOS URIs
-  private  final String SKOS_URI = "http://www.w3.org/2004/02/skos/core#";
-  private  final String SKOS_NOTATION_URI = SKOS_URI + "notation";
-
-  private IRI IDENTIFIER_IRI = IRI.create(DUBLINCORE_IDENTIFIER_URI);
-  private IRI VERSION_IRI = IRI.create(DUBLINCORE_VERSION_URI);
-  private IRI NOTATION_IRI = IRI.create(SKOS_NOTATION_URI);
-  private IRI RELATED_MATCH_IRI = SKOSVocabulary.RELATEDMATCH.getIRI();
-  private IRI COMMENT_IRI = OWLRDFVocabulary.RDFS_COMMENT.getIRI();
-  private IRI LABEL_IRI = OWLRDFVocabulary.RDFS_LABEL.getIRI();
-  private IRI START_TIME_IRI = IRI.create(SCHEMAORG_STARTTIME_URI);
-  private IRI END_TIME_IRI = IRI.create(SCHEMAORG_ENDTIME_URI);
-
-  private final Logger logger = LoggerFactory.getLogger(ValueSetsExtractor.class);
+  private static final String RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+  private static final String RDFS = "http://www.w3.org/2000/01/rdf-schema#";
+  private static final String SKOS = "http://www.w3.org/2004/02/skos/core#";
+  private static final QName ROOT = new QName(RDF, "RDF");
+  private static final QName CLASS = new QName("http://www.w3.org/2002/07/owl#", "Class");
+  private static final QName DESCRIPTION = new QName(RDF, "Description");
+  private static final QName SUBCLASS = new QName(RDFS, "subClassOf");
+  private static final Map<QName, Annotation> PROPERTIES = Map.of(
+      new QName("http://purl.org/dc/terms/", "identifier"), Annotation.IDENTIFIER,
+      new QName("http://purl.org/dc/terms/", "hasVersion"), Annotation.VERSION,
+      new QName(SKOS, "notation"), Annotation.NOTATION,
+      new QName(SKOS, "relatedMatch"), Annotation.RELATED_MATCH,
+      new QName(RDFS, "comment"), Annotation.COMMENT,
+      new QName(RDFS, "label"), Annotation.LABEL,
+      new QName("https://schema.org/", "startTime"), Annotation.START_TIME,
+      new QName("https://schema.org/", "endTime"), Annotation.END_TIME);
 
   private record Snapshot(@Nullable String sourcePath, Map<String, Set<String>> classHierarchy,
                           Map<Annotation, Map<String, String>> annotations) {
@@ -83,18 +69,77 @@ public class ValueSetsExtractor
       throw new CedarProcessingException("No path configured for value set ontology");
     }
     String sourcePath = new File(ontologyFilePath).getAbsoluteFile().toPath().normalize().toString();
-    try {
-      OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-      logger.info("Reading OWL value sets ontology " + ontologyFilePath + " ...");
-      OWLOntology ontology = manager.loadOntologyFromOntologyDocument(new File(ontologyFilePath));
+    Path path = Path.of(sourcePath);
+    var factory = XMLInputFactory.newDefaultFactory();
+    factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+    factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+    Map<String, Set<String>> hierarchy = new HashMap<>();
+    Map<Annotation, Map<String, String>> annotations = new EnumMap<>(Annotation.class);
+    for (Annotation key : Annotation.values()) annotations.put(key, new HashMap<>());
+    try (var stream = new BufferedInputStream(Files.newInputStream(path))) {
+      var xml = factory.createXMLStreamReader(stream);
+      try {
+        readCatalog(xml, path.toUri(), hierarchy, annotations);
+      } finally {
+        xml.close();
+      }
+    } catch (IOException | XMLStreamException | IllegalArgumentException e) {
+      throw new CedarProcessingException("Cannot read caDSR value set RDF/XML: " + e.getMessage());
+    }
+    // A partial or failed reload must never invalidate the previously usable projection.
+    snapshot = new Snapshot(sourcePath, immutableClassHierarchy(hierarchy), immutableAnnotations(annotations));
+  }
 
-      Map<String, Set<String>> classHierarchy = immutableClassHierarchy(getClassHierarchy(ontology));
-      Map<Annotation, Map<String, String>> annotations = immutableAnnotations(getAnnotations(ontology));
-      snapshot = new Snapshot(sourcePath, classHierarchy, annotations);
+  /**
+   * Read only the flat RDF/XML produced by the caDSR updater, including historical OWLAPI exports.
+   * Restrict the projection to direct named edges and annotations. Never follow imports or
+   * treat a class inside an anonymous expression as a separate edge.
+   */
+  private static void readCatalog(XMLStreamReader xml, URI file, Map<String, Set<String>> hierarchy,
+                                  Map<Annotation, Map<String, String>> annotations) throws XMLStreamException {
+    if (xml.nextTag() != XMLStreamConstants.START_ELEMENT || !ROOT.equals(xml.getName())) {
+      throw new XMLStreamException("Expected an rdf:RDF document");
+    }
+    URI root = base(xml, file);
+    while (xml.nextTag() == XMLStreamConstants.START_ELEMENT) {
+      String about = xml.getAttributeValue(RDF, "about");
+      if (about == null || !(CLASS.equals(xml.getName()) || DESCRIPTION.equals(xml.getName()))) {
+        skipElement(xml);
+        continue;
+      }
+      URI nodeBase = base(xml, root);
+      String child = nodeBase.resolve(about).toString();
+      while (xml.nextTag() == XMLStreamConstants.START_ELEMENT) {
+        String resource = xml.getAttributeValue(RDF, "resource");
+        Annotation property = PROPERTIES.get(xml.getName());
+        if (resource != null && SUBCLASS.equals(xml.getName())) {
+          String parent = base(xml, nodeBase).resolve(resource).toString();
+          if (!parent.equals(child)) hierarchy.computeIfAbsent(parent, k -> new HashSet<>()).add(child);
+        } else if (property == Annotation.RELATED_MATCH && resource != null) {
+          values(annotations, property).put(child, base(xml, nodeBase).resolve(resource).toString());
+        } else if (property != null && property != Annotation.RELATED_MATCH && resource == null) {
+          values(annotations, property).put(child, xml.getElementText());
+          continue;
+        }
+        skipElement(xml);
+      }
+    }
+    // Consume the end of the document as well, so trailing malformed content fails the reload.
+    while (xml.hasNext()) xml.next();
+    if (hierarchy.isEmpty()) throw new XMLStreamException("No named caDSR value set relationships");
+  }
 
-      logger.info("Finished processing OWL value sets ontology");
-    } catch (OWLOntologyCreationException | OWLOntologyInputSourceException e) {
-      throw new CedarProcessingException("Error while reading OWL value sets ontology: " + e);
+  private static URI base(XMLStreamReader xml, URI inherited) {
+    String base = xml.getAttributeValue(javax.xml.XMLConstants.XML_NS_URI, "base");
+    return base == null ? inherited : inherited.resolve(base);
+  }
+
+  private static void skipElement(XMLStreamReader xml) throws XMLStreamException {
+    int depth = 1;
+    while (depth > 0) {
+      int event = xml.next();
+      if (event == XMLStreamConstants.START_ELEMENT) depth++;
+      if (event == XMLStreamConstants.END_ELEMENT) depth--;
     }
   }
 
@@ -171,116 +216,5 @@ public class ValueSetsExtractor
     Map<Annotation, Map<String, String>> immutableAnnotations = new HashMap<>();
     annotations.forEach((annotation, values) -> immutableAnnotations.put(annotation, Map.copyOf(values)));
     return Map.copyOf(immutableAnnotations);
-  }
-
-  private Map<String, Set<String>> getClassHierarchy(OWLOntology ontology)
-  {
-    Map<String, Set<String>> classHierarchy = new HashMap<>();
-
-    for (OWLSubClassOfAxiom subClassOfAxiom : ontology.getAxioms(AxiomType.SUBCLASS_OF)) {
-      OWLClassExpression superClassExpression = subClassOfAxiom.getSuperClass();
-      OWLClassExpression subClassExpression = subClassOfAxiom.getSubClass();
-
-      if (superClassExpression.isAnonymous()) {
-        String message = "Anonymous superclass " + superClassExpression + " found on ontology. Expecting named classes only";
-        logger.error(message);
-        continue;
-      }
-
-      if (subClassExpression.isAnonymous()) {
-        String message = "Anonymous subclass " + subClassExpression + " found on ontology. Expecting named classes only";
-        logger.error(message);
-        continue;
-      }
-
-      OWLClass superClass = superClassExpression.asOWLClass();
-      OWLClass subClass = subClassExpression.asOWLClass();
-
-      IRI superClassIRI = superClass.getIRI();
-      IRI subClassIRI = subClass.asOWLClass().getIRI();
-
-      String superClassURI = superClassIRI.toString();
-      String subClassURI = subClassIRI.toString();
-
-      if (!superClassIRI.getNamespace().equals(OntologyAndValueSetConstants.CADSR_VALUE_SETS_ONTOLOGY_IRI)) {
-        String message = "Invalid superclass IRI namespace " + superClassIRI.getNamespace() + " found in ontology;" +
-          " expecting " + OntologyAndValueSetConstants.CADSR_VALUE_SETS_ONTOLOGY_IRI;
-        logger.error(message);
-      }
-
-      if (!subClassURI.equals(superClassURI)) {
-        if (classHierarchy.containsKey(superClassURI)) {
-          classHierarchy.get(superClassURI).add(subClassURI);
-        } else {
-          Set<String> subClassURIs = new HashSet<>();
-          subClassURIs.add(subClassURI);
-          classHierarchy.put(superClassURI, subClassURIs);
-        }
-      }
-    }
-    return classHierarchy;
-  }
-
-  private Map<Annotation, Map<String, String>> getAnnotations(OWLOntology ontology)
-  {
-    Map<Annotation, Map<String, String>> annotations = new HashMap<>();
-
-    for (Annotation annotation : Annotation.values())
-      annotations.put(annotation, new HashMap<>());
-
-    for (OWLDeclarationAxiom declarationAxiom : ontology.getAxioms(AxiomType.DECLARATION)) {
-      if (declarationAxiom.getEntity().isType(EntityType.CLASS)) {
-        IRI classIRI = declarationAxiom.getEntity().getIRI();
-        String classURI = classIRI.toString();
-
-        for (OWLAnnotationAssertionAxiom annotation : ontology.getAnnotationAssertionAxioms(classIRI)) {
-          IRI annotationPropertyIRI = annotation.getProperty().getIRI();
-          OWLAnnotationValue annotationValue = annotation.annotationValue();
-
-          if (annotationPropertyIRI.equals(IDENTIFIER_IRI)) {
-            if (annotationValue.isLiteral())
-              values(annotations, Annotation.IDENTIFIER).put(classURI, annotationValue.asLiteral().get().getLiteral());
-            else
-              logger.error("Expecting literal value for identifier annotation for class " + classIRI);
-          } else if (annotationPropertyIRI.equals(VERSION_IRI)) {
-            if (annotationValue.isLiteral())
-              values(annotations, Annotation.VERSION).put(classURI, annotationValue.asLiteral().get().getLiteral());
-            else
-              logger.error("Expecting literal value for version annotation for class " + classIRI);
-          } else if (annotationPropertyIRI.equals(NOTATION_IRI)) {
-            if (annotationValue.isLiteral())
-              values(annotations, Annotation.NOTATION).put(classURI, annotationValue.asLiteral().get().getLiteral());
-            else
-              logger.error("Expecting literal value for notation annotation for class " + classIRI);
-          } else if (annotationPropertyIRI.equals(RELATED_MATCH_IRI)) {
-            if (annotationValue.isIRI())
-              values(annotations, Annotation.RELATED_MATCH).put(classURI, annotationValue.toString());
-            else
-              logger.error("Expecting IRI value for related match annotation for class " + classIRI);
-          } else if (annotationPropertyIRI.equals(COMMENT_IRI)) {
-            if (annotationValue.isLiteral())
-              values(annotations, Annotation.COMMENT).put(classURI, annotationValue.asLiteral().get().getLiteral());
-            else
-              logger.error("Expecting literal value for comment annotation for class " + classIRI);
-          } else if (annotationPropertyIRI.equals(LABEL_IRI)) {
-            if (annotationValue.isLiteral())
-              values(annotations, Annotation.LABEL).put(classURI, annotationValue.asLiteral().get().getLiteral());
-            else
-              logger.error("Expecting literal value for label annotation for class " + classIRI);
-          } else if (annotationPropertyIRI.equals(START_TIME_IRI)) {
-            if (annotationValue.isLiteral())
-              values(annotations, Annotation.START_TIME).put(classURI, annotationValue.asLiteral().get().getLiteral());
-            else
-              logger.error("Expecting literal value for start time annotation for class " + classIRI);
-          } else if (annotationPropertyIRI.equals(END_TIME_IRI)) {
-            if (annotationValue.isLiteral())
-              values(annotations, Annotation.END_TIME).put(classURI, annotationValue.asLiteral().get().getLiteral());
-            else
-              logger.error("Expecting literal value for end time annotation for class " + classIRI);
-          }
-        }
-      }
-    }
-    return annotations;
   }
 }
