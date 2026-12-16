@@ -3,10 +3,13 @@ package org.metadatacenter.server.dao.mongodb;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.MongoException;
 import com.mongodb.MongoWriteException;
+import com.mongodb.ReadPreference;
 import com.mongodb.WriteConcern;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoCursor;
+import com.mongodb.client.model.Filters;
+import org.bson.BsonType;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.jspecify.annotations.Nullable;
@@ -21,13 +24,18 @@ import org.metadatacenter.server.dao.mongodb.ValueConstraintReferences.Uncertain
 import org.metadatacenter.util.json.JsonMapper;
 
 import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -93,10 +101,20 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     T run() throws IOException, ArtifactServerResourceNotFoundException;
   }
 
+  public static final int MAX_DELETION_REFERENCE_TARGETS = 1_000;
+  static final int DEFAULT_MAX_DELETION_REFERENCE_ENTRIES = 100_000;
+  static final int DEFAULT_MAX_DELETION_REFERENCE_ID_LENGTH = 4_096;
+
+  private static final Referrer[] DELETION_REFERENCE_SCAN_ORDER = {
+      Referrer.VALUE_CONSTRAINT, Referrer.FIELD, Referrer.ELEMENT, Referrer.TEMPLATE
+  };
+
   private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ValueConstraintReferenceGuard.class);
 
   private final Map<Referrer, MongoCollection<Document>> referrers = new EnumMap<>(Referrer.class);
   private final MongoCollection<Document> reservations;
+  private final MongoCollection<Document> deletionReservations;
+  private static final Duration DELETION_LEASE = Duration.ofMinutes(30);
   private final ValueConstraintDaoMongoDB valueConstraints;
   private final Limits limits;
 
@@ -106,11 +124,18 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
 
   public ValueConstraintReferenceGuard(MongoClient client, String database, Collections collections, Limits limits) {
     var db = client.getDatabase(database);
-    referrers.put(Referrer.FIELD, db.getCollection(collections.fields()));
-    referrers.put(Referrer.ELEMENT, db.getCollection(collections.elements()));
-    referrers.put(Referrer.TEMPLATE, db.getCollection(collections.templates()));
-    referrers.put(Referrer.VALUE_CONSTRAINT, db.getCollection(collections.valueConstraints()));
+    referrers.put(Referrer.FIELD, db.getCollection(collections.fields()).withReadPreference(ReadPreference.primary()));
+    referrers.put(Referrer.ELEMENT,
+        db.getCollection(collections.elements()).withReadPreference(ReadPreference.primary()));
+    referrers.put(Referrer.TEMPLATE,
+        db.getCollection(collections.templates()).withReadPreference(ReadPreference.primary()));
+    referrers.put(Referrer.VALUE_CONSTRAINT,
+        db.getCollection(collections.valueConstraints()).withReadPreference(ReadPreference.primary()));
     reservations = db.getCollection(collections.valueConstraints() + "_reference_reservations")
+        .withReadPreference(ReadPreference.primary())
+        .withWriteConcern(WriteConcern.MAJORITY);
+    deletionReservations = db.getCollection(collections.valueConstraints() + "_deletion_reservations")
+        .withReadPreference(ReadPreference.primary())
         .withWriteConcern(WriteConcern.MAJORITY);
     valueConstraints = new ValueConstraintDaoMongoDB(client, database, collections.valueConstraints());
     this.limits = limits;
@@ -159,6 +184,11 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     reserve(operation, referrer, body.path(LinkedData.ID).asText(null), expectedRevision, references);
     boolean settled = true;
     try {
+      // Reserve this write first. A tree deletion that has not yet acquired its leases
+      // must still see this write in its subsequent inventory or see the stored result.
+      var held = deletionReservations.find(and(Filters.in("_id", references.stream().map(Reference::id).toList()),
+          Filters.gt("expiresAt", new Date()))).first();
+      if (held != null) throw new ArtifactRevisionConflictException(held.getString("_id"));
       for (Reference reference : references) {
         if (valueConstraints.findPublishedRevision(reference.id(), reference.version()) == null) {
           throw new ArtifactRevisionConflictException(reference.id());
@@ -207,7 +237,7 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     long deadline = System.nanoTime() + limits.maxTime().toNanos();
     try {
       // Reservations first: a writer removes its reservation only after its document is visible.
-      long pending = openReservations(valueConstraintId);
+      long pending = openReservations(valueConstraintId, deadline);
       Map<Referrer, Long> counts = new EnumMap<>(Referrer.class);
       long[] scanned = {0L};
       for (Referrer referrer : Referrer.values()) {
@@ -217,6 +247,149 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
           counts.get(Referrer.TEMPLATE), counts.get(Referrer.VALUE_CONSTRAINT), pending);
     } catch (MongoException e) {
       throw new IOException("The authoritative reference check is unavailable", e);
+    }
+  }
+
+  /**
+   * Bounded internal preflight returning stored referrer {@code @id}s for 1..{@value #MAX_DELETION_REFERENCE_TARGETS}
+   * distinct canonical value-constraint IRIs. Each collection is traversed at most once per batch using primary reads,
+   * the shared {@link ValueConstraintReferences} walker, and the configured {@link Limits}.
+   *
+   * <p>The answer is unfenced and can be stale as soon as it returns; final deletion still relies on
+   * {@link ValueConstraintDaoMongoDB#delete} and {@link #countReferences}. Any open unsettled reservation that may
+   * point at a target, any missing or ambiguous target, any unreadable/malformed document or referrer identity,
+   * or any exceeded scan, reply or time bound fails closed with {@link IOException}.
+   *
+   * @param ids 1..1000 distinct canonical value-constraint IRIs
+   * @return an unmodifiable map with an entry per input IRI, each mapped to a sorted unmodifiable list of unique
+   *     raw {@code @id} strings of stored field, element, template and other value-constraint revisions binding
+   *     or succeeding that target
+   * @throws IllegalArgumentException when {@code ids} is null, empty, larger than
+   *                                  {@value #MAX_DELETION_REFERENCE_TARGETS}, contains duplicates, or contains a
+   *                                  non-canonical value-constraint IRI
+   * @throws IOException              when any target is missing/ambiguous, any unsettled reservation may point at
+   *                                  a target, any matching referrer lacks a valid {@code @id}, or the check exceeds
+   *                                  its bounds or cannot establish a definitive answer
+   */
+  public Map<String, List<String>> deletionReferences(List<String> ids) throws IOException {
+    return deletionReferences(ids, DEFAULT_MAX_DELETION_REFERENCE_ENTRIES, DEFAULT_MAX_DELETION_REFERENCE_ID_LENGTH);
+  }
+
+  Map<String, List<String>> deletionReferences(List<String> ids, int maxResultEntries, int maxIdLength)
+      throws IOException {
+    if (ids == null || ids.isEmpty() || ids.size() > MAX_DELETION_REFERENCE_TARGETS) {
+      throw new IllegalArgumentException(
+          "Expected between 1 and " + MAX_DELETION_REFERENCE_TARGETS + " value-constraint IRIs");
+    }
+    Set<String> targets = new LinkedHashSet<>(ids.size());
+    for (String id : ids) {
+      if (!isCanonicalValueConstraintIri(id)) {
+        throw new IllegalArgumentException("Invalid canonical value-constraint IRI: " + id);
+      }
+      if (!targets.add(id)) {
+        throw new IllegalArgumentException("Duplicate value-constraint IRI: " + id);
+      }
+    }
+
+    long deadline = System.nanoTime() + limits.maxTime().toNanos();
+    Map<String, Set<String>> referencesByTarget = new LinkedHashMap<>(targets.size());
+    for (String target : targets) {
+      referencesByTarget.put(target, new TreeSet<>());
+    }
+    Set<String> foundTargets = new HashSet<>(targets.size());
+    int[] totalResultEntries = {0};
+
+    try {
+      // Reservations first: a writer removes its reservation only after its document is visible.
+      requireNoOpenReservations(targets, deadline);
+
+      long[] scanned = {0L};
+      for (Referrer referrer : DELETION_REFERENCE_SCAN_ORDER) {
+        scanStored(referrer, new Document(), deadline, scanned, (document, previousVersion, references) -> {
+          Object rawId = document.get(LinkedData.ID);
+          String sourceId = rawId instanceof String text && !text.isBlank() ? text : null;
+
+          if (referrer == Referrer.VALUE_CONSTRAINT && sourceId != null && targets.contains(sourceId)) {
+            if (!foundTargets.add(sourceId)) {
+              throw new IOException("Ambiguous target value constraint: " + sourceId);
+            }
+          }
+
+          Set<String> matchedTargets = null;
+          if (previousVersion != null && targets.contains(previousVersion) && !previousVersion.equals(sourceId)) {
+            matchedTargets = new LinkedHashSet<>();
+            matchedTargets.add(previousVersion);
+          }
+          for (Reference reference : references) {
+            String targetId = reference.id();
+            if (targets.contains(targetId) && (referrer != Referrer.VALUE_CONSTRAINT || !targetId.equals(sourceId))) {
+              if (matchedTargets == null) {
+                matchedTargets = new LinkedHashSet<>();
+              }
+              matchedTargets.add(targetId);
+            }
+          }
+
+          if (matchedTargets != null) {
+            String validSourceId = requireValidReferrerId(rawId, referrer, maxIdLength);
+            for (String targetId : matchedTargets) {
+              if (referencesByTarget.get(targetId).add(validSourceId)) {
+                if (++totalResultEntries[0] > maxResultEntries) {
+                  throw new IOException("The deletion reference check exceeded " + maxResultEntries + " entries");
+                }
+              }
+            }
+          }
+        });
+
+        if (referrer == Referrer.VALUE_CONSTRAINT && foundTargets.size() != targets.size()) {
+          for (String target : targets) {
+            if (!foundTargets.contains(target)) {
+              throw new IOException("Target value constraint not found: " + target);
+            }
+          }
+        }
+      }
+    } catch (MongoException e) {
+      throw new IOException("The authoritative reference check is unavailable", e);
+    }
+
+    Map<String, List<String>> result = new LinkedHashMap<>(targets.size());
+    for (Map.Entry<String, Set<String>> entry : referencesByTarget.entrySet()) {
+      result.put(entry.getKey(), List.copyOf(entry.getValue()));
+    }
+    return java.util.Collections.unmodifiableMap(result);
+  }
+
+  /**
+   * Prevent new references to these revision identifiers during recursive deletion. The caller
+   * acquires every batch before repeating its inventory. A competing deletion cannot claim the
+   * same Mongo _id. Release is owner-qualified, including after a partially acknowledged insert.
+   * Abandoned leases expire even if a resource service dies without sending the release.
+   */
+  public void reserveDeletion(UUID operation, List<String> ids) throws IOException {
+    if (ids == null || ids.isEmpty() || ids.size() > MAX_DELETION_REFERENCE_TARGETS
+        || ids.stream().anyMatch(id -> !isCanonicalValueConstraintIri(id))
+        || new HashSet<>(ids).size() != ids.size()) {
+      throw new IllegalArgumentException("Invalid deletion reservation");
+    }
+    Date now = new Date();
+    Date expiry = new Date(now.getTime() + DELETION_LEASE.toMillis());
+    try {
+      deletionReservations.deleteMany(and(Filters.in("_id", ids), Filters.lte("expiresAt", now)));
+      deletionReservations.insertMany(ids.stream().map(id -> new Document("_id", id)
+          .append("operation", operation.toString()).append("expiresAt", expiry)).toList());
+    } catch (MongoException e) {
+      try { releaseDeletion(operation); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
+      throw new IOException("Cannot reserve all value constraints for deletion", e);
+    }
+  }
+
+  public void releaseDeletion(UUID operation) throws IOException {
+    try {
+      deletionReservations.deleteMany(eq("operation", operation.toString()));
+    } catch (MongoException e) {
+      throw new IOException("Unable to release value constraint deletion reservations", e);
     }
   }
 
@@ -244,19 +417,33 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     }
   }
 
-  private long openReservations(String valueConstraintId) throws IOException {
+  private long openReservations(String valueConstraintId, long deadline) throws IOException {
     List<Document> open = new ArrayList<>();
+    long remainingMillis = remainingMillis(deadline);
     try (MongoCursor<Document> cursor = reservations.find(eq("valueConstraintIds", valueConstraintId))
-        .limit(limits.maxReservations() + 1).iterator()) {
-      cursor.forEachRemaining(open::add);
+        .batchSize(limits.batchSize())
+        .maxTime(remainingMillis, TimeUnit.MILLISECONDS)
+        .limit(limits.maxReservations() + 1)
+        .iterator()) {
+      while (cursor.hasNext()) {
+        if (System.nanoTime() > deadline) {
+          throw new IOException("The reference check exceeded " + limits.maxTime());
+        }
+        open.add(cursor.next());
+      }
     }
     if (open.size() > limits.maxReservations()) {
       throw new IOException("Too many open reservations for " + valueConstraintId);
     }
     long pending = 0;
     for (Document reservation : open) {
-      if (cannotCommit(reservation)) {
-        reservations.deleteOne(eq("_id", reservation.getString("_id")));
+      if (System.nanoTime() > deadline) {
+        throw new IOException("The reference check exceeded " + limits.maxTime());
+      }
+      if (cannotCommit(reservation, deadline)) {
+        if (reservation.containsKey("_id")) {
+          reservations.deleteOne(eq("_id", reservation.get("_id")));
+        }
       } else {
         pending++;
       }
@@ -264,40 +451,91 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     return pending;
   }
 
+  private void requireNoOpenReservations(Set<String> targets, long deadline) throws IOException {
+    long remainingMillis = remainingMillis(deadline);
+    Bson filter = Filters.or(
+        Filters.in("valueConstraintIds", targets),
+        Filters.not(Filters.type("valueConstraintIds", BsonType.ARRAY)),
+        new Document("valueConstraintIds",
+            new Document("$elemMatch", new Document("$not", new Document("$type", "string")))));
+    List<Document> open = new ArrayList<>();
+    try (MongoCursor<Document> cursor = reservations.find(filter)
+        .batchSize(limits.batchSize())
+        .maxTime(remainingMillis, TimeUnit.MILLISECONDS)
+        .limit(limits.maxReservations() + 1)
+        .iterator()) {
+      while (cursor.hasNext()) {
+        if (System.nanoTime() > deadline) {
+          throw new IOException("The reference check exceeded " + limits.maxTime());
+        }
+        open.add(cursor.next());
+      }
+    }
+    if (open.size() > limits.maxReservations()) {
+      throw new IOException("Too many open reservations");
+    }
+    for (Document reservation : open) {
+      if (System.nanoTime() > deadline) {
+        throw new IOException("The reference check exceeded " + limits.maxTime());
+      }
+      if (cannotCommit(reservation, deadline)) {
+        if (reservation.containsKey("_id")) {
+          reservations.deleteOne(eq("_id", reservation.get("_id")));
+        }
+      } else {
+        throw new IOException("An unsettled write reservation may reference a target value constraint");
+      }
+    }
+  }
+
   /**
    * Whether a reservation's write is known to be finished. Updates are conditional on a revision, so a
    * different current revision, or a missing document, proves that the write can no longer commit. A create has
    * no such predicate and stays until its writer settles it.
    */
-  private boolean cannotCommit(Document reservation) {
-    if (Boolean.TRUE.equals(reservation.getBoolean("settled"))) {
+  private boolean cannotCommit(Document reservation, long deadline) throws IOException {
+    if (Boolean.TRUE.equals(reservation.get("settled"))) {
       return true;
     }
-    Number expected = reservation.get("expectedRevision", Number.class);
-    String referrerId = reservation.getString("referrerId");
+    Object expectedObj = reservation.get("expectedRevision");
+    Object referrerIdObj = reservation.get("referrerId");
+    Object referrerObj = reservation.get("referrer");
+    if (!(expectedObj instanceof Number expected) || expected.longValue() < 0
+        || !(referrerIdObj instanceof String referrerId) || referrerId.isEmpty()
+        || !(referrerObj instanceof String referrerName)) {
+      return false;
+    }
     MongoCollection<Document> collection;
     try {
-      collection = referrers.get(Referrer.valueOf(reservation.getString("referrer")));
-    } catch (RuntimeException e) {
+      collection = referrers.get(Referrer.valueOf(referrerName));
+    } catch (IllegalArgumentException e) {
       return false;
     }
-    if (expected == null || expected.longValue() < 0 || referrerId == null || collection == null) {
+    if (collection == null) {
       return false;
     }
-    Document current = collection.find(eq(LinkedData.ID, referrerId)).first();
+    Document current = collection.find(eq(LinkedData.ID, referrerId))
+        .maxTime(remainingMillis(deadline), TimeUnit.MILLISECONDS)
+        .first();
     if (current == null) {
       return true;
     }
-    Number revision = current.get(GenericLDDaoMongoDB.INTERNAL_REVISION_FIELD, Number.class);
-    return (revision == null ? 0L : revision.longValue()) != expected.longValue();
+    Object revisionObj = current.get(GenericLDDaoMongoDB.INTERNAL_REVISION_FIELD);
+    if (revisionObj != null && !(revisionObj instanceof Number)) {
+      return false;
+    }
+    long revision = revisionObj == null ? 0L : ((Number) revisionObj).longValue();
+    return revision != expected.longValue();
   }
 
-  private long countStored(Referrer referrer, String valueConstraintId, long deadline, long[] scanned)
-      throws IOException {
-    // The revision's own references end with it.
-    Bson scope = referrer == Referrer.VALUE_CONSTRAINT ? ne(LinkedData.ID, valueConstraintId) : new Document();
-    long count = 0;
-    long remainingMillis = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
+  @FunctionalInterface
+  private interface StoredDocumentConsumer {
+    void accept(Document document, @Nullable String previousVersion, Set<Reference> references) throws IOException;
+  }
+
+  private void scanStored(Referrer referrer, Bson scope, long deadline, long[] scanned,
+                          StoredDocumentConsumer consumer) throws IOException {
+    long remainingMillis = remainingMillis(deadline);
     try (MongoCursor<Document> cursor = referrers.get(referrer).find(scope).batchSize(limits.batchSize())
         .maxTime(remainingMillis, TimeUnit.MILLISECONDS).iterator()) {
       while (cursor.hasNext()) {
@@ -308,25 +546,88 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
         if (System.nanoTime() > deadline) {
           throw new IOException("The reference check exceeded " + limits.maxTime());
         }
-        if (referrer == Referrer.VALUE_CONSTRAINT
-            && valueConstraintId.equals(document.get(ValueConstraintDaoMongoDB.PREVIOUS_VERSION))) {
-          count++;
-          continue;
-        }
-        try {
-          for (Reference reference : ValueConstraintReferences.collect(document, limits.bounds())) {
-            if (reference.id().equals(valueConstraintId)) {
-              count++;
-              break;
+        String previousVersion = null;
+        if (referrer == Referrer.VALUE_CONSTRAINT) {
+          Object previous = document.get(ValueConstraintDaoMongoDB.PREVIOUS_VERSION);
+          if (previous != null) {
+            if (!(previous instanceof String text)) {
+              log.error("Unreadable {} in {} {}", ValueConstraintDaoMongoDB.PREVIOUS_VERSION, referrer,
+                  document.get(LinkedData.ID));
+              throw new IOException("A stored artifact holds a value-constraint reference that can not be read");
             }
+            previousVersion = text;
           }
+        }
+        Set<Reference> references;
+        try {
+          references = ValueConstraintReferences.collect(document, limits.bounds());
         } catch (UncertainReferenceException e) {
           // The referrer stays out of the message, which can reach a caller who may not see it.
           log.error("Unreadable value-constraint reference in {} {}", referrer, document.get(LinkedData.ID), e);
           throw new IOException("A stored artifact holds a value-constraint reference that can not be read", e);
         }
+        consumer.accept(document, previousVersion, references);
       }
     }
-    return count;
+  }
+
+  private long countStored(Referrer referrer, String valueConstraintId, long deadline, long[] scanned)
+      throws IOException {
+    // The revision's own references end with it.
+    Bson scope = referrer == Referrer.VALUE_CONSTRAINT ? ne(LinkedData.ID, valueConstraintId) : new Document();
+    long[] count = {0L};
+    scanStored(referrer, scope, deadline, scanned, (document, previousVersion, references) -> {
+      if (valueConstraintId.equals(previousVersion)) {
+        count[0]++;
+        return;
+      }
+      for (Reference reference : references) {
+        if (reference.id().equals(valueConstraintId)) {
+          count[0]++;
+          return;
+        }
+      }
+    });
+    return count[0];
+  }
+
+  private long remainingMillis(long deadline) throws IOException {
+    long remainingNanos = deadline - System.nanoTime();
+    if (remainingNanos <= 0L) {
+      throw new IOException("The reference check exceeded " + limits.maxTime());
+    }
+    return Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos));
+  }
+
+  private static boolean isCanonicalValueConstraintIri(@Nullable String id) {
+    if (!ValueConstraintDocuments.isValueConstraintIri(id)) {
+      return false;
+    }
+    URI uri = URI.create(id);
+    return !uri.getRawPath().contains("//") && uri.normalize().toString().equals(id);
+  }
+
+  private static String requireValidReferrerId(@Nullable Object rawId, Referrer referrer, int maxIdLength)
+      throws IOException {
+    if (!(rawId instanceof String id) || id.isBlank()) {
+      log.error("Stored {} referring to a target value constraint has no valid {}", referrer, LinkedData.ID);
+      throw new IOException("A stored artifact referring to a target value constraint has no valid identity");
+    }
+    if (id.length() > maxIdLength || containsControlCharacters(id)) {
+      log.error("Stored {} referring to a target value constraint has a malformed or oversized {}",
+          referrer, LinkedData.ID);
+      throw new IOException("A stored artifact referring to a target value constraint has a malformed identity");
+    }
+    return id;
+  }
+
+  private static boolean containsControlCharacters(String value) {
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c < 0x20 || c == 0x7F) {
+        return true;
+      }
+    }
+    return false;
   }
 }
