@@ -98,6 +98,10 @@ class ValueConstraintStoreTest {
   void freshCollections() {
     String suffix = UUID.randomUUID().toString().substring(0, 8);
     valueConstraints = indexed("value-constraints-" + suffix);
+    String previous = ValueConstraintDaoMongoDB.PREVIOUS_VERSION;
+    client.getDatabase(DATABASE).getCollection(valueConstraints).createIndex(Indexes.ascending(previous),
+        new IndexOptions().unique(true).partialFilterExpression(
+            new org.bson.Document(previous, new org.bson.Document("$type", "string"))));
     fields = indexed("template-fields-" + suffix);
     dao = new ValueConstraintDaoMongoDB(client, DATABASE, valueConstraints);
   }

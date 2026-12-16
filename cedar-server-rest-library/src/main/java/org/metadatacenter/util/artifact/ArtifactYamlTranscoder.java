@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.metadatacenter.artifacts.model.reader.ArtifactSourceParser;
 import org.metadatacenter.artifacts.model.core.Artifact;
+import org.metadatacenter.artifacts.model.core.SchemaArtifact;
+import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintProjection;
+import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintResolver;
 import org.metadatacenter.artifacts.model.core.TemplateInstanceArtifact;
 import org.metadatacenter.artifacts.model.core.TemplateSchemaArtifact;
 import org.metadatacenter.artifacts.model.reader.JsonArtifactReader;
@@ -217,6 +220,13 @@ public final class ArtifactYamlTranscoder {
    */
   public static String yamlToJsonString(String yamlContent, CedarResourceType resourceType,
                                         @Nullable TemplateResolver templateResolver) throws IOException {
+    return yamlToJsonString(yamlContent, resourceType, templateResolver, null, null);
+  }
+
+  /** Resolve schema bindings only when the authenticated writer supplies a request-scoped resolver. */
+  public static String yamlToJsonString(String yamlContent, CedarResourceType resourceType,
+      @Nullable TemplateResolver templateResolver, @Nullable ValueConstraintResolver resolver,
+      @Nullable SchemaArtifact stored) throws IOException {
     LinkedHashMap<String, Object> yamlMap =
         ArtifactSourceParser.yaml(yamlContent);
     if (yamlMap.get("id") != null && SYSTEM_RECORDED_KEYS.stream().noneMatch(yamlMap::containsKey)) {
@@ -231,15 +241,22 @@ public final class ArtifactYamlTranscoder {
     YamlArtifactReader reader = new YamlArtifactReader(yamlMap.get("id") == null);
     JsonArtifactRenderer renderer = new JsonArtifactRenderer();
     ObjectNode rendered = switch (resourceType) {
-      case TEMPLATE -> renderer.renderTemplateSchemaArtifact(reader.readTemplateSchemaArtifact(yamlMap));
-      case ELEMENT -> renderer.renderElementSchemaArtifact(reader.readElementSchemaArtifact(yamlMap));
-      case FIELD -> renderer.renderFieldSchemaArtifact(reader.readFieldSchemaArtifact(yamlMap));
+      case TEMPLATE -> renderer.renderTemplateSchemaArtifact(resolveSchema(reader.readTemplateSchemaArtifact(yamlMap), resolver, stored));
+      case ELEMENT -> renderer.renderElementSchemaArtifact(resolveSchema(reader.readElementSchemaArtifact(yamlMap), resolver, stored));
+      case FIELD -> renderer.renderFieldSchemaArtifact(resolveSchema(reader.readFieldSchemaArtifact(yamlMap), resolver, stored));
       case VALUE_CONSTRAINT -> new JsonValueConstraintRenderer().renderValueConstraintArtifact(
           new YamlValueConstraintReader(yamlMap.get("id") == null).readValueConstraintArtifact(yamlMap));
       case INSTANCE -> renderInstance(renderer, reader.readTemplateInstanceArtifact(yamlMap), templateResolver);
       default -> throw new IllegalArgumentException("YAML is not supported for resource type: " + resourceType);
     };
     return JsonMapper.STRICT_MAPPER.writeValueAsString(rendered);
+  }
+
+  private static <T extends SchemaArtifact> T resolveSchema(T schema, @Nullable ValueConstraintResolver resolver,
+                                                          @Nullable SchemaArtifact stored) {
+    if (resolver == null || ValueConstraintProjection.references(schema).isEmpty()) return schema;
+    return stored == null ? ValueConstraintProjection.resolve(schema, resolver)
+        : ValueConstraintProjection.resolveForUpdate(schema, stored, resolver);
   }
 
   private static ObjectNode renderInstance(JsonArtifactRenderer renderer, TemplateInstanceArtifact instance,

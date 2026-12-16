@@ -1,8 +1,14 @@
 package org.metadatacenter.server.dao.mongodb;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mongodb.ErrorCategory;
+import com.mongodb.MongoException;
+import com.mongodb.MongoWriteException;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Projections;
+import org.bson.BsonType;
+import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.jspecify.annotations.Nullable;
 import org.metadatacenter.cedar.util.dw.ArtifactIdIndexProbe;
@@ -17,12 +23,14 @@ import org.metadatacenter.server.dao.ValueConstraintReferenceCheck;
 import org.metadatacenter.server.dao.ValueConstraintReferencedException;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Filters.ne;
+import static com.mongodb.client.model.Filters.type;
 import static com.mongodb.client.model.Updates.set;
 import static com.mongodb.client.model.Updates.unset;
 
@@ -42,6 +50,12 @@ import static com.mongodb.client.model.Updates.unset;
  */
 public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
 
+  /**
+   * The key a successor names its predecessor under. The store writes it as the raw Mongo key unchanged, as it
+   * does {@code pav:version} and {@code bibo:status}, which this store already queries by those names.
+   */
+  public static final String PREVIOUS_VERSION = "pav:previousVersion";
+
   private final MongoClient mongoClient;
   private final String dbName;
   private final String collectionName;
@@ -54,21 +68,58 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
   }
 
   /**
-   * @throws IllegalArgumentException when the document is not a storable value constraint
-   * @throws IOException              when the collection lacks its unique {@code @id} index
+   * Creates a revision. A successor, which names its predecessor in {@value #PREVIOUS_VERSION}, also requires
+   * the unique partial index on that key, so at most one stored revision can succeed a given predecessor. Of two
+   * concurrent successors of one predecessor, the index lets one insert and refuses the other, which surfaces
+   * as an {@link ArtifactRevisionConflictException}. An initial draft, without a predecessor, needs no such
+   * index.
+   *
+   * @throws IllegalArgumentException          when the document is not a storable value constraint, or names a
+   *                                           predecessor that is not another value-constraint IRI
+   * @throws IOException                       when the collection lacks its unique {@code @id} index, or a
+   *                                           successor's collection lacks the unique predecessor index
+   * @throws ArtifactRevisionConflictException when the identity is taken, or the predecessor already has a
+   *                                           successor
    */
   @Override
   public ArtifactWithRevision<JsonNode> createWithRevision(JsonNode element) throws IOException {
     ValueConstraintDocuments.requireStorable(element, null);
     requireUniqueIdIndex();
+    if (predecessor(element) != null) {
+      requireSuccessorIndex();
+    }
     return super.createWithRevision(element);
+  }
+
+  /**
+   * Whether any stored revision names this predecessor in {@value #PREVIOUS_VERSION}. The lookup reads the
+   * unique predecessor index alone and never scans the collection.
+   *
+   * @throws IllegalArgumentException when the identifier is empty
+   * @throws IOException              when the collection lacks the unique predecessor index or can not be read
+   */
+  public boolean hasSuccessor(String previousId) throws IOException {
+    if (previousId == null || previousId.isEmpty()) {
+      throw new IllegalArgumentException();
+    }
+    String index = requireSuccessorIndex();
+    try {
+      // The type condition repeats the index's partial filter, so the hinted index is eligible for the query.
+      return entityCollection.find(and(eq(PREVIOUS_VERSION, previousId), type(PREVIOUS_VERSION, BsonType.STRING)))
+          .hintString(index).projection(Projections.include("_id")).limit(1).first() != null;
+    } catch (MongoException e) {
+      throw new IOException("The successor lookup is unavailable", e);
+    }
   }
 
   /**
    * Replaces a draft revision. A published revision is refused with {@link PublishedArtifactImmutableException}
    * whatever revision the caller names, since publication is final.
    *
-   * @throws IllegalArgumentException when the document is not a storable value constraint or names another id
+   * @throws IllegalArgumentException          when the document is not a storable value constraint or names
+   *                                           another id
+   * @throws ArtifactRevisionConflictException when the revision moved on, or the replacement names a predecessor
+   *                                           that another revision already succeeds
    */
   @Override
   public JsonNode update(String id, JsonNode content, long expectedRevision)
@@ -77,6 +128,11 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
     try {
       return updateMatching(id, content, expectedRevision,
           ne(ModelNodeNames.BIBO_STATUS, BiboStatus.PUBLISHED.getValue()));
+    } catch (MongoWriteException e) {
+      if (e.getError().getCategory() == ErrorCategory.DUPLICATE_KEY) {
+        throw new ArtifactRevisionConflictException(id);
+      }
+      throw e;
     } catch (ArtifactRevisionConflictException e) {
       ArtifactWithRevision<JsonNode> stored = findWithRevision(id);
       if (stored != null && isPublished(stored.content())) {
@@ -169,6 +225,74 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
     if (!status.complete()) {
       throw new IOException("The value constraint store refuses to create: " + status.describe());
     }
+  }
+
+  /**
+   * The predecessor the document names, or null for an initial revision. A predecessor is stored as a string,
+   * which the partial index covers. Any other non-null value would escape the index, so it is refused.
+   */
+  private static @Nullable String predecessor(JsonNode document) {
+    JsonNode previous = document.get(PREVIOUS_VERSION);
+    if (previous == null || previous.isNull()) {
+      return null;
+    }
+    String id = previous.isTextual() ? previous.asText() : null;
+    if (id == null || !ValueConstraintDocuments.isValueConstraintIri(id)) {
+      throw new IllegalArgumentException("A value constraint's " + PREVIOUS_VERSION
+          + " must be the IRI of another value constraint");
+    }
+    if (id.equals(document.path(LinkedData.ID).asText(null))) {
+      throw new IllegalArgumentException("A value constraint can not succeed itself");
+    }
+    return id;
+  }
+
+  /**
+   * The name of the unique partial index on {@value #PREVIOUS_VERSION}. Only an index with exactly that single
+   * key, unique, visible, with the simple collation and with the partial filter
+   * {@code {"pav:previousVersion": {"$type": "string"}}} qualifies.
+   *
+   * @throws IOException when no index qualifies or the index list can not be read
+   */
+  private String requireSuccessorIndex() throws IOException {
+    List<Document> indexes;
+    try {
+      // into() reads the cursor and closes it.
+      indexes = entityCollection.listIndexes().into(new ArrayList<>());
+    } catch (MongoException e) {
+      throw new IOException("The value constraint store can not read its indexes", e);
+    }
+    for (Document index : indexes) {
+      if (isSuccessorIndex(index)) {
+        return index.getString("name");
+      }
+    }
+    throw new IOException("The value constraint store refuses a successor: no unique partial index on "
+        + PREVIOUS_VERSION + " with the filter {\"" + PREVIOUS_VERSION + "\": {\"$type\": \"string\"}} on "
+        + collectionName);
+  }
+
+  private static boolean isSuccessorIndex(Document index) {
+    Document key = index.get("key", Document.class);
+    if (key == null || key.size() != 1 || !(key.get(PREVIOUS_VERSION) instanceof Number direction)
+        || Math.abs(direction.doubleValue()) != 1) {
+      return false;
+    }
+    if (!index.getBoolean("unique", false) || index.getBoolean("hidden", false) || index.getString("name") == null) {
+      return false;
+    }
+    Document collation = index.get("collation", Document.class);
+    if (collation != null && !"simple".equals(collation.getString("locale"))) {
+      return false;
+    }
+    Document filter = index.get("partialFilterExpression", Document.class);
+    if (filter == null || filter.size() != 1 || !(filter.get(PREVIOUS_VERSION) instanceof Document condition)
+        || condition.size() != 1) {
+      return false;
+    }
+    Object type = condition.get("$type");
+    // The numeric alias of the string type is 2.
+    return "string".equals(type) || (type instanceof Number alias && alias.doubleValue() == BsonType.STRING.getValue());
   }
 
   private static boolean isPublished(JsonNode document) {

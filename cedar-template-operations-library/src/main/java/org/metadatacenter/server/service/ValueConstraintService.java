@@ -38,5 +38,15 @@ public interface ValueConstraintService<K, T> {
   void deleteValueConstraint(K valueConstraintId, long expectedRevision, ValueConstraintReferenceCheck referenceCheck)
       throws ArtifactServerResourceNotFoundException, IOException;
 
+  /**
+   * Whether any stored revision names this one as its predecessor in {@code pav:previousVersion}. A store answers
+   * from an index on that key and never by scanning. A store that can not answer that way refuses.
+   *
+   * @throws IOException when the store can not answer from such an index
+   */
+  default boolean hasSuccessor(String previousId) throws IOException {
+    throw new IOException("This value constraint store can not look up successors");
+  }
+
   long count();
 }

@@ -129,6 +129,9 @@ public final class EmbeddedCedarMongo {
       client.getDatabase(DATABASE_NAME).getCollection(collection)
           .createIndex(Indexes.ascending("@id"), new IndexOptions().unique(true));
     }
+    client.getDatabase(DATABASE_NAME).getCollection("value-constraints")
+        .createIndex(Indexes.ascending("pav:previousVersion"), new IndexOptions().unique(true)
+            .partialFilterExpression(new org.bson.Document("pav:previousVersion", new org.bson.Document("$type", "string"))));
   }
 
   /**

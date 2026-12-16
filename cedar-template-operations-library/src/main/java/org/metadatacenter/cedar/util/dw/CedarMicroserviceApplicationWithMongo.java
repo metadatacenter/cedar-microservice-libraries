@@ -5,6 +5,7 @@ import com.mongodb.client.MongoClient;
 import io.dropwizard.core.setup.Environment;
 import org.metadatacenter.config.MongoConfig;
 import org.metadatacenter.model.CedarResourceType;
+import org.metadatacenter.server.dao.mongodb.ValueConstraintReferenceGuard;
 import org.metadatacenter.server.service.TemplateElementService;
 import org.metadatacenter.server.service.TemplateFieldService;
 import org.metadatacenter.server.service.TemplateInstanceService;
@@ -37,6 +38,13 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
   protected static TemplateInstanceService<String, JsonNode> templateInstanceService;
   @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected static ValueConstraintService<String, JsonNode> valueConstraintService;
+  /**
+   * The authoritative reference check that field, element and template writes coordinate with. A server passes
+   * it to {@link ValueConstraintService#deleteValueConstraint} so a deletion and a referring write can not both
+   * succeed.
+   */
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
+  protected static ValueConstraintReferenceGuard valueConstraintReferenceGuard;
   @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected MongoDocumentStoreHealthCheck mongoHealthCheck;
   @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
@@ -57,21 +65,35 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
   }
 
   protected void initMongoServices(MongoClient mongoClientForDocuments, MongoConfig artifactServerConfig) {
+    // One guard spans the collections the referring writers use, so each write and each value-constraint
+    // deletion meet on the same reservations and stored documents.
+    valueConstraintReferenceGuard = new ValueConstraintReferenceGuard(
+        mongoClientForDocuments,
+        artifactServerConfig.getDatabaseName(),
+        new ValueConstraintReferenceGuard.Collections(
+            collectionName(artifactServerConfig, CedarResourceType.FIELD),
+            collectionName(artifactServerConfig, CedarResourceType.ELEMENT),
+            collectionName(artifactServerConfig, CedarResourceType.TEMPLATE),
+            collectionName(artifactServerConfig, CedarResourceType.VALUE_CONSTRAINT)));
+
     templateFieldService = new TemplateFieldServiceMongoDB(
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
-        collectionName(artifactServerConfig, CedarResourceType.FIELD));
+        collectionName(artifactServerConfig, CedarResourceType.FIELD),
+        valueConstraintReferenceGuard);
 
     templateElementService = new TemplateElementServiceMongoDB(
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
-        collectionName(artifactServerConfig, CedarResourceType.ELEMENT));
+        collectionName(artifactServerConfig, CedarResourceType.ELEMENT),
+        valueConstraintReferenceGuard);
 
     templateService = new TemplateServiceMongoDB(
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
         collectionName(artifactServerConfig, CedarResourceType.TEMPLATE),
-        collectionName(artifactServerConfig, CedarResourceType.INSTANCE));
+        collectionName(artifactServerConfig, CedarResourceType.INSTANCE),
+        valueConstraintReferenceGuard);
 
     templateInstanceService = new TemplateInstanceServiceMongoDB(
         mongoClientForDocuments,

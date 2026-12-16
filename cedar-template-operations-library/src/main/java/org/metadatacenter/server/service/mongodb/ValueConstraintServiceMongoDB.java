@@ -75,6 +75,11 @@ public class ValueConstraintServiceMongoDB extends GenericTemplateServiceMongoDB
   }
 
   @Override
+  public boolean hasSuccessor(String previousId) throws IOException {
+    return valueConstraintDao.hasSuccessor(previousId);
+  }
+
+  @Override
   public long count() {
     return valueConstraintDao.count();
   }
