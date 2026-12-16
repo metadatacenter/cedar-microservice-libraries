@@ -332,6 +332,20 @@ class ValueConstraintSearchIT {
     }
   }
 
+  @Test
+  void metadataMatchesArePermissionScopedAndDoNotImplyPossibleValues() throws Exception {
+    var types = List.of("value-constraint");
+    var owner = context(OWNER);
+    assertEquals(Set.of(SPECIMEN, SPECIMEN_DRAFT), ids(owner, "identifier", types));
+    // Only the descriptions contain this phrase. Only the published percentage has this version.
+    assertEquals(Set.copyOf(VALUE_CONSTRAINTS), ids(owner, "\"used by the specimen protocol\"", types));
+    assertEquals(Set.of(PERCENT), ids(owner, "\"1.3.3\"", types));
+    assertEquals(Set.of(), ids(owner, "[pv]=identifier", types));
+    var reader = context(READER);
+    assertEquals(Set.of(PERCENT), ids(reader, "\"used by the specimen protocol\"", types));
+    assertEquals(Set.of(), ids(reader, "\"1.2.2\"", types));
+  }
+
   /** The index holds graph metadata and permission facts for a constraint, and nothing of its rules. */
   @Test
   void theIndexedDocumentHoldsNoRuleContent() throws Exception {

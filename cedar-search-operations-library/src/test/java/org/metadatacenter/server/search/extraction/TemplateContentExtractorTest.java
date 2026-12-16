@@ -84,6 +84,22 @@ class TemplateContentExtractorTest {
     assertEquals(List.of("https://example.org/vs/one"), nodes.get(0).getValueSetURIs());
   }
 
+  @Test
+  void explicitAnswersInABoundFieldAreNotLegacyOwlValueSetReferences() throws Exception {
+    ObjectNode bound = field("field-bound", "Smoking status", null, false);
+    bound.putObject("_valueConstraintRef")
+        .put("id", "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001")
+        .put("version", "1.0.0");
+    bound.withObject("/_valueConstraints").putArray("classes").addObject()
+        .put("source", "LOCAL").put("prefLabel", "Former Smoker")
+        .put("type", "value").put("uri", "https://example.org/domain/1/codes/01");
+
+    List<TemplateNode> nodes = extractor.getTemplateNodes(bound, CedarResourceType.FIELD);
+    assertEquals(1, nodes.size());
+    assertEquals("Smoking status", nodes.get(0).getName());
+    assertEquals(List.of(), nodes.get(0).getValueSetURIs());
+  }
+
   /** An object typed as a value constraint is never a field or an element of the schema holding it. */
   @Test
   void anObjectTypedAsAValueConstraintIsNeverAFieldOrElementNode() throws Exception {
