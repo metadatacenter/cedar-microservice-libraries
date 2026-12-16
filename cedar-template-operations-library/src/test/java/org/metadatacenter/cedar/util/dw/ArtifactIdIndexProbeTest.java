@@ -63,6 +63,17 @@ public class ArtifactIdIndexProbeTest {
     assertEquals(List.of(COLLECTION), status.withoutIndex());
   }
 
+  @Test
+  void aUniqueCompoundOrPartialIndexDoesNotEnforceIdentifierUniqueness() {
+    Document compound = new Document("key", new Document("@id", 1).append("name", 1)).append("unique", true);
+    Document partial = new Document("key", new Document("@id", 1)).append("unique", true)
+        .append("partialFilterExpression", new Document("status", "draft"));
+
+    assertFalse(probeReturning(compound, partial).complete());
+    assertTrue(probeReturning(compound, new Document("key", new Document("@id", -1)).append("unique", true))
+        .complete());
+  }
+
   /** An unreachable store yields a reason rather than an exception, so no caller defends against one. */
   @Test
   public void anUnreadableStoreIsReportedAsUnknown()  {

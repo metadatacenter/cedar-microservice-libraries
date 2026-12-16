@@ -72,6 +72,18 @@ public class BlueprintDefaultRolesTest {
   }
 
   @Test
+  public void aNewTemplateCreatorMayUseConstraintsWithoutPrivilegedOverrides() throws Exception {
+    CedarUser user = provision(config(), "constraint-author", CedarSuperRole.NORMAL);
+    Assertions.assertTrue(user.has(CedarPermission.VALUE_CONSTRAINT_CREATE));
+    Assertions.assertTrue(user.has(CedarPermission.VALUE_CONSTRAINT_READ));
+    Assertions.assertTrue(user.has(CedarPermission.VALUE_CONSTRAINT_UPDATE));
+    Assertions.assertTrue(user.has(CedarPermission.VALUE_CONSTRAINT_DELETE));
+    Assertions.assertFalse(user.has(CedarPermission.READ_NOT_READABLE_NODE));
+    Assertions.assertFalse(user.has(CedarPermission.WRITE_NOT_WRITABLE_NODE));
+    Assertions.assertFalse(user.has(CedarPermission.WRITE_ARTIFACT_VERBATIM));
+  }
+
+  @Test
   public void aNormalAccountReceivesExactlyTheseRoles() throws Exception {
     List<CedarUserRole> roles =
         CedarUserUtil.getRolesForType(config().getBlueprintUserProfile(), CedarSuperRole.NORMAL);

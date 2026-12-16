@@ -9,11 +9,13 @@ import org.metadatacenter.server.service.TemplateElementService;
 import org.metadatacenter.server.service.TemplateFieldService;
 import org.metadatacenter.server.service.TemplateInstanceService;
 import org.metadatacenter.server.service.TemplateService;
+import org.metadatacenter.server.service.ValueConstraintService;
 import org.metadatacenter.server.service.mongodb.DiagnosticsServiceMongoDB;
 import org.metadatacenter.server.service.mongodb.TemplateElementServiceMongoDB;
 import org.metadatacenter.server.service.mongodb.TemplateFieldServiceMongoDB;
 import org.metadatacenter.server.service.mongodb.TemplateInstanceServiceMongoDB;
 import org.metadatacenter.server.service.mongodb.TemplateServiceMongoDB;
+import org.metadatacenter.server.service.mongodb.ValueConstraintServiceMongoDB;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,6 +36,8 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
   @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected static TemplateInstanceService<String, JsonNode> templateInstanceService;
   @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
+  protected static ValueConstraintService<String, JsonNode> valueConstraintService;
+  @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected MongoDocumentStoreHealthCheck mongoHealthCheck;
   @SuppressWarnings("NullAway.Init") // Set by run() before any server code reads it.
   protected ArtifactIdIndexHealthCheck artifactIdIndexHealthCheck;
@@ -43,7 +47,7 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
   private static final Logger logger = LoggerFactory.getLogger(CedarMicroserviceApplicationWithMongo.class);
   private static final long INDEX_PROBE_TIMEOUT_SECONDS = 5;
 
-  /** The collection the configuration names for a type; the packaged configuration names all four. */
+  /** The collection the configuration names for a type; the packaged configuration names all five. */
   private static String collectionName(MongoConfig config, CedarResourceType type) {
     String name = config.getMongoCollectionName(type);
     if (name == null) {
@@ -75,6 +79,12 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
         collectionName(artifactServerConfig, CedarResourceType.INSTANCE),
         collectionName(artifactServerConfig, CedarResourceType.TEMPLATE));
 
+    // Standalone value constraints live in a collection of their own, never in the field collection.
+    valueConstraintService = new ValueConstraintServiceMongoDB(
+        mongoClientForDocuments,
+        artifactServerConfig.getDatabaseName(),
+        collectionName(artifactServerConfig, CedarResourceType.VALUE_CONSTRAINT));
+
     mongoHealthCheck = new MongoDocumentStoreHealthCheck(
         new DiagnosticsServiceMongoDB(mongoClientForDocuments, artifactServerConfig.getDatabaseName()));
 
@@ -82,10 +92,11 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
         mongoClientForDocuments,
         artifactServerConfig.getDatabaseName(),
         List.of(
-            artifactServerConfig.getMongoCollectionName(CedarResourceType.FIELD),
-            artifactServerConfig.getMongoCollectionName(CedarResourceType.ELEMENT),
-            artifactServerConfig.getMongoCollectionName(CedarResourceType.TEMPLATE),
-            artifactServerConfig.getMongoCollectionName(CedarResourceType.INSTANCE)));
+            collectionName(artifactServerConfig, CedarResourceType.FIELD),
+            collectionName(artifactServerConfig, CedarResourceType.ELEMENT),
+            collectionName(artifactServerConfig, CedarResourceType.TEMPLATE),
+            collectionName(artifactServerConfig, CedarResourceType.INSTANCE),
+            collectionName(artifactServerConfig, CedarResourceType.VALUE_CONSTRAINT)));
     artifactIdIndexHealthCheck = new ArtifactIdIndexHealthCheck(artifactIdIndexProbe);
   }
 

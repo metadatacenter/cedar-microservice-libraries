@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
+import org.metadatacenter.model.ModelNodeNames;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.InfoField;
@@ -73,6 +74,22 @@ public class TemplateInstanceContentExtractor {
     this.extractionUtils = extractionUtils;
     this.templateContentExtractor = new TemplateContentExtractor();
     this.templateNodesCache = new ConcurrentHashMap<>();
+  }
+
+  /**
+   * A rebuild needs a matching stored definition before it can recreate a search hit. The
+   * definition's rules stay out of the search document. Only a confirmed absence is skippable.
+   */
+  public void verifyStoredConstraint(String id, CedarRequestContext requestContext) throws CedarProcessingException {
+    var body = extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext);
+    if (body.isEmpty()) {
+      throw new ArtifactContentMissingException(id);
+    }
+    JsonNode definition = body.get();
+    if (!id.equals(definition.path("@id").textValue())
+        || !ModelNodeNames.VALUE_CONSTRAINT_SCHEMA_ARTIFACT_TYPE_IRI.equals(definition.path("@type").textValue())) {
+      throw new CedarProcessingException("Expected a value constraint with identifier " + id);
+    }
   }
 
   /**

@@ -23,6 +23,12 @@ public class RegenerateInclusionSubgraphTask {
 
   private final static int BATCH_SIZE = 100;
 
+  /**
+   * The kinds whose documents include children. A field includes none, and a value constraint is never a
+   * container: a field that uses one depends on it by identity and version, which is not an inclusion.
+   */
+  static final List<CedarResourceType> INCLUDING_TYPES = List.of(CedarResourceType.TEMPLATE, CedarResourceType.ELEMENT);
+
   private final CedarConfig cedarConfig;
 
 
@@ -45,7 +51,7 @@ public class RegenerateInclusionSubgraphTask {
     FolderServiceSession folderSession = CedarDataServices.getInstance().getFolderServiceSession(cedarAdminRequestContext);
     InclusionSubgraphServiceSession inclusionSubgraphSession = CedarDataServices.getInstance().getInclusionSubgraphServiceSession(cedarAdminRequestContext);
 
-    List<CedarResourceType> resourceTypeList = new ArrayList<>(List.of(CedarResourceType.TEMPLATE, CedarResourceType.ELEMENT));
+    List<CedarResourceType> resourceTypeList = new ArrayList<>(INCLUDING_TYPES);
     ResourceVersionFilter version = ResourceVersionFilter.ALL;
     ResourcePublicationStatusFilter publicationStatus = ResourcePublicationStatusFilter.ALL;
     List<String> sortList = new ArrayList<>(List.of(QuerySortOptions.DEFAULT_SORT_FIELD.getName()));

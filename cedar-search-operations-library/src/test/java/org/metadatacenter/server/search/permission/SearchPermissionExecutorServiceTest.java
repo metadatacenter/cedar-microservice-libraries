@@ -135,6 +135,55 @@ class SearchPermissionExecutorServiceTest {
     verify(indexing, never()).removeDocumentFromIndex(any());
   }
 
+  /**
+   * A grant change on a value constraint re-projects its document like any other artifact. The document stays in
+   * the index, and nothing is re-extracted from the artifact server.
+   */
+  @Test
+  void aGrantChangeOnAValueConstraintReprojectsItsDocumentAndKeepsIt() throws Exception {
+    String resourceId = "https://repo.metadatacenter.orgx/value-constraints/specimen-codes";
+    var constraint = new org.metadatacenter.model.folderserver.basic.FolderServerValueConstraint();
+    constraint.setId(resourceId);
+    NodeIndexingService indexing = mock(NodeIndexingService.class);
+    FolderServiceSession folders = mock(FolderServiceSession.class);
+    when(folders.findResourceById(any())).thenReturn(constraint);
+
+    try (SearchPermissionExecutorService service = new SearchPermissionExecutorService(
+        mock(IndexUtils.class), mock(NodeSearchingService.class), indexing, folders,
+        mock(ResourcePermissionServiceSession.class), mock(CategoryServiceSession.class),
+        mock(CedarRequestContext.class))) {
+      service.handleEvent(new SearchPermissionQueueEvent(
+          resourceId, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED));
+    }
+
+    verify(indexing).updatePermissionProjection(org.mockito.ArgumentMatchers.eq(constraint), any(), any(), any());
+    verify(indexing, never()).removeDocumentFromIndex(any());
+    verify(indexing, never()).indexDocument(any(), any(), any(), any());
+  }
+
+  /**
+   * When the graph holds a resource this service cannot read, the lookup fails rather than answering "absent".
+   * The event must then fail and stay retryable, so the indexed document is never removed as if it were deleted.
+   */
+  @Test
+  void anUnreadableGraphResourceFailsTheEventInsteadOfRemovingItsDocument() throws Exception {
+    String resourceId = "https://repo.metadatacenter.orgx/future-kinds/unknown";
+    NodeIndexingService indexing = mock(NodeIndexingService.class);
+    FolderServiceSession folders = mock(FolderServiceSession.class);
+    when(folders.findResourceById(any())).thenThrow(new IllegalStateException("unreadable resource type"));
+
+    try (SearchPermissionExecutorService service = new SearchPermissionExecutorService(
+        mock(IndexUtils.class), mock(NodeSearchingService.class), indexing, folders,
+        mock(ResourcePermissionServiceSession.class), mock(CategoryServiceSession.class),
+        mock(CedarRequestContext.class))) {
+      assertThrows(Exception.class, () -> service.handleEvent(new SearchPermissionQueueEvent(
+          resourceId, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED)));
+    }
+
+    verify(indexing, never()).removeDocumentFromIndex(any());
+    verify(indexing, never()).updatePermissionProjection(any(), any(), any(), any());
+  }
+
   private static FileSystemResource resource(String id, CedarResourceType type) {
     FileSystemResource resource = mock(FileSystemResource.class);
     when(resource.getId()).thenReturn(id);

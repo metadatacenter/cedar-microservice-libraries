@@ -27,7 +27,8 @@ import org.jspecify.annotations.Nullable;
     @JsonSubTypes.Type(value = FolderServerFieldReport.class, name = CedarResourceType.Types.FIELD),
     @JsonSubTypes.Type(value = FolderServerElementReport.class, name = CedarResourceType.Types.ELEMENT),
     @JsonSubTypes.Type(value = FolderServerTemplateReport.class, name = CedarResourceType.Types.TEMPLATE),
-    @JsonSubTypes.Type(value = FolderServerInstanceReport.class, name = CedarResourceType.Types.INSTANCE)
+    @JsonSubTypes.Type(value = FolderServerInstanceReport.class, name = CedarResourceType.Types.INSTANCE),
+    @JsonSubTypes.Type(value = FolderServerValueConstraintReport.class, name = CedarResourceType.Types.VALUE_CONSTRAINT)
 })
 public abstract class FolderServerArtifactReport extends FolderServerArtifactCurrentUserReport {
 

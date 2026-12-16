@@ -58,6 +58,10 @@ public final class ArtifactReportUtil {
       resourceReport = FolderServerSchemaArtifactReport.fromResource(artifact);
       decorateResourceWithVersionHistory(folderSession, (FolderServerSchemaArtifactReport) resourceReport);
       decorateResourceWithNumberOfInstances(folderSession, (FolderServerTemplateReport)resourceReport);
+    } else if (artifact.getType() == CedarResourceType.VALUE_CONSTRAINT) {
+      // A value constraint has a version history like a field. Its uses are bindings, not instances.
+      resourceReport = FolderServerSchemaArtifactReport.fromResource(artifact);
+      decorateResourceWithVersionHistory(folderSession, (FolderServerSchemaArtifactReport) resourceReport);
     } else {
       throw new IllegalArgumentException("A " + artifact.getType() + " has no artifact report");
     }

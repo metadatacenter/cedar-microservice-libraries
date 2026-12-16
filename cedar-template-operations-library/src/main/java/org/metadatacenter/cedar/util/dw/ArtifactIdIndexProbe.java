@@ -94,7 +94,10 @@ public final class ArtifactIdIndexProbe {
         .listIndexes().into(new ArrayList<>());
     for (Document index : indexes) {
       Document key = index.get("key", Document.class);
-      if (key != null && key.containsKey(ID_FIELD) && index.getBoolean("unique", false)) {
+      // A compound key can repeat the same @id. A partial index can omit whole documents.
+      if (key != null && key.size() == 1 && key.get(ID_FIELD) instanceof Number direction
+          && Math.abs(direction.doubleValue()) == 1 && index.getBoolean("unique", false)
+          && !index.containsKey("partialFilterExpression")) {
         return true;
       }
     }

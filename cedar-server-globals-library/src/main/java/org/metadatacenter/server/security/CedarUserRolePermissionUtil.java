@@ -33,6 +33,10 @@ public abstract class CedarUserRolePermissionUtil {
     templateCreatorPermissions.add(CedarPermission.TEMPLATE_FIELD_READ.getPermissionName());
     templateCreatorPermissions.add(CedarPermission.TEMPLATE_FIELD_UPDATE.getPermissionName());
     templateCreatorPermissions.add(CedarPermission.TEMPLATE_FIELD_DELETE.getPermissionName());
+    templateCreatorPermissions.add(CedarPermission.VALUE_CONSTRAINT_CREATE.getPermissionName());
+    templateCreatorPermissions.add(CedarPermission.VALUE_CONSTRAINT_READ.getPermissionName());
+    templateCreatorPermissions.add(CedarPermission.VALUE_CONSTRAINT_UPDATE.getPermissionName());
+    templateCreatorPermissions.add(CedarPermission.VALUE_CONSTRAINT_DELETE.getPermissionName());
     templateCreatorPermissions.add(CedarPermission.TEMPLATE_ELEMENT_CREATE.getPermissionName());
     templateCreatorPermissions.add(CedarPermission.TEMPLATE_ELEMENT_READ.getPermissionName());
     templateCreatorPermissions.add(CedarPermission.TEMPLATE_ELEMENT_UPDATE.getPermissionName());

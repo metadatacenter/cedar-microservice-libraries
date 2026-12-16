@@ -9,6 +9,9 @@ import org.metadatacenter.artifacts.model.core.TemplateInstanceArtifact;
 import org.metadatacenter.artifacts.model.core.TemplateSchemaArtifact;
 import org.metadatacenter.artifacts.model.reader.JsonArtifactReader;
 import org.metadatacenter.artifacts.model.reader.YamlArtifactReader;
+import org.metadatacenter.artifacts.model.reader.JsonValueConstraintReader;
+import org.metadatacenter.artifacts.model.reader.YamlValueConstraintReader;
+import org.metadatacenter.artifacts.model.renderer.JsonValueConstraintRenderer;
 import org.metadatacenter.artifacts.model.renderer.JsonArtifactRenderer;
 import org.metadatacenter.artifacts.model.tools.YamlSerializer;
 import org.metadatacenter.model.CedarResourceType;
@@ -231,6 +234,8 @@ public final class ArtifactYamlTranscoder {
       case TEMPLATE -> renderer.renderTemplateSchemaArtifact(reader.readTemplateSchemaArtifact(yamlMap));
       case ELEMENT -> renderer.renderElementSchemaArtifact(reader.readElementSchemaArtifact(yamlMap));
       case FIELD -> renderer.renderFieldSchemaArtifact(reader.readFieldSchemaArtifact(yamlMap));
+      case VALUE_CONSTRAINT -> new JsonValueConstraintRenderer().renderValueConstraintArtifact(
+          new YamlValueConstraintReader(yamlMap.get("id") == null).readValueConstraintArtifact(yamlMap));
       case INSTANCE -> renderInstance(renderer, reader.readTemplateInstanceArtifact(yamlMap), templateResolver);
       default -> throw new IllegalArgumentException("YAML is not supported for resource type: " + resourceType);
     };
@@ -338,6 +343,7 @@ public final class ArtifactYamlTranscoder {
       case TEMPLATE -> reader.readTemplateSchemaArtifact(artifactNode);
       case ELEMENT -> reader.readElementSchemaArtifact(artifactNode);
       case FIELD -> reader.readFieldSchemaArtifact(artifactNode);
+      case VALUE_CONSTRAINT -> new JsonValueConstraintReader().readValueConstraintArtifact(artifactNode);
       case INSTANCE -> reader.readTemplateInstanceArtifact(artifactNode);
       default -> throw new IllegalArgumentException("YAML is not supported for resource type: " + resourceType);
     };

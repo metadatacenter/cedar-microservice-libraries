@@ -52,7 +52,7 @@ class Neo4JUserSessionVersionServiceTest {
   }
 
   @ParameterizedTest
-  @EnumSource(value = CedarResourceType.class, names = {"FIELD", "ELEMENT", "TEMPLATE"})
+  @EnumSource(value = CedarResourceType.class, names = {"FIELD", "ELEMENT", "TEMPLATE", "VALUE_CONSTRAINT"})
   void ownerCanVersionEveryVersionedArtifactType(CedarResourceType type) {
     FilesystemResourceWithCurrentUserPermissions<?> resource = resource(type, BiboStatus.DRAFT);
     owner("user-current");
@@ -152,7 +152,7 @@ class Neo4JUserSessionVersionServiceTest {
   }
 
   @ParameterizedTest
-  @EnumSource(value = CedarResourceType.class, names = {"FIELD", "ELEMENT", "TEMPLATE"})
+  @EnumSource(value = CedarResourceType.class, names = {"FIELD", "ELEMENT", "TEMPLATE", "VALUE_CONSTRAINT"})
   void successorLookupUsesTypedSchemaArtifactIdentity(CedarResourceType type) {
     FilesystemResourceWithCurrentUserPermissions<?> resource = resource(type, BiboStatus.DRAFT);
     noSuccessor();

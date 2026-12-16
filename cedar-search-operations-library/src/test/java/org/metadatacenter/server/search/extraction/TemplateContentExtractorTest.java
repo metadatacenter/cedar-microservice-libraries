@@ -64,6 +64,43 @@ class TemplateContentExtractorTest {
         nodes.stream().map(TemplateNode::getType).toList());
   }
 
+  /**
+   * A bound field names its value constraint by identity and version. The reference is not a child: the
+   * field remains the only node, and its searchable value sets come from the effective rules it stores.
+   */
+  @Test
+  void aBoundFieldIsOneFieldNodeAndItsBindingIsNotAChild() throws Exception {
+    String source = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+    ObjectNode bound = field("field-bound", "Specimen ID at collection", null, false, "https://example.org/vs/one");
+    bound.putObject("_valueConstraintRef").put("id", source).put("version", "1.2.2");
+    ObjectNode schema = MAPPER.createObjectNode();
+    schema.set("collection", bound);
+
+    List<TemplateNode> nodes = extractor.getTemplateNodes(schema);
+
+    assertEquals(1, nodes.size());
+    assertEquals("field-bound", nodes.get(0).getId());
+    assertEquals(CedarResourceType.FIELD, nodes.get(0).getType());
+    assertEquals(List.of("https://example.org/vs/one"), nodes.get(0).getValueSetURIs());
+  }
+
+  /** An object typed as a value constraint is never a field or an element of the schema holding it. */
+  @Test
+  void anObjectTypedAsAValueConstraintIsNeverAFieldOrElementNode() throws Exception {
+    ObjectNode constraint = MAPPER.createObjectNode();
+    constraint.put("@id", "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001");
+    constraint.put("@type", CedarResourceType.VALUE_CONSTRAINT.getAtType());
+    constraint.put("schema:name", "Specimen identifier");
+    constraint.putObject("_valueConstraints").put("datatype", "xsd:string");
+    ObjectNode schema = MAPPER.createObjectNode();
+    schema.set("constraint", constraint);
+    schema.set("diagnosis", field("field-1", "Diagnosis", null, false));
+
+    List<TemplateNode> nodes = extractor.getTemplateNodes(schema);
+
+    assertEquals(List.of("field-1"), nodes.stream().map(TemplateNode::getId).toList());
+  }
+
   @Test
   void wrapsStandaloneFieldAtStableFieldPath() throws Exception {
     ObjectNode standalone = field("standalone-id", "Standalone", null, false);

@@ -25,6 +25,7 @@ public abstract class GraphDbObjectBuilder {
       case ELEMENT -> new FolderServerElement();
       case FIELD -> new FolderServerField();
       case INSTANCE -> new FolderServerInstance();
+      case VALUE_CONSTRAINT -> new FolderServerValueConstraint();
       default -> null;
     };
   }

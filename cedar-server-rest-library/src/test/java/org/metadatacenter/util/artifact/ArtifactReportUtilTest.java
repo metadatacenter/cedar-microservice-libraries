@@ -47,12 +47,75 @@ class ArtifactReportUtilTest {
         Arguments.of((Supplier<FolderServerArtifact>) FolderServerField::new, FolderServerFieldReport.class),
         Arguments.of((Supplier<FolderServerArtifact>) FolderServerElement::new, FolderServerElementReport.class),
         Arguments.of((Supplier<FolderServerArtifact>) FolderServerTemplate::new, FolderServerTemplateReport.class),
-        Arguments.of((Supplier<FolderServerArtifact>) FolderServerInstance::new, FolderServerInstanceReport.class)
+        Arguments.of((Supplier<FolderServerArtifact>) FolderServerInstance::new, FolderServerInstanceReport.class),
+        Arguments.of((Supplier<FolderServerArtifact>) FolderServerValueConstraint::new,
+            FolderServerValueConstraintReport.class)
     );
   }
 
   static Stream<Supplier<FolderServerArtifact>> schemaArtifactTypes() {
-    return Stream.of(FolderServerField::new, FolderServerElement::new, FolderServerTemplate::new);
+    return Stream.of(FolderServerField::new, FolderServerElement::new, FolderServerTemplate::new,
+        FolderServerValueConstraint::new);
+  }
+
+  @Test
+  void aValueConstraintReportKeepsItsVersionAndStatusAndCountsNoInstances() {
+    FolderServerValueConstraint constraint = new FolderServerValueConstraint();
+    constraint.setId(VALUE_CONSTRAINT_ID);
+    constraint.setName("Specimen identifier");
+    constraint.setVersion("1.2.2");
+    constraint.setPublicationStatus(org.metadatacenter.model.BiboStatus.PUBLISHED.getValue());
+    stubEmptyDecorations();
+
+    FolderServerValueConstraintReport report = (FolderServerValueConstraintReport) report(constraint);
+
+    assertEquals(org.metadatacenter.model.ResourceVersion.forValue("1.2.2"), report.getVersion());
+    assertEquals(org.metadatacenter.model.BiboStatus.PUBLISHED, report.getPublicationStatus());
+    assertInstanceOf(org.metadatacenter.id.CedarValueConstraintId.class, report.getResourceId());
+    verify(folderSession, never()).getNumberOfInstances(any());
+  }
+
+  /**
+   * An earlier revision the caller cannot read stays in the value constraint's history as its identity
+   * and type alone. The readable revision keeps its full extract.
+   */
+  @Test
+  void anUnreadableValueConstraintRevisionKeepsOnlyItsIdentityAndType() {
+    FolderServerValueConstraint constraint = new FolderServerValueConstraint();
+    constraint.setId(VALUE_CONSTRAINT_ID);
+    FolderServerValueConstraintExtract hidden = valueConstraintExtract("vc-v1", "Private first revision");
+    FolderServerValueConstraintExtract visible = valueConstraintExtract("vc-v2", "Shared second revision");
+    when(folderSession.getVersionHistory(any())).thenReturn(List.of(hidden, visible));
+    when(folderSession.getVersionHistoryWithPermission(any())).thenReturn(List.of(visible));
+    when(categorySession.getAttachedCategoryPaths(any())).thenReturn(List.of());
+
+    List<FolderServerArtifactExtract> versions = report(constraint).getVersions();
+
+    FolderServerValueConstraintExtract redacted = assertInstanceOf(FolderServerValueConstraintExtract.class,
+        versions.get(0));
+    assertEquals("vc-v1", redacted.getId());
+    assertEquals(CedarResourceType.VALUE_CONSTRAINT, redacted.getType());
+    assertFalse(redacted.isActiveUserCanRead());
+    assertNull(redacted.getName());
+    assertSame(visible, versions.get(1));
+  }
+
+  @Test
+  void aFolderHasNoArtifactReport() {
+    FolderServerArtifact notAnArtifact = mock(FolderServerArtifact.class);
+    when(notAnArtifact.getType()).thenReturn(CedarResourceType.FOLDER);
+
+    assertThrows(IllegalArgumentException.class, () -> report(notAnArtifact));
+  }
+
+  private static final String VALUE_CONSTRAINT_ID =
+      "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+
+  private static FolderServerValueConstraintExtract valueConstraintExtract(String id, String name) {
+    FolderServerValueConstraintExtract extract = new FolderServerValueConstraintExtract();
+    extract.setId(id);
+    extract.setName(name);
+    return extract;
   }
 
   @ParameterizedTest

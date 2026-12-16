@@ -386,6 +386,29 @@ class TemplateInstanceContentExtractorTest {
         extractor.generateValueSetsURIs(resource(CedarResourceType.FIELD, "field-1"), requestContext));
   }
 
+  @Test
+  void rebuildingAConstraintRequiresTheRightDocumentAndDistinguishesOutages() throws Exception {
+    String id = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+    var definition = MAPPER.createObjectNode().put("@id", id)
+        .put("@type", "https://schema.metadatacenter.org/core/ValueConstraint");
+    var outage = new CedarProcessingException("artifact store offline");
+    when(extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.empty())
+        .thenReturn(Optional.of(definition.deepCopy().put("@id", id + "2")))
+        .thenReturn(Optional.of(definition.deepCopy().put("@type", "TemplateField")))
+        .thenThrow(outage)
+        .thenReturn(Optional.of(definition));
+
+    assertThrows(ArtifactContentMissingException.class, () -> extractor.verifyStoredConstraint(id, requestContext));
+    for (int i = 0; i < 2; i++) {
+      var mismatch = assertThrows(CedarProcessingException.class,
+          () -> extractor.verifyStoredConstraint(id, requestContext));
+      assertEquals(CedarProcessingException.class, mismatch.getClass());
+    }
+    assertEquals(outage, assertThrows(CedarProcessingException.class, () -> extractor.verifyStoredConstraint(id, requestContext)));
+    extractor.verifyStoredConstraint(id, requestContext);
+  }
+
   /**
    * A rebuild of the index is the exception: it leaves an artifact without a document out, rather than
    * recreate a search entry for an artifact nothing can read.

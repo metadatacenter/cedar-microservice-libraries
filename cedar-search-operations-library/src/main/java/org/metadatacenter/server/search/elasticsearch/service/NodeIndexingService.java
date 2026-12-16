@@ -192,6 +192,11 @@ public class NodeIndexingService extends AbstractIndexingService {
     } else if (node.getType() == CedarResourceType.INSTANCE || node.getType() == CedarResourceType.TEMPLATE
         || node.getType() == CedarResourceType.ELEMENT) {
       ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
+    } else if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
+      if (isIndexRegenerationTask) {
+        instanceContentExtractor.verifyStoredConstraint(node.getId(), requestContext);
+      }
+      ir.setInfoFields(null);
     }
     return ir;
   }

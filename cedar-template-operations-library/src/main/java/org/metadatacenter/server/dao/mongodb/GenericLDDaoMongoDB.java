@@ -158,7 +158,15 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
     if ((id == null) || (id.length() == 0)) {
       throw new IllegalArgumentException();
     }
-    Document doc = entityCollection.find(eq("@id", id)).first();
+    return findFirstWithRevision(eq("@id", id));
+  }
+
+  /**
+   * The first stored document the filter matches, in its public form and with its storage revision, or null
+   * when none matches. A typed store narrows a lookup by identifier with further conditions through this.
+   */
+  @Nullable ArtifactWithRevision<JsonNode> findFirstWithRevision(Bson filter) throws IOException {
+    Document doc = entityCollection.find(filter).first();
     if (doc == null) {
       return null;
     }

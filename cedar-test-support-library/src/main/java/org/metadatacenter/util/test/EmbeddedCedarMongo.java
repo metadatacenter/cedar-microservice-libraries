@@ -42,7 +42,7 @@ public final class EmbeddedCedarMongo {
    * artifactServer-initDB task and in Docker by the Mongo image's create-indices.js.
    */
   public static final List<String> ARTIFACT_COLLECTIONS =
-      List.of("template-fields", "template-elements", "templates", "template-instances");
+      List.of("template-fields", "template-elements", "templates", "template-instances", "value-constraints");
 
   private static final int START_ATTEMPTS = 3;
 
