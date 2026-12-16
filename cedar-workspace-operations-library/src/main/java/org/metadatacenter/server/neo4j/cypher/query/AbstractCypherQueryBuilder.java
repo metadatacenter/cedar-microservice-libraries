@@ -100,6 +100,9 @@ public abstract class AbstractCypherQueryBuilder {
       }
     }
     if (newNode instanceof FolderServerArtifact newResource) {
+      if (newResource.getDerivedFrom() != null) {
+        sb.append(buildCreateAssignment(NodeProperty.DERIVED_FROM)).append(",");
+      }
       if (newResource.getIdentifier() != null) {
         sb.append(buildCreateAssignment(NodeProperty.IDENTIFIER)).append(",");
       }
@@ -113,9 +116,6 @@ public abstract class AbstractCypherQueryBuilder {
       }
       if (newResource.getPublicationStatus() != null) {
         sb.append(buildCreateAssignment(NodeProperty.PUBLICATION_STATUS, ParameterPlaceholder.PUBLICATION_STATUS)).append(",");
-      }
-      if (newResource.getDerivedFrom() != null) {
-        sb.append(buildCreateAssignment(NodeProperty.DERIVED_FROM)).append(",");
       }
       if (newResource.getPreviousVersion() != null) {
         sb.append(buildCreateAssignment(NodeProperty.PREVIOUS_VERSION, ParameterPlaceholder.PREVIOUS_VERSION)).append(",");

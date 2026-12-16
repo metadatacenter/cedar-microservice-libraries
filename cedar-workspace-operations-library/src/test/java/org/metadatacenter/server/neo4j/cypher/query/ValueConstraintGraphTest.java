@@ -7,12 +7,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.metadatacenter.id.CedarCategoryId;
 import org.metadatacenter.id.CedarFolderId;
+import org.metadatacenter.id.CedarTemplateId;
+import org.metadatacenter.id.CedarUntypedArtifactId;
 import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.id.CedarValueConstraintId;
 import org.metadatacenter.model.BiboStatus;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerField;
+import org.metadatacenter.model.folderserver.basic.FolderServerInstance;
 import org.metadatacenter.model.folderserver.basic.FolderServerSchemaArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.model.folderserver.basic.FolderServerValueConstraint;
@@ -128,6 +131,24 @@ class ValueConstraintGraphTest {
     assertEquals(1L, count("MATCH (:Folder {_id: $folder})-[:CONTAINS]->(:ValueConstraint {_id: $id}) RETURN count(*)",
         Map.of("folder", FOLDER, "id", CONSTRAINT)));
     assertEquals(0L, count("MATCH (n:Field {_id: $id}) RETURN count(n)", Map.of("id", CONSTRAINT)));
+  }
+
+  @Test
+  void restoringAnInstanceRetainsItsProvenanceEvenWhenTheSourceWasNotExported() {
+    String original = BASE + "template-instances/original";
+    FolderServerInstance instance = new FolderServerInstance();
+    instance.setId(BASE + "template-instances/copy");
+    instance.setName("Copy");
+    instance.setDescription("A derived instance");
+    instance.setCreatedByTotal(CedarUserId.build(OWNER));
+    instance.setIsBasedOn(CedarTemplateId.build(BASE + "templates/schema"));
+    instance.setDerivedFrom(CedarUntypedArtifactId.build(original));
+    var restore = new CypherQueryWithParameters(
+        CypherQueryBuilderArtifact.createResourceWithoutParent(instance),
+        CypherParamBuilderArtifact.createArtifact(instance, CedarFolderId.build(FOLDER)));
+    assertEquals(1, records(restore.getRunnableQuery(), restore.getParameterMap()).size());
+    Node result = single("MATCH (n {_id: $id}) RETURN n", Map.of("id", instance.getId())).get("n").asNode();
+    assertEquals(original, result.get("pav_derivedFrom").asString());
   }
 
   @Test
