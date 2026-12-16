@@ -79,7 +79,7 @@ import static org.mockito.Mockito.withSettings;
  */
 @EnabledIfSystemProperty(named = "vc.plan", matches = ".+")
 @Tag("integration")
-class ValueConstraintSearchProbe {
+class ValueConstraintSearchProbeIT {
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String OWNER = "https://metadatacenter.org/users/vc-owner";
   private static final String REPO = "https://repo.metadatacenter.orgx/";
@@ -214,7 +214,7 @@ class ValueConstraintSearchProbe {
   private static Index build(RestHighLevelClient client, Corpus corpus, Mode mode, List<String> created)
       throws Exception {
     String name = "cedar-vc-probe-" + UUID.randomUUID();
-    try (var input = ValueConstraintSearchProbe.class.getResourceAsStream("/cedar-search.json")) {
+    try (var input = ValueConstraintSearchProbeIT.class.getResourceAsStream("/cedar-search.json")) {
       assertNotNull(input);
       var mapping = JSON.readTree(input);
       ((ObjectNode) mapping.at("/settings/index")).put("number_of_shards", 1)

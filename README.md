@@ -14,7 +14,7 @@ After subscribing, send messages to cedar-developers at lists.stanford.edu.
 ## Value constraint search comparison
 
 The regular OpenSearch integration suite checks metadata, resource type, version, permission changes,
-paging and counts. The optional [ValueConstraintSearchProbe](cedar-search-operations-library/src/test/java/org/metadatacenter/server/search/elasticsearch/service/ValueConstraintSearchProbe.java)
+paging and counts. The optional [ValueConstraintSearchProbeIT](cedar-search-operations-library/src/test/java/org/metadatacenter/server/search/elasticsearch/service/ValueConstraintSearchProbeIT.java)
 asks how expensive it would be to find a constraint by its explicitly listed answers.
 Only the test writes these projections. It does not activate possible-value search for this resource.
 
@@ -26,7 +26,7 @@ Run from this repository after installing its dependencies. For a cluster on por
 ```bash
 CEDAR_OPENSEARCH_HOST=127.0.0.1 CEDAR_OPENSEARCH_REST_PORT=19320 \
 ./mvnw -pl cedar-search-operations-library -Popensearch-it \
-  -Dit.test=ValueConstraintSearchProbe -Dvc.plan=/absolute/path/to/plan.json \
+  -Dit.test=ValueConstraintSearchProbeIT -Dvc.plan=/absolute/path/to/plan.json \
   -Dvc.rounds=150 -Djacoco.skip=true verify
 ```
 
