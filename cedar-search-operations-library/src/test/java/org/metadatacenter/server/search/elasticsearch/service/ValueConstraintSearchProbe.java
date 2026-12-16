@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.http.HttpHost;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.metadatacenter.config.CedarConfig;
@@ -77,6 +78,7 @@ import static org.mockito.Mockito.withSettings;
  * Use a disposable loopback cluster, see the repository README for the invocation and limits.
  */
 @EnabledIfSystemProperty(named = "vc.plan", matches = ".+")
+@Tag("integration")
 class ValueConstraintSearchProbe {
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String OWNER = "https://metadatacenter.org/users/vc-owner";
