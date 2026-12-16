@@ -136,6 +136,17 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     } catch (UncertainReferenceException e) {
       throw new IllegalArgumentException(e.getMessage(), e);
     }
+    // A successor also depends on its predecessor. Reserve the predecessor together with any
+    // field references, then recheck its published version under that reservation below.
+    if (referrer == Referrer.VALUE_CONSTRAINT && body.hasNonNull(ValueConstraintDaoMongoDB.PREVIOUS_VERSION)) {
+      String previous = body.path(ValueConstraintDaoMongoDB.PREVIOUS_VERSION).asText();
+      var stored = valueConstraints.findWithRevision(previous);
+      if (stored == null) {
+        throw new ArtifactRevisionConflictException(previous);
+      }
+      references = new java.util.LinkedHashSet<>(references);
+      references.add(new Reference(previous, stored.content().path("pav:version").asText(null)));
+    }
     if (references.isEmpty()) {
       return write.run();
     }
@@ -296,6 +307,11 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
         }
         if (System.nanoTime() > deadline) {
           throw new IOException("The reference check exceeded " + limits.maxTime());
+        }
+        if (referrer == Referrer.VALUE_CONSTRAINT
+            && valueConstraintId.equals(document.get(ValueConstraintDaoMongoDB.PREVIOUS_VERSION))) {
+          count++;
+          continue;
         }
         try {
           for (Reference reference : ValueConstraintReferences.collect(document, limits.bounds())) {

@@ -182,8 +182,10 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
     Bson revisionFilter = expectedRevision == 0L
         ? Filters.exists(INTERNAL_REVISION_FIELD, false)
         : eq(INTERNAL_REVISION_FIELD, expectedRevision);
+    // A retry can take over an interrupted scan. The old attempt can neither delete the
+    // document nor clear the new fence because both operations require its original token.
     long fenced = entityCollection.updateOne(
-        and(eq(LinkedData.ID, id), revisionFilter, Filters.exists(TemplateReferenceGuard.DELETION_TOKEN, false)),
+        and(eq(LinkedData.ID, id), revisionFilter),
         set(TemplateReferenceGuard.DELETION_TOKEN, token)).getMatchedCount();
     if (fenced != 1) {
       if (!exists(id)) {

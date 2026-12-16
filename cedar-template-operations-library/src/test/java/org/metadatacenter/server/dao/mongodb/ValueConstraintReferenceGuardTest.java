@@ -263,6 +263,39 @@ class ValueConstraintReferenceGuardTest {
     assertEquals(1L, guard.usage(TEXT_ID).fields());
   }
 
+  @Test
+  void predecessorIsProtectedBothWhileInFlightAndAfterTheSuccessorIsStored() throws Exception {
+    var successor = Map.<String, Object>of("@id", newId("value-constraints"), "pav:previousVersion", TEXT_ID);
+    guard.write(Referrer.VALUE_CONSTRAINT, json(successor), -1L, () -> {
+      assertThrows(ValueConstraintReferencedException.class, () -> dao.delete(TEXT_ID, 1L, guard));
+      return insert(collections.valueConstraints(), successor);
+    });
+    assertEquals(0L, reservations().countDocuments());
+    assertThrows(ValueConstraintReferencedException.class, () -> dao.delete(TEXT_ID, 1L, guard));
+    assertTrue(dao.exists(TEXT_ID));
+  }
+
+  @Test
+  void aSuccessorThatLostTheRaceToADeletionNeverWrites() throws Exception {
+    var successor = Map.<String, Object>of("@id", newId("value-constraints"), "pav:previousVersion", TEXT_ID);
+    dao.delete(TEXT_ID, 1L, id -> {
+      assertThrows(ArtifactRevisionConflictException.class, () -> guard.write(Referrer.VALUE_CONSTRAINT,
+          json(successor), -1L, () -> insert(collections.valueConstraints(), successor)));
+      return guard.countReferences(id);
+    });
+    assertFalse(dao.exists(TEXT_ID));
+    assertFalse(dao.exists((String) successor.get("@id")));
+  }
+
+  @Test
+  void aRetryCanTakeOverAnInterruptedDeletionButMustStillCheckReferences() throws Exception {
+    raw(collections.valueConstraints()).updateOne(new Document("@id", TEXT_ID),
+        new Document("$set", new Document(TemplateReferenceGuard.DELETION_TOKEN, "abandoned")));
+    insert(collections.fields(), withId(binding(TEXT_ID, TEXT_VERSION), newId("template-fields")));
+    assertThrows(ValueConstraintReferencedException.class, () -> dao.delete(TEXT_ID, 1L, guard));
+    assertNotNull(dao.findPublishedRevision(TEXT_ID, TEXT_VERSION));
+  }
+
   /** A write that starts while the deletion is fenced is refused before it writes. */
   @Test
   void aWriteDuringTheFenceIsRefused() throws Exception {
