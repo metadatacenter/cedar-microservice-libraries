@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -219,7 +220,7 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
   @Override
   public long countReferences(String valueConstraintId) throws IOException {
     try {
-      if (referrers.get(Referrer.VALUE_CONSTRAINT).find(and(eq(LinkedData.ID, valueConstraintId),
+      if (collectionFor(Referrer.VALUE_CONSTRAINT).find(and(eq(LinkedData.ID, valueConstraintId),
           exists(TemplateReferenceGuard.DELETION_TOKEN, true))).first() == null) {
         throw new IOException("The value constraint revision is not fenced for deletion: " + valueConstraintId);
       }
@@ -238,13 +239,12 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     try {
       // Reservations first: a writer removes its reservation only after its document is visible.
       long pending = openReservations(valueConstraintId, deadline);
-      Map<Referrer, Long> counts = new EnumMap<>(Referrer.class);
       long[] scanned = {0L};
-      for (Referrer referrer : Referrer.values()) {
-        counts.put(referrer, countStored(referrer, valueConstraintId, deadline, scanned));
-      }
-      return new ValueConstraintUsage(counts.get(Referrer.FIELD), counts.get(Referrer.ELEMENT),
-          counts.get(Referrer.TEMPLATE), counts.get(Referrer.VALUE_CONSTRAINT), pending);
+      long fieldCount = countStored(Referrer.FIELD, valueConstraintId, deadline, scanned);
+      long elementCount = countStored(Referrer.ELEMENT, valueConstraintId, deadline, scanned);
+      long templateCount = countStored(Referrer.TEMPLATE, valueConstraintId, deadline, scanned);
+      long valueConstraintCount = countStored(Referrer.VALUE_CONSTRAINT, valueConstraintId, deadline, scanned);
+      return new ValueConstraintUsage(fieldCount, elementCount, templateCount, valueConstraintCount, pending);
     } catch (MongoException e) {
       throw new IOException("The authoritative reference check is unavailable", e);
     }
@@ -333,7 +333,7 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
           if (matchedTargets != null) {
             String validSourceId = requireValidReferrerId(rawId, referrer, maxIdLength);
             for (String targetId : matchedTargets) {
-              if (referencesByTarget.get(targetId).add(validSourceId)) {
+              if (Objects.requireNonNull(referencesByTarget.get(targetId)).add(validSourceId)) {
                 if (++totalResultEntries[0] > maxResultEntries) {
                   throw new IOException("The deletion reference check exceeded " + maxResultEntries + " entries");
                 }
@@ -536,7 +536,7 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
   private void scanStored(Referrer referrer, Bson scope, long deadline, long[] scanned,
                           StoredDocumentConsumer consumer) throws IOException {
     long remainingMillis = remainingMillis(deadline);
-    try (MongoCursor<Document> cursor = referrers.get(referrer).find(scope).batchSize(limits.batchSize())
+    try (MongoCursor<Document> cursor = collectionFor(referrer).find(scope).batchSize(limits.batchSize())
         .maxTime(remainingMillis, TimeUnit.MILLISECONDS).iterator()) {
       while (cursor.hasNext()) {
         Document document = cursor.next();
@@ -589,6 +589,10 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
       }
     });
     return count[0];
+  }
+
+  private MongoCollection<Document> collectionFor(Referrer referrer) {
+    return Objects.requireNonNull(referrers.get(referrer), "Missing collection for referrer " + referrer);
   }
 
   private long remainingMillis(long deadline) throws IOException {

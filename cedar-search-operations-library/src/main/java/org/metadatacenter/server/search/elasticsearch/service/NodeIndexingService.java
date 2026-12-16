@@ -196,7 +196,7 @@ public class NodeIndexingService extends AbstractIndexingService {
       if (isIndexRegenerationTask) {
         instanceContentExtractor.verifyStoredConstraint(node.getId(), requestContext);
       }
-      ir.setInfoFields(null);
+      // Value constraint definitions stay out of infoFields; leave it unset as for folders.
     }
     return ir;
   }
