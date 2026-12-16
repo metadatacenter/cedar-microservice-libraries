@@ -314,7 +314,8 @@ class ValueConstraintConcurrencyTest {
     List<String> editWinners = race(edits).stream().filter(Objects::nonNull).toList();
     assertEquals(1, editWinners.size());
     assertEquals(2L, vcDao.getRevision(id));
-    assertEquals(editWinners.get(0), vcDao.find(id).path("schema:name").asText());
+    assertEquals(editWinners.get(0),
+        Objects.requireNonNull(vcDao.find(id), "the winning edit disappeared").path("schema:name").asText());
 
     // Phase 2: one publish competes against several draft edits at revision 2.
     List<Callable<String>> updates = new ArrayList<>();
@@ -380,7 +381,8 @@ class ValueConstraintConcurrencyTest {
 
     assertTrue(vcDao.exists(id));
     assertEquals(2L, vcDao.getRevision(id));
-    assertEquals("concurrent-edit", vcDao.find(id).path("schema:name").asText());
+    assertEquals("concurrent-edit",
+        Objects.requireNonNull(vcDao.find(id), "the winning edit disappeared").path("schema:name").asText());
     assertUnfenced(id);
   }
 
