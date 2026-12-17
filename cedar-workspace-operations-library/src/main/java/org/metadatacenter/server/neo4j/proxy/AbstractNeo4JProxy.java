@@ -438,6 +438,12 @@ public abstract class AbstractNeo4JProxy {
   protected <T extends CedarResource> @Nullable T executeReadGetOne(CypherQuery q, Class<T> type) {
     try (Session session = driver.session()) {
       org.neo4j.driver.Record record = executeQueryGetRecord(session, q);
+      // A concurrent delete can remove the matched node before Neo4j reads its properties.
+      // Recheck an empty resource in a fresh transaction. Only a missing row means absence.
+      // A persistent empty node or an unknown resource type still fails deserialization.
+      if (type == FileSystemResource.class && record != null && record.get(0).asNode().size() == 0) {
+        record = executeQueryGetRecord(session, q);
+      }
       return extractClassFromRecord(record, type);
     } catch (ClientException ex) {
       reportQueryError(ex, q);
