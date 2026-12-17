@@ -72,11 +72,6 @@
       <artifactId>jakarta.servlet-api</artifactId>
     </dependency>
 
-    <dependency>
-      <groupId>org.slf4j</groupId>
-      <artifactId>slf4j-api</artifactId>
-    </dependency>
-
     <!-- No class here references commons-codec. Modules that depend on this library import it,
          and cedar-auth-operations-library reaches it by no other route. -->
     <dependency>
