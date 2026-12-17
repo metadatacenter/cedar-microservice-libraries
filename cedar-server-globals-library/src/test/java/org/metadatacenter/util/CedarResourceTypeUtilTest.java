@@ -58,7 +58,8 @@ class CedarResourceTypeUtilTest {
    */
   @Test
   void theVersioningSelectorVocabularyIsUnchanged() {
-    assertEquals(List.of("element", "template"), CedarResourceTypeUtil.getValidResourceTypeValuesForVersioning());
+    assertEquals(List.of("field", "element", "template", "value-constraint"),
+        CedarResourceTypeUtil.getValidResourceTypeValuesForVersioning());
   }
 
   @Test

@@ -61,7 +61,12 @@ public final class ArtifactServiceClient {
 
   public ClassicHttpResponse delete(String url, CedarRequestContext context, @Nullable String ifMatch)
       throws CedarProcessingException {
-    return execute(url, Request.delete(url), Method.DELETE, ifMatch, context, HttpTimeouts.INTERACTIVE);
+    return delete(url, context, ifMatch, HttpTimeouts.INTERACTIVE);
+  }
+
+  public ClassicHttpResponse delete(String url, CedarRequestContext context, @Nullable String ifMatch,
+                                    HttpTimeouts timeouts) throws CedarProcessingException {
+    return execute(url, Request.delete(url), Method.DELETE, ifMatch, context, timeouts);
   }
 
   /**

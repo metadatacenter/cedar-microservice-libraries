@@ -23,14 +23,19 @@ import org.metadatacenter.server.dao.ValueConstraintReferenceCheck;
 import org.metadatacenter.server.dao.ValueConstraintReferencedException;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
+import static com.mongodb.client.model.Filters.lt;
 import static com.mongodb.client.model.Filters.ne;
+import static com.mongodb.client.model.Filters.or;
 import static com.mongodb.client.model.Filters.type;
+import static com.mongodb.client.model.Updates.combine;
 import static com.mongodb.client.model.Updates.set;
 import static com.mongodb.client.model.Updates.unset;
 
@@ -55,6 +60,9 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
    * does {@code pav:version} and {@code bibo:status}, which this store already queries by those names.
    */
   public static final String PREVIOUS_VERSION = "pav:previousVersion";
+
+  /** Lease beyond the 5-minute reference scan so an unclean crash cannot brick a published revision forever. */
+  static final Duration DELETION_FENCE_LEASE = Duration.ofMinutes(10);
 
   private final MongoClient mongoClient;
   private final String dbName;
@@ -157,7 +165,8 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
         eq(LinkedData.TYPE, ValueConstraintDocuments.TYPE_IRI),
         eq(ModelNodeNames.PAV_VERSION, version),
         eq(ModelNodeNames.BIBO_STATUS, BiboStatus.PUBLISHED.getValue()),
-        Filters.exists(TemplateReferenceGuard.DELETION_TOKEN, false));
+        or(Filters.exists(TemplateReferenceGuard.DELETION_TOKEN, false),
+            lt(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT, new Date())));
     return findFirstWithRevision(exactPublishedRevision);
   }
 
@@ -184,9 +193,11 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
         : eq(INTERNAL_REVISION_FIELD, expectedRevision);
     // A retry can take over an interrupted scan. The old attempt can neither delete the
     // document nor clear the new fence because both operations require its original token.
+    Date fenceExpiry = new Date(System.currentTimeMillis() + DELETION_FENCE_LEASE.toMillis());
     long fenced = entityCollection.updateOne(
         and(eq(LinkedData.ID, id), revisionFilter),
-        set(TemplateReferenceGuard.DELETION_TOKEN, token)).getMatchedCount();
+        combine(set(TemplateReferenceGuard.DELETION_TOKEN, token),
+            set(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT, fenceExpiry))).getMatchedCount();
     if (fenced != 1) {
       if (!exists(id)) {
         throw new ArtifactServerResourceNotFoundException();
@@ -200,7 +211,7 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
       deleteMatching(id, expectedRevision, eq(TemplateReferenceGuard.DELETION_TOKEN, token));
     } finally {
       entityCollection.updateOne(and(eq(LinkedData.ID, id), eq(TemplateReferenceGuard.DELETION_TOKEN, token)),
-          unset(TemplateReferenceGuard.DELETION_TOKEN));
+          combine(unset(TemplateReferenceGuard.DELETION_TOKEN), unset(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT)));
     }
   }
 

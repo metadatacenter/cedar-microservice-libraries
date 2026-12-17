@@ -79,6 +79,7 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
     Map<String, Object> elementMap = JsonMapper.STRICT_MAPPER.convertValue(fixedElement, Map.class);
     Document elementDoc = new Document(elementMap);
     elementDoc.remove(TemplateReferenceGuard.DELETION_TOKEN);
+    elementDoc.remove(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT);
     elementDoc.put(INTERNAL_REVISION_FIELD, nextIncarnationRevision(String.valueOf(elementDoc.get("@id"))));
     try {
       entityCollection.insertOne(elementDoc);
@@ -217,6 +218,7 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
     Map<String, Object> contentMap = JsonMapper.STRICT_MAPPER.convertValue(content, Map.class);
     Document contentDocument = new Document(contentMap);
     contentDocument.remove(TemplateReferenceGuard.DELETION_TOKEN);
+    contentDocument.remove(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT);
     long replacementRevision = Math.addExact(expectedRevision, 1L);
     rememberRevision(id, replacementRevision);
     contentDocument.put(INTERNAL_REVISION_FIELD, replacementRevision);
@@ -258,6 +260,7 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
     Document publicDocument = new Document(storedDocument);
     publicDocument.remove(INTERNAL_REVISION_FIELD);
     publicDocument.remove(TemplateReferenceGuard.DELETION_TOKEN);
+    publicDocument.remove(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT);
     return jsonUtils.fixMongoDB(JsonMapper.STRICT_MAPPER.readTree(publicDocument.toJson(PUBLIC_JSON)),
         FixMongoDirection.READ_FROM_MONGO);
   }

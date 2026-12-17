@@ -393,13 +393,18 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     }
   }
 
+  private static final long WRITE_RESERVATION_LEASE_MILLIS = Duration.ofMinutes(30).toMillis();
+
   private void reserve(String operation, Referrer referrer, @Nullable String referrerId, long expectedRevision,
                        Set<Reference> references) {
     List<String> ids = references.stream().map(Reference::id).distinct().toList();
+    Date now = new Date();
+    Date expiresAt = new Date(now.getTime() + WRITE_RESERVATION_LEASE_MILLIS);
     try {
       reservations.insertOne(new Document("_id", operation).append("valueConstraintIds", ids)
           .append("referrer", referrer.name()).append("referrerId", referrerId)
-          .append("expectedRevision", expectedRevision).append("createdAt", new Date()));
+          .append("expectedRevision", expectedRevision).append("createdAt", now)
+          .append("expiresAt", expiresAt));
     } catch (RuntimeException e) {
       // The write never runs. Remove a reservation that may have landed despite the failure.
       release(operation);
@@ -495,6 +500,9 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
    */
   private boolean cannotCommit(Document reservation, long deadline) throws IOException {
     if (Boolean.TRUE.equals(reservation.get("settled"))) {
+      return true;
+    }
+    if (reservation.get("expiresAt") instanceof Date expiresAt && expiresAt.before(new Date())) {
       return true;
     }
     Object expectedObj = reservation.get("expectedRevision");

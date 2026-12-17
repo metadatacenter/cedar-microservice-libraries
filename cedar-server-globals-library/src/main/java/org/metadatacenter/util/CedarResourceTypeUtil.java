@@ -36,8 +36,10 @@ public class CedarResourceTypeUtil {
     }
 
     validVersioningTypeValuesList = new ArrayList<>();
+    validVersioningTypeValuesList.add(CedarResourceType.FIELD.getValue());
     validVersioningTypeValuesList.add(CedarResourceType.ELEMENT.getValue());
     validVersioningTypeValuesList.add(CedarResourceType.TEMPLATE.getValue());
+    validVersioningTypeValuesList.add(CedarResourceType.VALUE_CONSTRAINT.getValue());
   }
 
   public static List<String> getValidResourceTypeValuesForRestCalls() {

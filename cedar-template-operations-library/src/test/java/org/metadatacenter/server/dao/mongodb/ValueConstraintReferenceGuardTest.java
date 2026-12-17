@@ -296,6 +296,27 @@ class ValueConstraintReferenceGuardTest {
     assertNotNull(dao.findPublishedRevision(TEXT_ID, TEXT_VERSION));
   }
 
+  @Test
+  void anExpiredDeletionFenceDoesNotLeaveAPublishedRevisionUnbindable() throws Exception {
+    raw(collections.valueConstraints()).updateOne(new Document("@id", TEXT_ID),
+        new Document("$set", new Document(TemplateReferenceGuard.DELETION_TOKEN, "crashed")
+            .append(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT, new java.util.Date(System.currentTimeMillis() - 60_000L))));
+    assertNotNull(dao.findPublishedRevision(TEXT_ID, TEXT_VERSION));
+  }
+
+  @Test
+  void anExpiredCreateReservationIsReapedSoDeletionCanProceed() throws Exception {
+    reservations().insertOne(new Document("_id", "crashed-create")
+        .append("valueConstraintIds", List.of(TEXT_ID))
+        .append("referrer", Referrer.FIELD.name())
+        .append("referrerId", newId("template-fields"))
+        .append("expectedRevision", -1L)
+        .append("expiresAt", new java.util.Date(System.currentTimeMillis() - 60_000L)));
+    dao.delete(TEXT_ID, 1L, guard);
+    assertFalse(dao.exists(TEXT_ID));
+    assertEquals(0L, reservations().countDocuments());
+  }
+
   /** A write that starts while the deletion is fenced is refused before it writes. */
   @Test
   void aWriteDuringTheFenceIsRefused() throws Exception {
