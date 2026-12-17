@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,6 +55,39 @@ class TemplateInstanceContentExtractorTest {
     schema.withObject("/_valueConstraints").put("booleanType", "xsd:boolean").put("defaultValue", false);
     schema.putObject("properties").putObject("@value").putArray("type").add("boolean").add("null");
     return schema;
+  }
+
+  @Test
+  void indexesOnlyDeclaredBooleanShapesUnderRealElements() {
+    var template = MAPPER.createObjectNode();
+    var parent = template.putObject("properties").putObject("group");
+    var field = booleanField();
+    parent.putObject("properties").set("answer", field);
+    var path = List.of("group", "answer");
+    assertFalse(BooleanAnswers.supports(template, path));
+    parent.put("@type", CedarResourceType.ELEMENT.getAtType());
+    var value = field.withObject("/properties/@value");
+    value.put("type", "boolean");
+    assertTrue(BooleanAnswers.supports(template, path));
+    for (var types : List.of(List.of("null", "boolean"), List.of("boolean", "null"),
+        List.of("boolean", "string"), List.of("null", "string"), List.of("string", "boolean"),
+        List.of("boolean", "null", "string"), List.of("boolean"))) {
+      var declared = value.putArray("type");
+      types.forEach(declared::add);
+      assertEquals(types.size() == 2 && types.containsAll(List.of("boolean", "null")),
+          BooleanAnswers.supports(template, path), types.toString());
+    }
+  }
+
+  @Test
+  void oneMalformedOccurrenceCannotHideANativeNoOrCountAsAnUnansweredField() {
+    var instance = MAPPER.createObjectNode();
+    var values = instance.putArray("answer");
+    var paths = List.of(List.of("answer"));
+    values.addObject().put("@type", "xsd:boolean").put("@value", "false");
+    assertEquals(List.of(), BooleanAnswers.extract(instance, paths));
+    values.addObject().put("@type", "xsd:boolean").put("@value", false);
+    assertEquals(List.of(false), BooleanAnswers.extract(instance, paths).get(0).values());
   }
 
   @Test
