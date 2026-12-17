@@ -32,8 +32,7 @@ import static org.mockito.Mockito.mock;
 /**
  * What a search hit for a value constraint offers its reader. A search result reads access from the
  * indexed document, so it must reach the same answer as a folder listing: field-equivalent grants, copy
- * for any reader, versioning for the owner alone, and neither population nor OpenView, which do not
- * apply to a standalone constraint.
+ * for any reader, versioning for the owner alone, and OpenView for managers.
  */
 class ValueConstraintSearchPermissionsTest {
 
@@ -50,14 +49,14 @@ class ValueConstraintSearchPermissionsTest {
         Arguments.of(List.of(key(READER, ResourceRole.MANAGER)), null, ResourceRole.MANAGER,
             Set.of(ResourceCapability.READ_RESOURCE, ResourceCapability.UPDATE_RESOURCE,
                 ResourceCapability.DELETE_RESOURCE, ResourceCapability.MANAGE_GRANTS,
-                ResourceCapability.MOVE_RESOURCE)),
+                ResourceCapability.MOVE_RESOURCE, ResourceCapability.MANAGE_OPENVIEW)),
         Arguments.of(List.of(), NodeSharePermission.READ, ResourceRole.VIEWER,
             Set.of(ResourceCapability.READ_RESOURCE)));
   }
 
   @ParameterizedTest
   @MethodSource("grants")
-  void aGrantGivesFieldEquivalentAccessWithoutOpenViewOrPopulation(List<String> users,
+  void aGrantGivesFieldEquivalentAccessWithoutPopulation(List<String> users,
       NodeSharePermission everybody, ResourceRole role, Set<ResourceCapability> capabilities) {
     for (boolean open : new boolean[]{false, true}) {
       IndexedDocumentDocument document = document(OWNER, BiboStatus.PUBLISHED, true, users, everybody, open);
@@ -67,12 +66,14 @@ class ValueConstraintSearchPermissionsTest {
       assertEquals(role, output.getRole());
       assertFalse(output.isOwner());
       assertEquals(capabilities, output.getCapabilities());
-      assertEquals(Set.of(ResourceAction.COPY_FROM_RESOURCE), output.getAvailableActions(),
-          "open=" + open);
+      boolean manager = role == ResourceRole.MANAGER;
+      assertEquals(manager ? Set.of(ResourceAction.COPY_FROM_RESOURCE,
+          open ? ResourceAction.DISABLE_OPENVIEW : ResourceAction.ENABLE_OPENVIEW)
+          : Set.of(ResourceAction.COPY_FROM_RESOURCE), output.getAvailableActions());
       assertFalse(output.isCanPopulate());
-      assertFalse(output.isCanManageOpenView());
-      assertFalse(output.isCanMakeOpen());
-      assertFalse(output.isCanMakeNotOpen());
+      assertEquals(manager, output.isCanManageOpenView());
+      assertEquals(manager && !open, output.isCanMakeOpen());
+      assertEquals(manager && open, output.isCanMakeNotOpen());
       assertFalse(output.isCanCreateDraft());
       assertFalse(output.isCanPublish());
       assertEquals(CedarErrorKey.VERSIONING_ONLY_BY_OWNER, output.getCreateDraftErrorKey());
@@ -115,7 +116,7 @@ class ValueConstraintSearchPermissionsTest {
 
     assertTrue(output.isOwner());
     assertTrue(output.isCanTransferOwnership());
-    assertFalse(output.getCapabilities().contains(ResourceCapability.MANAGE_OPENVIEW));
+    assertTrue(output.getCapabilities().contains(ResourceCapability.MANAGE_OPENVIEW));
     assertEquals(canPublish, output.isCanPublish());
     assertEquals(canDraft, output.isCanCreateDraft());
     assertEquals(publishError, output.getPublishErrorKey());
@@ -124,9 +125,8 @@ class ValueConstraintSearchPermissionsTest {
     assertFalse(output.isCanPopulate());
   }
 
-  /** An administrative override adds capabilities but never OpenView, which a constraint does not have. */
   @Test
-  void administrativeWriteOverrideNeverAddsOpenViewToAConstraint() {
+  void administrativeWriteOverrideAddsOpenViewToAConstraint() {
     CedarUser administrator = user(READER);
     administrator.setPermissions(List.of(CedarPermission.READ_NOT_READABLE_NODE.getPermissionName(),
         CedarPermission.WRITE_NOT_WRITABLE_NODE.getPermissionName()));
@@ -136,8 +136,8 @@ class ValueConstraintSearchPermissionsTest {
 
     assertNull(output.getRole());
     assertEquals(Set.of(ResourceCapability.READ_RESOURCE, ResourceCapability.UPDATE_RESOURCE,
-        ResourceCapability.DELETE_RESOURCE, ResourceCapability.MOVE_RESOURCE), output.getCapabilities());
-    assertEquals(Set.of(ResourceAction.COPY_FROM_RESOURCE), output.getAvailableActions());
+        ResourceCapability.DELETE_RESOURCE, ResourceCapability.MOVE_RESOURCE, ResourceCapability.MANAGE_OPENVIEW), output.getCapabilities());
+    assertEquals(Set.of(ResourceAction.COPY_FROM_RESOURCE, ResourceAction.ENABLE_OPENVIEW), output.getAvailableActions());
   }
 
   private static CurrentUserResourcePermissions update(IndexedDocumentDocument document, CedarUser user) {

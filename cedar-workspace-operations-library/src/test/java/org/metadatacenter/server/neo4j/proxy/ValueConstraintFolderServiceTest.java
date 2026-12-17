@@ -234,7 +234,7 @@ class ValueConstraintFolderServiceTest {
 
   /**
    * The current-user report of a value constraint is typed and carries the caller's authority: the owner
-   * reads and writes it, and an unrelated user does neither. No instance population or open-view control
+   * reads and writes it, and an unrelated user does neither. No instance population
    * is offered for the type.
    */
   @Test
@@ -247,11 +247,12 @@ class ValueConstraintFolderServiceTest {
     assertTrue(owner.isCanWrite());
     assertTrue(owner.isOwner());
     assertFalse(owner.isCanPopulate(), "a value constraint has no instances");
-    assertFalse(owner.isCanManageOpenView(), "open view is not enabled for the type");
+    assertTrue(owner.isCanManageOpenView());
 
     CurrentUserResourcePermissions viewer = currentUserPermissions(VIEWER, resource);
     assertTrue(viewer.isCanRead());
     assertFalse(viewer.isCanWrite());
+    assertFalse(viewer.isCanManageOpenView());
 
     CurrentUserResourcePermissions outsider = currentUserPermissions(OUTSIDER, resource);
     assertFalse(outsider.isCanRead());

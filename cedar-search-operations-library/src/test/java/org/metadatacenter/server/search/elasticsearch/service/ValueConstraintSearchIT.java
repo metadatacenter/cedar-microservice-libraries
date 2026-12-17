@@ -328,7 +328,7 @@ class ValueConstraintSearchIT {
     assertTrue(latest.isCanCreateDraft());
     for (CurrentUserResourcePermissions permissions : List.of(published, draft, latest)) {
       assertFalse(permissions.isCanPopulate());
-      assertFalse(permissions.isCanManageOpenView());
+      assertTrue(permissions.isCanManageOpenView());
     }
   }
 
