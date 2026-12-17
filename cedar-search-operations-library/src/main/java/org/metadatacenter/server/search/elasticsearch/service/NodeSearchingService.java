@@ -29,6 +29,7 @@ import org.metadatacenter.server.search.elasticsearch.permission.CurrentUserPerm
 import org.metadatacenter.search.IndexedDocumentType;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.search.IndexedDocumentId;
+import org.metadatacenter.server.search.elasticsearch.worker.BooleanAnswerFilter;
 import org.metadatacenter.server.search.elasticsearch.worker.DeepSearchPage;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchSearchingWorker;
@@ -57,6 +58,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.*;
@@ -131,9 +133,18 @@ public class NodeSearchingService extends AbstractSearchingService {
                                              ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId,
                                              List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                              SearchSharingFilter sharing) throws CedarProcessingException {
+    return search(rctx, query, id, resourceTypes, version, publicationStatus, categoryId,
+        sortList, limit, offset, absoluteUrl, modified, sharing, Optional.empty());
+  }
+
+  public FolderServerNodeListResponse search(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                             ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId,
+                                             List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                             SearchSharingFilter sharing,
+                                             Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
     try {
       SearchResponseResult searchResult = permissionEnabledSearchWorker.search(rctx, query, resourceTypes, version, publicationStatus, categoryId,
-          sortList, limit, offset, modified, sharing);
+          sortList, limit, offset, modified, sharing, answer);
       FolderServerNodeListResponse response = assembleResponse(rctx, searchResult, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
           absoluteUrl);
       response.getRequest().setModified(modified);
@@ -149,9 +160,18 @@ public class NodeSearchingService extends AbstractSearchingService {
                                                  ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                                  @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                                  SearchSharingFilter sharing) throws CedarProcessingException {
+    return searchDeep(rctx, query, id, resourceTypes, version, publicationStatus, categoryId,
+        sortList, limit, offset, absoluteUrl, modified, sharing, Optional.empty());
+  }
+
+  public FolderServerNodeListResponse searchDeep(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                                 ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                                 @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                                 SearchSharingFilter sharing,
+                                                 Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
     try {
       SearchResponseResult searchResult = permissionEnabledSearchWorker.searchDeep(rctx, query, resourceTypes, version, publicationStatus,
-          categoryId, sortList, limit, offset, modified, sharing);
+          categoryId, sortList, limit, offset, modified, sharing, answer);
       FolderServerNodeListResponse response = assembleResponse(rctx, searchResult, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
           absoluteUrl);
       response.getRequest().setModified(modified);
@@ -173,9 +193,19 @@ public class NodeSearchingService extends AbstractSearchingService {
                                                @Nullable String categoryId, List<String> sortList, int limit, long rowsSeen,
                                                long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
                                                String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarException {
+    return searchDeepPage(rctx, query, id, resourceTypes, version, publicationStatus, categoryId,
+        sortList, limit, rowsSeen, knownTotalCount, pointInTimeId, searchAfter, absoluteUrl, modified, sharing, Optional.empty());
+  }
+
+  public DeepSearchPageResponse searchDeepPage(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                               ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                               @Nullable String categoryId, List<String> sortList, int limit, long rowsSeen,
+                                               long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
+                                               String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                               Optional<BooleanAnswerFilter> answer) throws CedarException {
     try {
       DeepSearchPage page = permissionEnabledSearchWorker.searchDeepPage(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, limit, pointInTimeId, searchAfter, modified, sharing);
+          publicationStatus, categoryId, sortList, limit, pointInTimeId, searchAfter, modified, sharing, answer);
       SearchResponseResult result = page.result();
       if (pointInTimeId != null) {
         result.setTotalCount(knownTotalCount);

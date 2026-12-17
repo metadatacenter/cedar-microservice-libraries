@@ -9,6 +9,7 @@ import org.metadatacenter.model.ModelNodeNames;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.InfoField;
+import org.metadatacenter.search.IndexedDocumentDocument.BooleanAnswer;
 import org.metadatacenter.server.search.extraction.model.FieldValue;
 import org.metadatacenter.server.search.extraction.model.TemplateNode;
 import org.slf4j.Logger;
@@ -44,7 +45,9 @@ public class TemplateInstanceContentExtractor {
    * A rebuild reads it from several workers at once. Two workers that miss the same template both fetch
    * it, and the second write replaces an equal value, so a plain concurrent map is enough.
    */
-  private final Map<String, Map<List<String>, TemplateNode>> templateNodesCache;
+  private record Projection(Map<List<String>, TemplateNode> nodes, @Nullable String template, List<List<String>> paths) {}
+
+  private final Map<String, Projection> templateNodesCache;
 
   public TemplateInstanceContentExtractor(CedarConfig cedarConfig) {
     this(new ExtractionUtils(cedarConfig));
@@ -100,7 +103,7 @@ public class TemplateInstanceContentExtractor {
       throws CedarProcessingException {
 
     if (folderServerNode.getType().equals(CedarResourceType.INSTANCE)) {
-      return generateInfoFieldsFromInstance(folderServerNode, requestContext, isIndexRegenerationTask);
+      return generateInstanceContent(folderServerNode, requestContext, isIndexRegenerationTask).infoFields();
     }
     else if (folderServerNode.getType().equals(CedarResourceType.TEMPLATE) ||
         folderServerNode.getType().equals(CedarResourceType.ELEMENT) ||
@@ -129,11 +132,10 @@ public class TemplateInstanceContentExtractor {
   public record SchemaContent(List<InfoField> infoFields, List<String> valueSetURIs) {
   }
 
-  /**
-   * Generates a list of InfoField objects from a template instance. These InfoFields objects contain information
-   * about the template fields and the values entered for the template instance
-   */
-  private List<InfoField> generateInfoFieldsFromInstance(FileSystemResource folderServerNode,
+  /** Both views come from the same reads. A null template means typed coverage is unknown. */
+  public record InstanceContent(List<InfoField> infoFields, @Nullable String template, List<BooleanAnswer> answers) {}
+
+  public InstanceContent generateInstanceContent(FileSystemResource folderServerNode,
                                             CedarRequestContext requestContext, boolean isIndexRegenerationTask)
       throws CedarProcessingException {
 
@@ -143,7 +145,7 @@ public class TemplateInstanceContentExtractor {
       Optional<JsonNode> instance = extractionUtils.getArtifactById(folderServerNode.getId(),
           folderServerNode.getType(), requestContext);
       if (instance.isEmpty()) {
-        return noContentFor(folderServerNode.getId(), isIndexRegenerationTask);
+        return new InstanceContent(noContentFor(folderServerNode.getId(), isIndexRegenerationTask), null, List.of());
       }
       JsonNode templateInstance = instance.get();
       JsonNode templateIdNode = templateInstance.get(SCHEMA_IS_BASED_ON);
@@ -155,9 +157,9 @@ public class TemplateInstanceContentExtractor {
 
       // If it's an index regeneration task the cache will be needed to avoid retrieving and parsing the same
       // template multiple times (once per template instance). If the cache contains the template nodes, return them
-      Map<List<String>, TemplateNode> nodesMap = isIndexRegenerationTask ? templateNodesCache.get(templateId) : null;
+      Projection projection = isIndexRegenerationTask ? templateNodesCache.get(templateId) : null;
       // Otherwise, retrieve the template and parse it
-      if (nodesMap == null) {
+      if (projection == null) {
         Optional<JsonNode> template =
             extractionUtils.getArtifactById(templateId, CedarResourceType.TEMPLATE, requestContext);
         if (template.isEmpty()) {
@@ -165,19 +167,27 @@ public class TemplateInstanceContentExtractor {
           // is indexed without its content rather than not at all
           log.warn("The template an instance is based on is not in the artifact server, so the instance is"
               + " indexed without its content. Instance:" + folderServerNode.getId() + " template:" + templateId);
-          return List.of();
+          return new InstanceContent(List.of(), null, List.of());
         }
         List<TemplateNode> templateNodes =
             templateContentExtractor.getTemplateNodes(template.get(), CedarResourceType.TEMPLATE);
-        nodesMap = new HashMap<>();
+        Map<List<String>, TemplateNode> nodesMap = new HashMap<>();
         for (TemplateNode node : templateNodes) {
           nodesMap.put(List.copyOf(node.getPath()), node);
         }
+        JsonNode schema = template.get();
+        if (templateId.equals(schema.path("@id").textValue())) {
+          var paths = nodesMap.keySet().stream().filter(path -> BooleanAnswers.supports(schema, path)).toList();
+          projection = new Projection(nodesMap, templateId, paths);
+        } else {
+          projection = new Projection(nodesMap, null, List.of());
+        }
         if (isIndexRegenerationTask) {
-          templateNodesCache.put(templateId, nodesMap);
+          templateNodesCache.put(templateId, projection);
         }
       }
 
+      var nodesMap = projection.nodes();
       List<FieldValue> fieldValues = getFieldValues(templateInstance, nodesMap, null, null);
 
       for (FieldValue fieldValue : fieldValues) {
@@ -207,7 +217,7 @@ public class TemplateInstanceContentExtractor {
           infoFields.add(infoField);
         }
       }
-      return infoFields;
+      return new InstanceContent(infoFields, projection.template(), BooleanAnswers.extract(templateInstance, projection.paths()));
     } else {
       throw new CedarProcessingException("The artifact must be an Instance but it is a "
           + folderServerNode.getType().name());
@@ -249,7 +259,7 @@ public class TemplateInstanceContentExtractor {
   /**
    * Extracts field and field values from a template instance. Note that some information, such as the field name,
    * cannot be extracted from the instance because it's not available there. The field names will be extracted from
-   * the template in the method 'generateInfoFieldsFromInstance'.
+   * the template in the method 'generateInstanceContent'.
    */
   private List<FieldValue> getFieldValues(JsonNode currentNode, Map<List<String>, TemplateNode> templateNodesMap,
                                           @Nullable List<String> currentPath, @Nullable List<FieldValue> results)

@@ -8,6 +8,8 @@ import org.metadatacenter.model.folderserver.basic.*;
 import org.metadatacenter.model.folderserver.extract.FolderServerFolderExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.search.InfoField;
+import org.metadatacenter.search.IndexedDocumentDocument.BooleanAnswer;
+import org.metadatacenter.id.CedarTemplateId;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.search.extraction.TemplateInstanceContentExtractor;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
@@ -26,9 +28,13 @@ class IndexDocumentGraphFactsTest {
   @ParameterizedTest
   @EnumSource(value = CedarResourceType.class, names = {"FOLDER", "FIELD", "ELEMENT", "TEMPLATE", "INSTANCE"})
   void supplyingTheParentPreservesTheCompleteDocumentAndReadsNoGraph(CedarResourceType type) throws Exception {
+    String template = "https://example.org/templates/probe";
     var fields = List.of(new InfoField("Field", "Preferred", "['Field']", "value", "urn:value"));
     try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) -> {
       when(extractor.generateInfoFields(any(), any(), anyBoolean())).thenReturn(fields);
+      when(extractor.generateInstanceContent(any(), any(), anyBoolean())).thenReturn(
+          new TemplateInstanceContentExtractor.InstanceContent(fields, template,
+              List.of(new BooleanAnswer("/answer", List.of(false)))));
       when(extractor.generateSchemaContent(any(), any(), anyBoolean())).thenReturn(
           new TemplateInstanceContentExtractor.SchemaContent(fields, List.of()));
     })) {
@@ -44,6 +50,7 @@ class IndexDocumentGraphFactsTest {
         default -> throw new AssertionError(type);
       };
       resource.setId("https://repo.metadatacenter.org/" + type.getValue() + "/document");
+      if (resource instanceof FolderServerInstance instance) instance.setIsBasedOn(CedarTemplateId.build(template));
       resource.setName("Name"); resource.setDescription("Description");
       var permissions = new CedarNodeMaterializedPermissions(resource.getResourceId(), NodeSharePermission.READ);
       permissions.setUserRole("user", ResourceRole.MANAGER);
@@ -68,6 +75,19 @@ class IndexDocumentGraphFactsTest {
       assertEquals(List.of("category"), batched.getCategories());
       assertEquals(type == CedarResourceType.FOLDER ? null : fields, batched.getInfoFields());
       assertEquals(null, batched.getPossibleValues());
+      if (resource instanceof FolderServerInstance instance) {
+        var json = JsonMapper.STRICT_MAPPER.valueToTree(batched);
+        assertEquals(template, json.at("/info/schema:isBasedOn").textValue());
+        assertEquals(template, json.path("booleanTemplate").textValue());
+        assertEquals(com.fasterxml.jackson.databind.node.BooleanNode.FALSE, json.at("/booleanAnswers/0/values/0"));
+        instance.setIsBasedOn(CedarTemplateId.build(template + "-other"));
+        var mismatch = service.createIndexDocumentWithParent(resource, permissions, categories, null, "parent");
+        assertNull(mismatch.getBooleanTemplate());
+        assertNull(mismatch.getBooleanAnswers());
+      } else {
+        assertNull(batched.getBooleanTemplate());
+        assertNull(batched.getBooleanAnswers());
+      }
     }
   }
 }

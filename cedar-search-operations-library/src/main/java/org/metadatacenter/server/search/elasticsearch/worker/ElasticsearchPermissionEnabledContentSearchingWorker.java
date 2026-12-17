@@ -56,6 +56,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -137,10 +138,18 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                      ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
+    return search(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList,
+        limit, offset, modified, sharing, Optional.empty());
+  }
+
+  public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                     ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                     int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                     Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
 
     try {
       SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, modified, sharing, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, modified, sharing, answer, Fetch.RESULTS);
       SearchRequest searchRequest = new SearchRequest(indexName).source(searchSourceBuilder);
 
       // Set pagination parameters
@@ -175,12 +184,20 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                          ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
+    return searchDeep(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList,
+        limit, offset, modified, sharing, Optional.empty());
+  }
+
+  public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                         ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                         int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                         Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
     String pointInTimeId = null;
     try {
       pointInTimeId = openPointInTime();
 
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, Fetch.POSITIONS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, Fetch.POSITIONS);
       searchSourceBuilder.trackTotalHits(true);
 
       // A point in time carries the indices it was opened on, and OpenSearch rejects a request naming both.
@@ -212,7 +229,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
       // The requested page is the one page that brings results back, so it alone is asked for them.
       SearchSourceBuilder resultsSource = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, Fetch.RESULTS);
       resultsSource.trackTotalHits(totalCount < 0);
       SearchHits hits = executePage(new SearchRequest().source(resultsSource), resultsSource, limit, searchAfter);
       if (totalCount < 0) {
@@ -240,6 +257,15 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                        ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                        @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
                                        Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarException {
+    return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList,
+        limit, pointInTimeId, searchAfter, modified, sharing, Optional.empty());
+  }
+
+  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                       ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                       @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
+                                       Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                       Optional<BooleanAnswerFilter> answer) throws CedarException {
     boolean walkStarts = pointInTimeId == null;
     String walkPointInTimeId = pointInTimeId;
     if (walkPointInTimeId == null) {
@@ -260,7 +286,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     try {
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, answer, Fetch.RESULTS);
       // Only the first page counts the result set. Every page after it is handed the total the walk
       // began with, which is also what makes the pages agree with each other.
       searchSourceBuilder.trackTotalHits(walkStarts);
@@ -313,9 +339,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                          ResourcePublicationStatusFilter publicationStatus,
                                                          @Nullable String categoryId, List<String> sortList,
                                                          @Nullable String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                                         Fetch fetch) throws CedarProcessingException {
+                                                         Optional<BooleanAnswerFilter> answer, Fetch fetch) throws CedarProcessingException {
     SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-        publicationStatus, categoryId, sortList, modified, sharing, fetch);
+        publicationStatus, categoryId, sortList, modified, sharing, answer, fetch);
     searchSourceBuilder.pointInTimeBuilder(new PointInTimeBuilder(pointInTimeId).setKeepAlive(pointInTimeKeepAlive));
     return searchSourceBuilder;
   }
@@ -364,7 +390,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                      ResourceVersionFilter version,
                                                      ResourcePublicationStatusFilter publicationStatus,
                                                      @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified,
-                                                     SearchSharingFilter sharing, Fetch fetch) throws CedarProcessingException {
+                                                     SearchSharingFilter sharing, Optional<BooleanAnswerFilter> answer, Fetch fetch) throws CedarProcessingException {
 
     SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();
 
@@ -381,6 +407,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         throw invalidQuery("Error processing query: check quotes, parentheses and operators", e);
       }
     }
+
+    answer.ifPresent(filter -> filter.apply(mainQuery));
 
     CedarUser user = rctx.getCedarUser();
     if (user == null) {
