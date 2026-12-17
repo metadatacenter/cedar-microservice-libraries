@@ -76,8 +76,28 @@ public final class CedarError {
   public @Nullable String errorKey;
 
   @Schema(description = "More specific machine-readable reason for the error.", nullable = true,
-      allowableValues = {"nonEmptyFolder", "nonEmptyCategory", "userHomeFolder", "systemFolder",
-          "templateReferencedInInstances", "validationError", "continuationExpired"})
+      allowableValues = {"alreadyPublished", "ambiguous-binding", "bindingAmbiguous", "bindingDatatypeMismatch",
+          "bindingDependencyLimit", "bindingDepthExceeded", "bindingDetached", "bindingIdentityMismatch",
+          "bindingSnapshotMismatch", "bindingSourceMissing", "bindingSourceNotPublished",
+          "bindingSourceUnavailable", "bindingVerificationUnavailable", "bindingVersionMismatch",
+          "bindingWritesDisabled", "compactBody", "compactNeedsYaml", "definitionWritesDisabled",
+          "dependency-limit", "dependency-unavailable", "detached-binding", "draftRequired", "emptyBody",
+          "existingContentChanged", "forbidden-definition-key", "incompatible-datatype", "invalid-rule",
+          "invalidCopy", "invalidCopySource", "invalidVersion", "jsonBodyRequired", "lifecycleChangeRefused",
+          "lifecycleLinkChanged", "lifecycleLinkRefused", "lifecycleUnavailable", "malformed-reference",
+          "malformed-snapshot", "malformedJson", "malformedYaml", "missing-datatype",
+          "mixed-inline-and-bound", "model-version-conflict", "modelSupportUnavailable",
+          "newDraftVersionRequired", "noRdfForm", "not-published", "notAFrozenPublication",
+          "predecessorInvalid", "predecessorNotFound", "predecessorNotPublished", "predecessorRequired",
+          "publicationRefused", "publishedStatusRequired", "referenceCheckUnavailable",
+          "referenceOperandCopyUnavailable", "rejected-alias", "roundTripFailed", "snapshot-mismatch",
+          "successorExists", "successorVersionRequired", "trustedServiceRequired", "unexpectedTransition",
+          "unidentifiedBoundSchema", "unknown-key", "unpinnedTerminology", "unreadableYaml",
+          "unresolved-reference", "unsupported-datatype", "unsupported-field-type", "unsupported-operator",
+          "valueConstraintBinding", "version-mismatch", "versionBelowDraft", "versionNotAbovePredecessor",
+          "wrong-reference-kind", "yamlConversionUnsupported", "nonEmptyFolder", "nonEmptyCategory",
+          "userHomeFolder", "systemFolder", "templateReferencedInInstances", "validationError",
+          "continuationExpired"})
   public @Nullable String errorReasonKey;
 
   @Schema(description = "Broad category of the error.", nullable = true,
