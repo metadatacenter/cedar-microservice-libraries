@@ -362,6 +362,53 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
   }
 
   /**
+   * Read-only usage listing returning stored referrer {@code @id}s (fields, elements, templates, and other
+   * value constraints with reference operands — excluding {@code pav:previousVersion} successor links) that
+   * currently reference {@code id}.
+   *
+   * @throws IllegalArgumentException               when {@code id} is not a canonical value-constraint IRI
+   * @throws ArtifactServerResourceNotFoundException when {@code id} does not exist
+   * @throws IOException                            when the scan exceeds bounds or the store is unavailable
+   */
+  public List<String> findReferrers(String id) throws IOException, ArtifactServerResourceNotFoundException {
+    if (!isCanonicalValueConstraintIri(id)) {
+      throw new IllegalArgumentException("Invalid canonical value-constraint IRI: " + id);
+    }
+    long deadline = System.nanoTime() + limits.maxTime().toNanos();
+    Set<String> referrersFound = new TreeSet<>();
+    boolean[] foundTarget = {false};
+    try {
+      long[] scanned = {0L};
+      for (Referrer referrer : DELETION_REFERENCE_SCAN_ORDER) {
+        scanStored(referrer, new Document(), deadline, scanned, (document, previousVersion, references) -> {
+          Object rawId = document.get(LinkedData.ID);
+          String sourceId = rawId instanceof String text && !text.isBlank() ? text : null;
+          if (referrer == Referrer.VALUE_CONSTRAINT && id.equals(sourceId)) {
+            foundTarget[0] = true;
+            return;
+          }
+          for (Reference reference : references) {
+            if (id.equals(reference.id())) {
+              String validSourceId = requireValidReferrerId(rawId, referrer, DEFAULT_MAX_DELETION_REFERENCE_ID_LENGTH);
+              referrersFound.add(validSourceId);
+              if (referrersFound.size() > DEFAULT_MAX_DELETION_REFERENCE_ENTRIES) {
+                throw new IOException("The reference lookup exceeded " + DEFAULT_MAX_DELETION_REFERENCE_ENTRIES + " entries");
+              }
+              break;
+            }
+          }
+        });
+        if (referrer == Referrer.VALUE_CONSTRAINT && !foundTarget[0]) {
+          throw new ArtifactServerResourceNotFoundException();
+        }
+      }
+    } catch (MongoException e) {
+      throw new IOException("The reference lookup is unavailable", e);
+    }
+    return List.copyOf(referrersFound);
+  }
+
+  /**
    * Prevent new references to these revision identifiers during recursive deletion. The caller
    * acquires every batch before repeating its inventory. A competing deletion cannot claim the
    * same Mongo _id. Release is owner-qualified, including after a partially acknowledged insert.

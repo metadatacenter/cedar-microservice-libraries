@@ -305,6 +305,20 @@ class ValueConstraintReferenceGuardTest {
   }
 
   @Test
+  void findReferrersListsBoundSchemasAndExcludesVersionSuccessors() throws Exception {
+    String fieldId = newId("template-fields");
+    String templateId = newId("templates");
+    insert(collections.fields(), withId(binding(TEXT_ID, TEXT_VERSION), fieldId));
+    insert(collections.templates(), withId(Map.of("properties", Map.of("code", binding(TEXT_ID, TEXT_VERSION))), templateId));
+    insert(collections.valueConstraints(), Map.of("@id", newId("value-constraints"), "pav:previousVersion", TEXT_ID));
+
+    List<String> referrers = guard.findReferrers(TEXT_ID);
+    assertEquals(List.of(fieldId, templateId).stream().sorted().toList(), referrers);
+    assertThrows(org.metadatacenter.exception.ArtifactServerResourceNotFoundException.class,
+        () -> guard.findReferrers(newId("value-constraints")));
+  }
+
+  @Test
   void anExpiredCreateReservationIsReapedSoDeletionCanProceed() throws Exception {
     reservations().insertOne(new Document("_id", "crashed-create")
         .append("valueConstraintIds", List.of(TEXT_ID))
