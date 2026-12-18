@@ -19,7 +19,7 @@ asks how expensive it would be to find a constraint by its explicitly listed ans
 Only the test writes these projections. It does not activate possible-value search for this resource.
 
 Use an **offline** direct caDSR import plan for an empty inventory. Keep the plan outside Git.
-Use the local feature dependencies and a disposable OpenSearch 2.19.1 cluster bound to loopback
+Use the local feature dependencies and a disposable OpenSearch 2.19.9 cluster bound to loopback
 with a separate data directory, a cluster name beginning with `vc-search-` and a non-default port.
 Run from this repository after installing its dependencies. For a cluster on port 19320, run
 
