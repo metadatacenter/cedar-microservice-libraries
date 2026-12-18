@@ -307,7 +307,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         closeWalk(walkPointInTimeId);
         return new DeepSearchPage(result, null, null);
       }
-      return new DeepSearchPage(result, walkPointInTimeId, page[page.length - 1].getSortValues());
+      return new DeepSearchPage(result, walkPointInTimeId, java.util.Arrays.asList(page[page.length - 1].getSortValues()));
     } catch (IOException e) {
       closeWalk(walkPointInTimeId);
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);

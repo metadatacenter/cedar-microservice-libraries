@@ -8,8 +8,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.eclipse.jetty.ee10.servlets.CrossOriginFilter.ALLOWED_ORIGINS_PARAM;
-import static org.eclipse.jetty.ee10.servlets.CrossOriginFilter.ALLOW_CREDENTIALS_PARAM;
 
 class CedarMicroserviceApplicationTest {
 
@@ -35,22 +33,45 @@ class CedarMicroserviceApplicationTest {
 
   @Test
   void wildcardOriginsNeverAllowCredentials() {
-    Map<String, String> defaultParameters = CedarMicroserviceApplication.corsInitParameters(Map.of());
-    assertEquals("*", defaultParameters.get(ALLOWED_ORIGINS_PARAM));
-    assertEquals("false", defaultParameters.get(ALLOW_CREDENTIALS_PARAM));
-
-    Map<String, String> mixedParameters = CedarMicroserviceApplication.corsInitParameters(Map.of(
-        CedarMicroserviceApplication.CORS_ALLOWED_ORIGINS_ENV,
-        "https://workspace.example.org,*"));
-    assertEquals("false", mixedParameters.get(ALLOW_CREDENTIALS_PARAM));
+    assertFalse(CedarMicroserviceApplication.corsHandler(Map.of()).isAllowCredentials());
+    assertFalse(CedarMicroserviceApplication.corsHandler(Map.of(
+        CedarMicroserviceApplication.CORS_ALLOWED_ORIGINS_ENV, "https://workspace.example.org,*")).isAllowCredentials());
   }
 
   @Test
-  void exactOriginAllowlistAllowsCredentials() {
-    Map<String, String> parameters = CedarMicroserviceApplication.corsInitParameters(Map.of(
+  void corsIsScopedToApplicationAndTreatsDotsLiterally() throws Exception {
+    var server = new org.eclipse.jetty.server.Server();
+    var connector = new org.eclipse.jetty.server.LocalConnector(server);
+    server.addConnector(connector);
+    var context = new org.eclipse.jetty.ee10.servlet.ServletContextHandler();
+    context.setContextPath("/");
+    context.addServlet(new org.eclipse.jetty.ee10.servlet.ServletHolder(new jakarta.servlet.http.HttpServlet() {
+      @Override
+      protected void service(jakarta.servlet.http.HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response) {
+        response.setStatus(204);
+      }
+    }), "/*");
+    context.insertHandler(CedarMicroserviceApplication.corsHandler(Map.of(
         CedarMicroserviceApplication.CORS_ALLOWED_ORIGINS_ENV,
-        "https://workspace.example.org,https://designer.example.org"));
-    assertEquals("true", parameters.get(ALLOW_CREDENTIALS_PARAM));
+        "https://workspace.example.org,https://*.designer.example.org")));
+    server.setHandler(context);
+    try {
+      server.start();
+      String preflight = connector.getResponse("OPTIONS / HTTP/1.1\r\nHost: localhost\r\n"
+          + "Origin: https://workspace.example.org\r\nAccess-Control-Request-Method: PATCH\r\n"
+          + "Access-Control-Request-Headers: Authorization,If-Match\r\nConnection: close\r\n\r\n");
+      assertTrue(preflight.contains("204"), preflight);
+      assertTrue(preflight.contains("Access-Control-Allow-Origin: https://workspace.example.org"), preflight);
+      assertTrue(preflight.contains("Access-Control-Allow-Credentials: true"), preflight);
+      assertTrue(preflight.contains("PATCH") && preflight.contains("If-Match") && preflight.contains("Authorization"), preflight);
+      String get = "GET / HTTP/1.1\r\nHost: localhost\r\nOrigin: %s\r\nConnection: close\r\n\r\n";
+      String allowed = connector.getResponse(get.formatted("https://a.designer.example.org"));
+      assertTrue(allowed.contains("Access-Control-Expose-Headers:") && allowed.contains("ETag"), allowed);
+      String denied = connector.getResponse(get.formatted("https://workspaceXexample.org"));
+      assertFalse(denied.contains("Access-Control-Allow-Origin"), denied);
+    } finally {
+      server.stop();
+    }
   }
 
   @Test

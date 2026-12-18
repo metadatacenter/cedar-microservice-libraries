@@ -17,7 +17,6 @@ import org.metadatacenter.server.search.elasticsearch.service.ElasticsearchManag
 import org.metadatacenter.server.search.elasticsearch.service.ElasticsearchServiceFactory;
 import org.metadatacenter.server.search.elasticsearch.service.NodeIndexingService;
 import org.metadatacenter.server.search.elasticsearch.service.NodeSearchingService;
-import org.metadatacenter.server.url.MicroserviceUrlUtil;
 import org.metadatacenter.util.http.LinkHeaderUtil;
 import org.metadatacenter.util.http.PagedSortedQuery;
 import org.slf4j.Logger;
@@ -36,17 +35,11 @@ public class IndexUtils {
   protected static final Logger log = LoggerFactory.getLogger(IndexUtils.class);
 
   private final int limit;
-  private final int maxAttempts;
-  private final int delayAttempts;
-  private final MicroserviceUrlUtil microserviceUrlUtil;
   private final CedarConfig cedarConfig;
 
   public IndexUtils(CedarConfig cedarConfig) {
     this.cedarConfig = cedarConfig;
-    this.microserviceUrlUtil = cedarConfig.getMicroserviceUrlUtil();
     this.limit = cedarConfig.getResourceRESTAPI().getPagination().getMaxPageSize();
-    this.maxAttempts = cedarConfig.getSearchSettings().getSearchRetrieveSettings().getMaxAttempts();
-    this.delayAttempts = cedarConfig.getSearchSettings().getSearchRetrieveSettings().getDelayAttempts();
   }
 
   /**

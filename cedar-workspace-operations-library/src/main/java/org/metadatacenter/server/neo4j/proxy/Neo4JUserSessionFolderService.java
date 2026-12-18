@@ -265,7 +265,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
                                                              ResourcePublicationStatusFilter publicationStatus,
                                                              int limit, int offset, List<String> sortList) {
     return proxies.resource().findFolderContentsFiltered(folderId, resourceTypeList, version, publicationStatus,
-        limit, offset, sortList, cu);
+        limit, offset, sortList);
   }
 
   @Override

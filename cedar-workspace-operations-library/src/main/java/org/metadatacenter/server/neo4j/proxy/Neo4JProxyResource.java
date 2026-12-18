@@ -75,7 +75,7 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
   private <T extends CedarResource> List<T> findFolderContentsFilteredGeneric(CedarFolderId folderId, Collection<CedarResourceType> resourceTypes,
                                                                               ResourceVersionFilter version,
                                                                               ResourcePublicationStatusFilter publicationStatus, int limit,
-                                                                              int offset, List<String> sortList, CedarUser cu, Class<T> klazz) {
+                                                                              int offset, List<String> sortList, Class<T> klazz) {
     String cypher = CypherQueryBuilderFolderContent.getFolderContentsFilteredLookupQuery(sortList, version, publicationStatus);
     CypherParameters params = CypherParamBuilderFolderContent.getFolderContentsFilteredLookupParameters(folderId, resourceTypes, publicationStatus,
         limit, offset);
@@ -85,8 +85,8 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
 
   List<FileSystemResource> findFolderContentsFiltered(CedarFolderId folderId, Collection<CedarResourceType> resourceTypes,
                                                       ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, int limit,
-                                                      int offset, List<String> sortList, CedarUser cu) {
-    return findFolderContentsFilteredGeneric(folderId, resourceTypes, version, publicationStatus, limit, offset, sortList, cu,
+                                                      int offset, List<String> sortList) {
+    return findFolderContentsFilteredGeneric(folderId, resourceTypes, version, publicationStatus, limit, offset, sortList,
         FileSystemResource.class);
   }
 

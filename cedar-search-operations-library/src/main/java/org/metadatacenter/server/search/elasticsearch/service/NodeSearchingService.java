@@ -215,7 +215,7 @@ public class NodeSearchingService extends AbstractSearchingService {
           publicationStatus, categoryId, sortList, limit, offsetOfPage, absoluteUrl);
       response.setCurrentOffset(rowsSeen);
       response.getRequest().setModified(modified);
-      return new DeepSearchPageResponse(response, page.pointInTimeId(), page.nextSearchAfter());
+      return new DeepSearchPageResponse(response, page.pointInTimeId(), page.sortValues());
     } catch (CedarException e) {
       // A continuation that has expired, or one that was refused, is the caller's answer. Wrapping it
       // would turn a 400 that says what to do into a 500 that says nothing.

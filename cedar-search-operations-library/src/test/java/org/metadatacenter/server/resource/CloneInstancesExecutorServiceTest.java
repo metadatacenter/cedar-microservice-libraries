@@ -390,4 +390,28 @@ class CloneInstancesExecutorServiceTest {
     instance.setOwnedBy("owner-" + (index % 3));
     return instance;
   }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({"403,true", "404,true", "500,true", "200,false", "200,true"})
+  void refusesFailedOrMismatchedSourceBeforeAnyWrite(int status, boolean withBody) throws Exception {
+    var folders = mock(FolderServiceSession.class);
+    var context = mock(CedarRequestContext.class);
+    var urls = mock(MicroserviceUrlUtil.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+    var client = mock(ArtifactServiceClient.class);
+    var old = CedarTemplateInstanceId.build("https://repo.metadatacenter.org/template-instances/old");
+    var template = CedarTemplateId.build("https://repo.metadatacenter.org/templates/target");
+    var source = new org.apache.hc.core5.http.message.BasicClassicHttpResponse(status);
+    if (withBody) {
+      source.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity(
+          "{\"@id\":\"" + (status == 200 ? "other" : old.getId()) + "\",\"error\":true}"));
+    }
+    when(urls.getArtifact().getArtifactTypeWithId(CedarResourceType.INSTANCE, old)).thenReturn("source");
+    when(client.get("source", context, org.metadatacenter.util.http.HttpTimeouts.BATCH)).thenReturn(source);
+    var service = new CloneInstancesExecutorService(folders, context, urls, mock(LinkedDataUtil.class), client, cleanup);
+    assertThrows(CedarProcessingException.class, () -> service.copyInstanceToFolderWithNewTemplate(old,
+        template, CedarFolderId.build("destination"), CedarUserId.build("owner")));
+    verify(client).get("source", context, org.metadatacenter.util.http.HttpTimeouts.BATCH);
+    org.mockito.Mockito.verifyNoMoreInteractions(client);
+    org.mockito.Mockito.verifyNoInteractions(cleanup, folders);
+  }
 }
