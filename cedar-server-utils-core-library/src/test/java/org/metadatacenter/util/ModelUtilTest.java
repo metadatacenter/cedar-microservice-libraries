@@ -192,6 +192,31 @@ class ModelUtilTest {
     verify(linkedDataUtil, never()).buildNewLinkedDataId(CedarResourceType.FIELD);
   }
 
+  @Test
+  void leavesAFieldsOwnValueSchemaAloneButDescendsIntoAnElement() throws Exception {
+    JsonNode schema = JsonMapper.STRICT_MAPPER.readTree("""
+        {"properties":{
+          "term":{"type":"object","@type":"https://schema.metadatacenter.org/core/TemplateField",
+                  "properties":{"@id":{"type":"string"},
+                                "version":{"type":"object","properties":{"id":{"type":"string"}},
+                                           "additionalProperties":false}}},
+          "group":{"type":"object","@type":"https://schema.metadatacenter.org/core/TemplateElement",
+                   "properties":{"inner":{"type":"object",
+                                          "@type":"https://schema.metadatacenter.org/core/TemplateField"}}}}}
+        """);
+
+    List<ModelUtil.MintedChildId> minted =
+        ModelUtil.ensureFieldIdsRecursively(schema, provenance, new ProvenanceUtil(), linkedDataUtil);
+
+    JsonNode version = schema.at("/properties/term/properties/version");
+    assertFalse(version.has("@id"), "a field's value schema is not a child: " + version);
+    assertFalse(version.has(ProvenanceUtil.PAV_CREATED_ON), "a field's value schema is not a child: " + version);
+    assertEquals("generated-field-id", schema.at("/properties/group/properties/inner/@id").textValue());
+    assertCreationProvenance(schema.at("/properties/group/properties/inner"));
+    assertEquals(List.of("term", "group", "group/inner"),
+        minted.stream().map(ModelUtil.MintedChildId::property).toList());
+  }
+
   // ── child provenance against a stored artifact ───────────────────────────
 
   private static final String STORED_CHILD = "{\"type\":\"object\",\"@id\":\"https://repo.example/fields/1\","
