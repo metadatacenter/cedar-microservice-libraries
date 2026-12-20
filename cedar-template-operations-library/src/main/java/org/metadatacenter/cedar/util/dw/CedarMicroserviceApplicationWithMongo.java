@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -69,7 +70,7 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
    * reachable yet. Defining it again is a no-op, and a listing answers the same without it, only more slowly.
    */
   private static void defineReferenceIndexes(ValueConstraintReferenceGuard guard) {
-    CompletableFuture.runAsync(() -> {
+    ForkJoinPool.commonPool().execute(() -> {
       try {
         guard.ensureReferenceIndexes();
       } catch (Exception e) {
