@@ -6,6 +6,7 @@ import com.mongodb.client.MongoClient;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 import org.metadatacenter.server.dao.mongodb.TemplateFieldDaoMongoDB;
+import org.metadatacenter.server.dao.mongodb.ValueConstraintReferenceGuard;
 import org.metadatacenter.server.service.FieldNameInEx;
 import org.metadatacenter.server.service.TemplateFieldService;
 
@@ -16,8 +17,19 @@ public class TemplateFieldServiceMongoDB extends GenericTemplateServiceMongoDB<S
 
   private final TemplateFieldDaoMongoDB templateFieldDao;
 
+  /** A service that refuses a field holding a value-constraint reference, since it has no guard to write one. */
   public TemplateFieldServiceMongoDB(MongoClient mongoClient, String db, String templateFieldsCollection) {
-    this.templateFieldDao = new TemplateFieldDaoMongoDB(mongoClient, db, templateFieldsCollection);
+    this(mongoClient, db, templateFieldsCollection, null);
+  }
+
+  /**
+   * @param valueConstraintGuard the guard every create and update passes through, whose field collection is
+   *                             {@code templateFieldsCollection}; null refuses a field with a reference
+   */
+  public TemplateFieldServiceMongoDB(MongoClient mongoClient, String db, String templateFieldsCollection,
+                                     @Nullable ValueConstraintReferenceGuard valueConstraintGuard) {
+    this.templateFieldDao = new TemplateFieldDaoMongoDB(mongoClient, db, templateFieldsCollection,
+        valueConstraintGuard);
   }
 
   @Override

@@ -23,8 +23,10 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -45,6 +47,154 @@ class TemplateInstanceContentExtractorTest {
     extractionUtils = mock(ExtractionUtils.class);
     extractor = new TemplateInstanceContentExtractor(extractionUtils);
     requestContext = mock(CedarRequestContext.class);
+  }
+
+  private static ObjectNode booleanField() {
+    var schema = field("field-answer", "Answer", null, false);
+    schema.putObject("_ui").put("inputType", "boolean");
+    schema.withObject("/_valueConstraints").put("booleanType", "xsd:boolean").put("defaultValue", false);
+    schema.putObject("properties").putObject("@value").putArray("type").add("boolean").add("null");
+    return schema;
+  }
+
+  @Test
+  void indexesOnlyDeclaredBooleanShapesUnderRealElements() {
+    var template = MAPPER.createObjectNode();
+    var parent = template.putObject("properties").putObject("group");
+    var field = booleanField();
+    parent.putObject("properties").set("answer", field);
+    var path = List.of("group", "answer");
+    assertFalse(BooleanAnswers.supports(template, path));
+    parent.put("@type", CedarResourceType.ELEMENT.getAtType());
+    var value = field.withObject("/properties/@value");
+    value.put("type", "boolean");
+    assertTrue(BooleanAnswers.supports(template, path));
+    for (var types : List.of(List.of("null", "boolean"), List.of("boolean", "null"),
+        List.of("boolean", "string"), List.of("null", "string"), List.of("string", "boolean"),
+        List.of("boolean", "null", "string"), List.of("boolean"))) {
+      var declared = value.putArray("type");
+      types.forEach(declared::add);
+      assertEquals(types.size() == 2 && types.containsAll(List.of("boolean", "null")),
+          BooleanAnswers.supports(template, path), types.toString());
+    }
+  }
+
+  @Test
+  void oneMalformedOccurrenceCannotHideANativeNoOrCountAsAnUnansweredField() {
+    var instance = MAPPER.createObjectNode();
+    var values = instance.putArray("answer");
+    var paths = List.of(List.of("answer"));
+    values.addObject().put("@type", "xsd:boolean").put("@value", "false");
+    assertEquals(List.of(), BooleanAnswers.extract(instance, paths));
+    values.addObject().put("@type", "xsd:boolean").put("@value", false);
+    assertEquals(List.of(false), BooleanAnswers.extract(instance, paths).get(0).values());
+  }
+
+  @Test
+  void preservesNativeFalseAlongsideLegacyText() throws Exception {
+    var template = MAPPER.createObjectNode().put("@id", TEMPLATE_ID);
+    template.putObject("properties").set("answer", booleanField());
+    var instance = basedOnInstance();
+    instance.putObject("answer").put("@type", "xsd:boolean").put("@value", false);
+    stubArtifacts(template, instance);
+    var fields = generateInstanceFields(false);
+    assertEquals("false", fields.get(0).getFieldValue());
+    assertEquals(MAPPER.getNodeFactory().booleanNode(false), MAPPER.valueToTree(extractor.generateInstanceContent(
+        resource(CedarResourceType.INSTANCE, INSTANCE_ID), requestContext, false).answers()).at("/0/values/0"));
+  }
+
+  @Test
+  void threeSpecimensAndHistoricalMissingKeyNeverUseTheDefault() throws Exception {
+    var template = MAPPER.createObjectNode().put("@id", TEMPLATE_ID);
+    template.putObject("properties").set("answer", booleanField());
+    var instance = basedOnInstance();
+    stubArtifacts(template, instance);
+    var resource = resource(CedarResourceType.INSTANCE, INSTANCE_ID);
+    var missing = extractor.generateInstanceContent(resource, requestContext, true).answers();
+    assertEquals(1, missing.size());
+    assertEquals(List.of(), missing.get(0).values());
+    var literal = instance.putObject("answer").put("@type", "xsd:boolean");
+    for (var value : List.of(true, false)) {
+      literal.put("@value", value);
+      assertEquals(List.of(value), extractor.generateInstanceContent(resource, requestContext, true).answers().get(0).values());
+    }
+    literal.putNull("@value");
+    assertEquals(missing, extractor.generateInstanceContent(resource, requestContext, true).answers());
+    instance.remove("answer");
+    assertEquals(missing, extractor.generateInstanceContent(resource, requestContext, true).answers());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"null", "{}", "{'@type':'xsd:boolean'}", "{'@value':false}",
+      "{'@type':'xsd:boolean','@value':'false'}", "{'@type':'xsd:boolean','@value':0}",
+      "{'@type':'xsd:boolean','@value':false,'@language':'en'}",
+      "{'@type':'xsd:boolean','@value':false,'@id':'0'}", "{'@id':'0','rdfs:label':'False'}",
+      "{'@type':'xsd:string','@value':false}", "{'@type':['xsd:boolean','xsd:string'],'@value':true}"})
+  void malformedAnswersAreNeitherBlankNorBoolean(String input) throws Exception {
+    var instance = basedOnInstance();
+    instance.set("answer", MAPPER.readTree(input.replace("'", "\"")));
+    var rows = BooleanAnswers.extract(instance, List.of(List.of("answer")));
+    assertEquals(List.of(), rows);
+    assertEquals(List.of(), BooleanAnswers.extract(instance, List.of()));
+  }
+
+  @Test
+  void repeatedElementsCombineOnlyAnswersOnTheSameStructuralPath() throws Exception {
+    var template = MAPPER.createObjectNode().put("@id", TEMPLATE_ID);
+    var element = element("group", "Group", false);
+    template.putObject("properties").putObject("group/~").set("items", element);
+    var properties = element.putObject("properties");
+    properties.putObject("answer").set("items", booleanField());
+    properties.set("other", booleanField());
+    properties.set("text", field("text", "Answer", null, false));
+    var instance = basedOnInstance();
+    var groups = instance.putArray("group/~");
+    stubArtifacts(template, instance);
+    var resource = resource(CedarResourceType.INSTANCE, INSTANCE_ID);
+    var empty = extractor.generateInstanceContent(resource, requestContext, true).answers();
+    assertEquals(List.of("/group~1~0/answer", "/group~1~0/other"),
+        empty.stream().map(row -> row.path()).sorted().toList());
+    assertTrue(empty.stream().allMatch(row -> row.values().isEmpty()));
+    instance.remove("group/~");
+    assertEquals(empty, extractor.generateInstanceContent(resource, requestContext, true).answers());
+    instance.set("group/~", groups);
+    var first = groups.addObject();
+    first.putObject("text").put("@type", "xsd:boolean").put("@value", false);
+    first.putObject("other").put("@type", "xsd:boolean").put("@value", true);
+    var repeats = first.putArray("answer");
+    repeats.addObject().put("@type", "xsd:boolean").put("@value", false);
+    repeats.addObject().put("@type", "xsd:boolean").put("@value", false);
+    var last = groups.addObject().putObject("answer").put("@type", "http://www.w3.org/2001/XMLSchema#boolean");
+    last.put("@value", true);
+    var rows = extractor.generateInstanceContent(resource, requestContext, true).answers();
+    assertEquals(2, rows.size());
+    assertEquals(List.of(false, true), rows.stream().filter(r -> r.path().equals("/group~1~0/answer")).findFirst().orElseThrow().values());
+    assertEquals(List.of(true), rows.stream().filter(r -> r.path().equals("/group~1~0/other")).findFirst().orElseThrow().values());
+    last.putNull("@value");
+    assertEquals(List.of(false), extractor.generateInstanceContent(resource, requestContext, true).answers().stream()
+        .filter(r -> r.path().equals("/group~1~0/answer")).findFirst().orElseThrow().values());
+  }
+
+  @Test
+  void mismatchedTemplateOrIncompleteSchemaCannotAssertAnAnswer() throws Exception {
+    var template = MAPPER.createObjectNode().put("@id", "other");
+    var schema = booleanField();
+    template.putObject("properties").set("answer", schema);
+    var instance = basedOnInstance();
+    instance.putObject("answer").put("@type", "xsd:boolean").put("@value", false);
+    stubArtifacts(template, instance);
+    var resource = resource(CedarResourceType.INSTANCE, INSTANCE_ID);
+    var mismatch = extractor.generateInstanceContent(resource, requestContext, false);
+    assertNull(mismatch.template());
+    assertEquals(List.of(), mismatch.answers());
+    template.put("@id", TEMPLATE_ID);
+    for (String key : List.of("properties", "_ui", "_valueConstraints")) {
+      var saved = schema.remove(key);
+      assertEquals(List.of(), extractor.generateInstanceContent(resource, requestContext, false).answers());
+      schema.set(key, saved);
+    }
+    schema.withObject("/properties/@value").put("type", "string");
+    assertEquals(List.of(), extractor.generateInstanceContent(resource, requestContext, false).answers());
   }
 
   static Stream<Arguments> literalValues() {
@@ -384,6 +534,29 @@ class TemplateInstanceContentExtractorTest {
 
     assertEquals(List.of(),
         extractor.generateValueSetsURIs(resource(CedarResourceType.FIELD, "field-1"), requestContext));
+  }
+
+  @Test
+  void rebuildingAConstraintRequiresTheRightDocumentAndDistinguishesOutages() throws Exception {
+    String id = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+    var definition = MAPPER.createObjectNode().put("@id", id)
+        .put("@type", "https://schema.metadatacenter.org/core/ValueConstraint");
+    var outage = new CedarProcessingException("artifact store offline");
+    when(extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.empty())
+        .thenReturn(Optional.of(definition.deepCopy().put("@id", id + "2")))
+        .thenReturn(Optional.of(definition.deepCopy().put("@type", "TemplateField")))
+        .thenThrow(outage)
+        .thenReturn(Optional.of(definition));
+
+    assertThrows(ArtifactContentMissingException.class, () -> extractor.verifyStoredConstraint(id, requestContext));
+    for (int i = 0; i < 2; i++) {
+      var mismatch = assertThrows(CedarProcessingException.class,
+          () -> extractor.verifyStoredConstraint(id, requestContext));
+      assertEquals(CedarProcessingException.class, mismatch.getClass());
+    }
+    assertEquals(outage, assertThrows(CedarProcessingException.class, () -> extractor.verifyStoredConstraint(id, requestContext)));
+    extractor.verifyStoredConstraint(id, requestContext);
   }
 
   /**

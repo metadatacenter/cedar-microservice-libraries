@@ -139,8 +139,10 @@ class PagedQueryValidationTest {
   void bareTypedQueryDefaultsEveryFilter() throws Exception {
     PagedSortedTypedQuery query = new PagedSortedTypedQuery(config);
     query.validate();
+    // General listings return authorized value constraints by default. Explicit selectors stay narrow.
     assertEquals(List.of(CedarResourceType.FOLDER, CedarResourceType.FIELD, CedarResourceType.ELEMENT,
-        CedarResourceType.TEMPLATE, CedarResourceType.INSTANCE), query.getResourceTypeList());
+        CedarResourceType.TEMPLATE, CedarResourceType.INSTANCE, CedarResourceType.VALUE_CONSTRAINT),
+        query.getResourceTypeList());
     assertEquals(ResourceVersionFilter.ALL, query.getVersion());
     assertEquals(ResourcePublicationStatusFilter.ALL, query.getPublicationStatus());
   }
@@ -153,7 +155,10 @@ class PagedQueryValidationTest {
         Arguments.of("template", List.of(CedarResourceType.TEMPLATE)),
         Arguments.of("instance", List.of(CedarResourceType.INSTANCE)),
         Arguments.of("field,element,template", List.of(CedarResourceType.FIELD, CedarResourceType.ELEMENT, CedarResourceType.TEMPLATE)),
-        Arguments.of(" folder,instance ", List.of(CedarResourceType.FOLDER, CedarResourceType.INSTANCE))
+        Arguments.of(" folder,instance ", List.of(CedarResourceType.FOLDER, CedarResourceType.INSTANCE)),
+        Arguments.of("value-constraint", List.of(CedarResourceType.VALUE_CONSTRAINT)),
+        Arguments.of("field,value-constraint", List.of(CedarResourceType.FIELD, CedarResourceType.VALUE_CONSTRAINT)),
+        Arguments.of("field,element", List.of(CedarResourceType.FIELD, CedarResourceType.ELEMENT))
     );
   }
 
@@ -169,7 +174,8 @@ class PagedQueryValidationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "user", "group", "category", "element-instance", "unknown", "TEMPLATE"})
+  @ValueSource(strings = {"", "user", "group", "category", "element-instance", "unknown", "TEMPLATE",
+      "value-constraints", "valueconstraint", "VALUE_CONSTRAINT"})
   void rejectsEmptyInternalAndUnknownResourceTypes(String resourceTypes) {
     CedarAssertionException error = assertThrows(CedarAssertionException.class,
         () -> typedQuery().resourceTypes(Optional.of(resourceTypes)).validate());

@@ -2,6 +2,7 @@ package org.metadatacenter.server.neo4j.proxy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.exc.InvalidTypeIdException;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.config.CedarTestRuntime;
@@ -13,6 +14,7 @@ import org.metadatacenter.model.folderserver.FolderServerArc;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
+import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.result.ResultTuple;
 import org.metadatacenter.server.logging.AppLogger;
 import org.metadatacenter.server.SiblingNameConflictException;
@@ -436,6 +438,12 @@ public abstract class AbstractNeo4JProxy {
   protected <T extends CedarResource> @Nullable T executeReadGetOne(CypherQuery q, Class<T> type) {
     try (Session session = driver.session()) {
       org.neo4j.driver.Record record = executeQueryGetRecord(session, q);
+      // A concurrent delete can remove the matched node before Neo4j reads its properties.
+      // Recheck an empty resource in a fresh transaction. Only a missing row means absence.
+      // A persistent empty node or an unknown resource type still fails deserialization.
+      if (type == FileSystemResource.class && record != null && record.get(0).asNode().size() == 0) {
+        record = executeQueryGetRecord(session, q);
+      }
       return extractClassFromRecord(record, type);
     } catch (ClientException ex) {
       reportQueryError(ex, q);
@@ -683,16 +691,57 @@ public abstract class AbstractNeo4JProxy {
   }
 
   protected <T extends CedarResource> @Nullable T buildClass(JsonNode node, Class<T> type) {
+    return readResource(node, type);
+  }
+
+  /**
+   * The node as the type, or null when it does not read as one.
+   *
+   * <p>A node whose resource type this build has no class for is the exception, and throws. Such a node
+   * exists, so reading it as null would let a caller take it for a deleted resource: the permission
+   * projection and the post-write check would then remove its search document, and a listing would
+   * carry a null row. A service that predates a resource type must refuse that resource loudly. A node
+   * of a known type that is simply not the requested one still reads as null, as before.</p>
+   */
+  static <T extends CedarResource> @Nullable T readResource(@Nullable JsonNode node, Class<T> type) {
     T cn = null;
     if (node != null && !node.isMissingNode()) {
+      JsonNode unescaped = Neo4JUtil.unescapeTopLevelPropertyNames(node);
       try {
-        JsonNode unescaped = Neo4JUtil.unescapeTopLevelPropertyNames(node);
         cn = JsonMapper.TOLERANT_MAPPER.treeToValue(unescaped, type);
+      } catch (InvalidTypeIdException e) {
+        if (readsEveryResourceType(type) && !isReadableFileSystemResource(unescaped)) {
+          throw new IllegalStateException("The graph holds a resource of the type '" + e.getTypeId()
+              + "', which this service cannot read, so it refuses to treat the resource as absent", e);
+        }
+        log.error("Error deserializing resource into " + type.getSimpleName(), e);
       } catch (JsonProcessingException e) {
         log.error("Error deserializing resource into " + type.getSimpleName(), e);
       }
     }
     return cn;
+  }
+
+  /**
+   * Whether the type belongs to a hierarchy that models every file-system resource type: the graph
+   * resources and the extracts that listings read. A node such a type cannot read at all has a resource
+   * type this build does not know.
+   */
+  private static boolean readsEveryResourceType(Class<?> type) {
+    return FileSystemResource.class.isAssignableFrom(type) || FolderServerResourceExtract.class.isAssignableFrom(type);
+  }
+
+  /** Whether the node reads as some file-system resource, whatever its type. */
+  private static boolean isReadableFileSystemResource(JsonNode unescaped) {
+    try {
+      JsonMapper.TOLERANT_MAPPER.treeToValue(unescaped, FileSystemResource.class);
+      return true;
+    } catch (InvalidTypeIdException e) {
+      return false;
+    } catch (JsonProcessingException e) {
+      // The type is known; the failure lies elsewhere in the node and keeps its earlier handling.
+      return true;
+    }
   }
 
   /** The node as the type, where it is known to be there: a node that does not read as one is a defect. */

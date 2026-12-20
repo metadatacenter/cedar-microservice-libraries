@@ -17,7 +17,10 @@ public enum NodeLabel {
   FIELD(ComposedLabel.FIELD, SimpleLabel.FIELD),
   ELEMENT(ComposedLabel.ELEMENT, SimpleLabel.ELEMENT),
   TEMPLATE(ComposedLabel.TEMPLATE, SimpleLabel.TEMPLATE),
-  INSTANCE(ComposedLabel.INSTANCE, SimpleLabel.INSTANCE);
+  INSTANCE(ComposedLabel.INSTANCE, SimpleLabel.INSTANCE),
+  // A standalone value constraint sits in folders as an artifact, with a label of its own so that a
+  // query by label never mistakes it for a field, a template child or an instance.
+  VALUE_CONSTRAINT(ComposedLabel.VALUE_CONSTRAINT, SimpleLabel.VALUE_CONSTRAINT);
 
   private static final String S = ":";
 
@@ -35,6 +38,7 @@ public enum NodeLabel {
     public static final String ELEMENT = "Element";
     public static final String TEMPLATE = "Template";
     public static final String INSTANCE = "Instance";
+    public static final String VALUE_CONSTRAINT = "ValueConstraint";
   }
 
   public static class ComposedLabel {
@@ -51,6 +55,7 @@ public enum NodeLabel {
     public static final String ELEMENT = SimpleLabel.ELEMENT + S + ARTIFACT;
     public static final String TEMPLATE = SimpleLabel.TEMPLATE + S + ARTIFACT;
     public static final String INSTANCE = SimpleLabel.INSTANCE + S + ARTIFACT;
+    public static final String VALUE_CONSTRAINT = SimpleLabel.VALUE_CONSTRAINT + S + ARTIFACT;
   }
 
   private final String composedLabel;
@@ -93,6 +98,7 @@ public enum NodeLabel {
       case ELEMENT -> ELEMENT;
       case TEMPLATE -> TEMPLATE;
       case INSTANCE -> INSTANCE;
+      case VALUE_CONSTRAINT -> VALUE_CONSTRAINT;
       default -> null;
     };
   }

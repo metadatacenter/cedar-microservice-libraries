@@ -1,11 +1,53 @@
 package org.metadatacenter.server.dao.mongodb;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.client.MongoClient;
+import org.bson.conversions.Bson;
+import org.jspecify.annotations.Nullable;
+import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
+import org.metadatacenter.server.dao.ArtifactWithRevision;
+import org.metadatacenter.server.dao.mongodb.ValueConstraintReferenceGuard.Referrer;
 
+import java.io.IOException;
+
+/**
+ * The store of template fields. Every create and update passes through the value-constraint reference guard,
+ * so a field binds only a published revision that is not being deleted. A store built without a guard refuses
+ * a field that holds a value-constraint reference.
+ */
 public class TemplateFieldDaoMongoDB extends GenericLDDaoMongoDB {
+
+  private final @Nullable ValueConstraintReferenceGuard valueConstraintGuard;
 
   public TemplateFieldDaoMongoDB(MongoClient mongoClient, String dbName, String
       collectionName) {
+    this(mongoClient, dbName, collectionName, null);
+  }
+
+  /**
+   * @param valueConstraintGuard a guard whose field collection is {@code collectionName} in {@code dbName}
+   */
+  public TemplateFieldDaoMongoDB(MongoClient mongoClient, String dbName, String collectionName,
+                                 @Nullable ValueConstraintReferenceGuard valueConstraintGuard) {
     super(mongoClient, dbName, collectionName);
+    this.valueConstraintGuard = valueConstraintGuard;
+  }
+
+  @Override
+  protected boolean recordsValueConstraintReferences() {
+    return true;
+  }
+
+  @Override
+  public ArtifactWithRevision<JsonNode> createWithRevision(JsonNode element) throws IOException {
+    return ValueConstraintGuardedWrites.create(valueConstraintGuard, Referrer.FIELD, element,
+        () -> super.createWithRevision(element));
+  }
+
+  @Override
+  JsonNode updateMatching(String id, JsonNode content, long expectedRevision, Bson condition)
+      throws ArtifactServerResourceNotFoundException, IOException {
+    return ValueConstraintGuardedWrites.update(valueConstraintGuard, Referrer.FIELD, id, content, expectedRevision,
+        () -> super.updateMatching(id, content, expectedRevision, condition));
   }
 }

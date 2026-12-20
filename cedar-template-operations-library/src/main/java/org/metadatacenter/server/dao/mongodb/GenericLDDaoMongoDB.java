@@ -43,6 +43,14 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
 
   static final String INTERNAL_REVISION_FIELD = "_cedarRevision";
 
+  /**
+   * The internal key under which a stored field, element, template or value constraint lists the identities of the
+   * value-constraint revisions it references, so a usage listing reads an index instead of every document. It is
+   * written with every create and replacement of such a document and never served. A document stored before it was
+   * recorded lacks it, and is read in full.
+   */
+  public static final String INTERNAL_REFERENCES_FIELD = "_cedarValueConstraintReferences";
+
   protected final MongoCollection<Document> entityCollection;
   private final MongoCollection<Document> revisionCollection;
   private final JsonUtils jsonUtils;
@@ -79,6 +87,8 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
     Map<String, Object> elementMap = JsonMapper.STRICT_MAPPER.convertValue(fixedElement, Map.class);
     Document elementDoc = new Document(elementMap);
     elementDoc.remove(TemplateReferenceGuard.DELETION_TOKEN);
+    elementDoc.remove(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT);
+    recordValueConstraintReferences(elementDoc, element);
     elementDoc.put(INTERNAL_REVISION_FIELD, nextIncarnationRevision(String.valueOf(elementDoc.get("@id"))));
     try {
       entityCollection.insertOne(elementDoc);
@@ -158,7 +168,15 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
     if ((id == null) || (id.length() == 0)) {
       throw new IllegalArgumentException();
     }
-    Document doc = entityCollection.find(eq("@id", id)).first();
+    return findFirstWithRevision(eq("@id", id));
+  }
+
+  /**
+   * The first stored document the filter matches, in its public form and with its storage revision, or null
+   * when none matches. A typed store narrows a lookup by identifier with further conditions through this.
+   */
+  @Nullable ArtifactWithRevision<JsonNode> findFirstWithRevision(Bson filter) throws IOException {
+    Document doc = entityCollection.find(filter).first();
     if (doc == null) {
       return null;
     }
@@ -204,11 +222,14 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
     if ((id == null) || (id.length() == 0)) {
       throw new IllegalArgumentException();
     }
+    JsonNode publicContent = content;
     // Adapts all keys not accepted by MongoDB
     content = jsonUtils.fixMongoDB(content, FixMongoDirection.WRITE_TO_MONGO);
     Map<String, Object> contentMap = JsonMapper.STRICT_MAPPER.convertValue(content, Map.class);
     Document contentDocument = new Document(contentMap);
     contentDocument.remove(TemplateReferenceGuard.DELETION_TOKEN);
+    contentDocument.remove(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT);
+    recordValueConstraintReferences(contentDocument, publicContent);
     long replacementRevision = Math.addExact(expectedRevision, 1L);
     rememberRevision(id, replacementRevision);
     contentDocument.put(INTERNAL_REVISION_FIELD, replacementRevision);
@@ -246,10 +267,44 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
       })
       .build();
 
+  /**
+   * Whether this store records, beside each document, the value-constraint revisions it references. The stores of
+   * fields, elements, templates and value constraints do; instances never reference one.
+   */
+  protected boolean recordsValueConstraintReferences() {
+    return false;
+  }
+
+  /**
+   * Records the identities of the value-constraint revisions the document references, read by the same walk the
+   * authoritative check uses. A caller can not supply the internal key. A document whose references can not be read
+   * is stored without it, so a listing reads it in full and refuses as the authoritative check does.
+   */
+  private void recordValueConstraintReferences(Document stored, JsonNode content) {
+    if (!recordsValueConstraintReferences()) {
+      return; // In instances this can be the name of a user-supplied answer.
+    }
+    stored.remove(INTERNAL_REFERENCES_FIELD);
+    try {
+      java.util.Set<String> identities = new java.util.TreeSet<>();
+      for (ValueConstraintReferences.Reference reference : ValueConstraintReferences.collect(
+          JsonMapper.MAPPER.convertValue(content, Object.class), ValueConstraintReferenceGuard.Limits.DEFAULT.bounds())) {
+        identities.add(reference.id());
+      }
+      stored.put(INTERNAL_REFERENCES_FIELD, new ArrayList<>(identities));
+    } catch (ValueConstraintReferences.UncertainReferenceException | IllegalArgumentException unreadable) {
+      // Left unrecorded: the listing walks the stored document and refuses, as the deletion check does.
+    }
+  }
+
   private JsonNode toPublicJson(Document storedDocument) throws IOException {
     Document publicDocument = new Document(storedDocument);
     publicDocument.remove(INTERNAL_REVISION_FIELD);
+    if (recordsValueConstraintReferences()) {
+      publicDocument.remove(INTERNAL_REFERENCES_FIELD);
+    }
     publicDocument.remove(TemplateReferenceGuard.DELETION_TOKEN);
+    publicDocument.remove(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT);
     return jsonUtils.fixMongoDB(JsonMapper.STRICT_MAPPER.readTree(publicDocument.toJson(PUBLIC_JSON)),
         FixMongoDirection.READ_FROM_MONGO);
   }

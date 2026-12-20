@@ -42,7 +42,7 @@ public final class EmbeddedCedarMongo {
    * artifactServer-initDB task and in Docker by the Mongo image's create-indices.js.
    */
   public static final List<String> ARTIFACT_COLLECTIONS =
-      List.of("template-fields", "template-elements", "templates", "template-instances");
+      List.of("template-fields", "template-elements", "templates", "template-instances", "value-constraints");
 
   private static final int START_ATTEMPTS = 3;
 
@@ -129,6 +129,9 @@ public final class EmbeddedCedarMongo {
       client.getDatabase(DATABASE_NAME).getCollection(collection)
           .createIndex(Indexes.ascending("@id"), new IndexOptions().unique(true));
     }
+    client.getDatabase(DATABASE_NAME).getCollection("value-constraints")
+        .createIndex(Indexes.ascending("pav:previousVersion"), new IndexOptions().unique(true)
+            .partialFilterExpression(new org.bson.Document("pav:previousVersion", new org.bson.Document("$type", "string"))));
   }
 
   /**

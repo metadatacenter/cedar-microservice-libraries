@@ -56,6 +56,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -91,6 +92,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
    * much as what it shows.
    */
   static final String[] RESULT_FIELDS = {"info", COMPUTED_EVERYBODY_PERMISSION};
+
+  /** The indexed datatype of a value constraint. */
+  static final String INFO_DATATYPE = "info.datatype";
 
   /** The prefix of the name under which the role key probe asks about each of the searching user's keys. */
   public static final String ROLE_KEY_QUERY = "role-key:";
@@ -137,10 +141,30 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                      ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
+    return search(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList,
+        limit, offset, modified, sharing, Optional.empty());
+  }
+
+  public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                     ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                     int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                     Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
+    return search(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset, modified,
+        sharing, answer, List.of());
+  }
+
+  /**
+   * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. An empty list
+   * keeps every result.
+   */
+  public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                     ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                     int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                     Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
 
     try {
       SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, modified, sharing, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, Fetch.RESULTS);
       SearchRequest searchRequest = new SearchRequest(indexName).source(searchSourceBuilder);
 
       // Set pagination parameters
@@ -175,12 +199,29 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                          ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarProcessingException {
+    return searchDeep(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList,
+        limit, offset, modified, sharing, Optional.empty());
+  }
+
+  public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                         ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                         int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                         Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
+    return searchDeep(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
+        modified, sharing, answer, List.of());
+  }
+
+  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                         ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                         int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
     String pointInTimeId = null;
     try {
       pointInTimeId = openPointInTime();
 
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, Fetch.POSITIONS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, Fetch.POSITIONS);
       searchSourceBuilder.trackTotalHits(true);
 
       // A point in time carries the indices it was opened on, and OpenSearch rejects a request naming both.
@@ -212,7 +253,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
       // The requested page is the one page that brings results back, so it alone is asked for them.
       SearchSourceBuilder resultsSource = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, Fetch.RESULTS);
       resultsSource.trackTotalHits(totalCount < 0);
       SearchHits hits = executePage(new SearchRequest().source(resultsSource), resultsSource, limit, searchAfter);
       if (totalCount < 0) {
@@ -240,6 +281,25 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                        ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                        @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
                                        Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarException {
+    return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList,
+        limit, pointInTimeId, searchAfter, modified, sharing, Optional.empty());
+  }
+
+  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                       ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                       @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
+                                       Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                       Optional<BooleanAnswerFilter> answer) throws CedarException {
+    return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit,
+        pointInTimeId, searchAfter, modified, sharing, answer, List.of());
+  }
+
+  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                       ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                       @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
+                                       Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                       Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarException {
     boolean walkStarts = pointInTimeId == null;
     String walkPointInTimeId = pointInTimeId;
     if (walkPointInTimeId == null) {
@@ -260,7 +320,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     try {
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, answer, datatypes, Fetch.RESULTS);
       // Only the first page counts the result set. Every page after it is handed the total the walk
       // began with, which is also what makes the pages agree with each other.
       searchSourceBuilder.trackTotalHits(walkStarts);
@@ -281,7 +341,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         closeWalk(walkPointInTimeId);
         return new DeepSearchPage(result, null, null);
       }
-      return new DeepSearchPage(result, walkPointInTimeId, page[page.length - 1].getSortValues());
+      return new DeepSearchPage(result, walkPointInTimeId, java.util.Arrays.asList(page[page.length - 1].getSortValues()));
     } catch (IOException e) {
       closeWalk(walkPointInTimeId);
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
@@ -313,9 +373,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                          ResourcePublicationStatusFilter publicationStatus,
                                                          @Nullable String categoryId, List<String> sortList,
                                                          @Nullable String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes,
                                                          Fetch fetch) throws CedarProcessingException {
     SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-        publicationStatus, categoryId, sortList, modified, sharing, fetch);
+        publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, fetch);
     searchSourceBuilder.pointInTimeBuilder(new PointInTimeBuilder(pointInTimeId).setKeepAlive(pointInTimeKeepAlive));
     return searchSourceBuilder;
   }
@@ -364,7 +425,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                      ResourceVersionFilter version,
                                                      ResourcePublicationStatusFilter publicationStatus,
                                                      @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified,
-                                                     SearchSharingFilter sharing, Fetch fetch) throws CedarProcessingException {
+                                                     SearchSharingFilter sharing, Optional<BooleanAnswerFilter> answer,
+                                                     List<String> datatypes, Fetch fetch) throws CedarProcessingException {
 
     SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();
 
@@ -381,6 +443,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         throw invalidQuery("Error processing query: check quotes, parentheses and operators", e);
       }
     }
+
+    answer.ifPresent(filter -> filter.apply(mainQuery));
 
     CedarUser user = rctx.getCedarUser();
     if (user == null) {
@@ -417,6 +481,12 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     if (resourceTypes != null && !resourceTypes.isEmpty()) {
       QueryBuilder resourceTypesQuery = QueryBuilders.termsQuery(RESOURCE_TYPE, resourceTypes);
       mainQuery.must(resourceTypesQuery);
+    }
+
+    // Filter by value-constraint datatype. Only a value constraint records one, so the filter keeps value
+    // constraints alone, and a document indexed before the datatype was recorded matches no datatype.
+    if (datatypes != null && !datatypes.isEmpty()) {
+      mainQuery.filter(QueryBuilders.termsQuery(INFO_DATATYPE, datatypes));
     }
 
     // Filter version

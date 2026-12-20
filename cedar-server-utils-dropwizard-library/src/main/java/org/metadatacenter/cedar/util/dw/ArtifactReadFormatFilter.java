@@ -11,7 +11,7 @@ import org.metadatacenter.util.http.CedarResponse;
 public class ArtifactReadFormatFilter implements ContainerRequestFilter {
   @Override public void filter(ContainerRequestContext request) {
     if (!request.getMethod().equals("GET") || !request.getUriInfo().getPath(false).matches(
-        "(?:templates|template-elements|template-fields|template-instances)/[^/]+(?:/download)?")) return;
+        "(?:templates|template-elements|template-fields|template-instances|value-constraints)/[^/]+(?:/download)?")) return;
     var formats = request.getUriInfo().getQueryParameters().get("format");
     if (formats == null) return;
     String type = formats.size() != 1 ? null : switch (formats.get(0)) {

@@ -1,6 +1,5 @@
 package org.metadatacenter.server.neo4j.cypher.query;
 
-import org.metadatacenter.model.IsRoot;
 import org.metadatacenter.model.IsSystem;
 import org.metadatacenter.model.IsUserHome;
 import org.metadatacenter.model.RelationLabel;
@@ -49,7 +48,7 @@ public abstract class AbstractCypherQueryBuilder {
     return createFSNode(nodeAlias, newFolder);
   }
 
-  private static NodeLabel getFolderLabel(IsRoot isRoot, IsSystem isSystem, IsUserHome isUserHome) {
+  private static NodeLabel getFolderLabel(IsSystem isSystem, IsUserHome isUserHome) {
     if (isUserHome == IsUserHome.TRUE) {
       return NodeLabel.USER_HOME_FOLDER;
     } else if (isSystem == IsSystem.TRUE) {
@@ -64,8 +63,7 @@ public abstract class AbstractCypherQueryBuilder {
     NodeLabel label = NodeLabel.forCedarResourceType(newNode.getType());
     if (label == null) {
       FolderServerFolder f = (FolderServerFolder) newNode;
-      label = getFolderLabel(IsRoot.forValue(f.isRoot()),
-          IsSystem.forValue(f.isSystem()),
+      label = getFolderLabel(IsSystem.forValue(f.isSystem()),
           IsUserHome.forValue(f.isUserHome()));
     }
 
@@ -100,6 +98,9 @@ public abstract class AbstractCypherQueryBuilder {
       }
     }
     if (newNode instanceof FolderServerArtifact newResource) {
+      if (newResource.getDerivedFrom() != null) {
+        sb.append(buildCreateAssignment(NodeProperty.DERIVED_FROM)).append(",");
+      }
       if (newResource.getIdentifier() != null) {
         sb.append(buildCreateAssignment(NodeProperty.IDENTIFIER)).append(",");
       }
@@ -113,9 +114,6 @@ public abstract class AbstractCypherQueryBuilder {
       }
       if (newResource.getPublicationStatus() != null) {
         sb.append(buildCreateAssignment(NodeProperty.PUBLICATION_STATUS, ParameterPlaceholder.PUBLICATION_STATUS)).append(",");
-      }
-      if (newResource.getDerivedFrom() != null) {
-        sb.append(buildCreateAssignment(NodeProperty.DERIVED_FROM)).append(",");
       }
       if (newResource.getPreviousVersion() != null) {
         sb.append(buildCreateAssignment(NodeProperty.PREVIOUS_VERSION, ParameterPlaceholder.PREVIOUS_VERSION)).append(",");

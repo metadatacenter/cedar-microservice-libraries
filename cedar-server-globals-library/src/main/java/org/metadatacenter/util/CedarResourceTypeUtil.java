@@ -23,6 +23,10 @@ public class CedarResourceTypeUtil {
     validRestTypesSet.add(CedarResourceType.ELEMENT);
     validRestTypesSet.add(CedarResourceType.TEMPLATE);
     validRestTypesSet.add(CedarResourceType.INSTANCE);
+    // A request that names no resource types lists every kind it may see, so a general listing or search
+    // returns the value constraints the caller can read. A request that names its types, such as the
+    // Designer's 'field,element', still receives only those.
+    validRestTypesSet.add(CedarResourceType.VALUE_CONSTRAINT);
 
     validRestTypesList = new ArrayList<>();
     validRestTypeValuesList = new ArrayList<>();
@@ -32,8 +36,10 @@ public class CedarResourceTypeUtil {
     }
 
     validVersioningTypeValuesList = new ArrayList<>();
+    validVersioningTypeValuesList.add(CedarResourceType.FIELD.getValue());
     validVersioningTypeValuesList.add(CedarResourceType.ELEMENT.getValue());
     validVersioningTypeValuesList.add(CedarResourceType.TEMPLATE.getValue());
+    validVersioningTypeValuesList.add(CedarResourceType.VALUE_CONSTRAINT.getValue());
   }
 
   public static List<String> getValidResourceTypeValuesForRestCalls() {
@@ -64,6 +70,8 @@ public class CedarResourceTypeUtil {
         return CedarTypedSchemaArtifactId.build(CedarResourceType.TEMPLATE, id);
       } else if (id.contains("/" + CedarResourceType.INSTANCE.getPrefix() + "/")) {
         return CedarTypedSchemaArtifactId.build(CedarResourceType.INSTANCE, id);
+      } else if (id.contains("/" + CedarResourceType.VALUE_CONSTRAINT.getPrefix() + "/")) {
+        return CedarTypedSchemaArtifactId.build(CedarResourceType.VALUE_CONSTRAINT, id);
       }
     }
     return null;

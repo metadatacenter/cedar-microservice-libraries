@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.metadatacenter</groupId>
     <artifactId>cedar-microservice-libraries</artifactId>
-    <version>3.0.9</version>
+    <version>3.0.10</version>
   </parent>
 
   <groupId>org.metadatacenter</groupId>
@@ -30,10 +30,6 @@
     <dependency>
       <groupId>org.metadatacenter</groupId>
       <artifactId>cedar-server-utils-core-library</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>com.google.guava</groupId>
-      <artifactId>guava</artifactId>
     </dependency>
 
     <dependency>
@@ -150,11 +146,6 @@
     <dependency>
       <groupId>org.opensearch</groupId>
       <artifactId>opensearch-core</artifactId>
-    </dependency>
-
-    <dependency>
-      <groupId>net.sourceforge.owlapi</groupId>
-      <artifactId>owlapi-distribution</artifactId>
     </dependency>
 
     <dependency>

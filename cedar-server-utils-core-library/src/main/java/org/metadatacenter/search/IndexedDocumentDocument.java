@@ -1,6 +1,7 @@
 package org.metadatacenter.search;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
@@ -17,6 +18,21 @@ public class IndexedDocumentDocument {
   protected FolderServerNodeInfo info;
 
   protected @Nullable List<InfoField> infoFields;
+
+  public record BooleanAnswer(String path, List<Boolean> values) {}
+
+  private @Nullable String booleanTemplate;
+  private @Nullable List<BooleanAnswer> booleanAnswers;
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable String getBooleanTemplate() { return booleanTemplate; }
+
+  public void setBooleanTemplate(String template) { booleanTemplate = template; }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable List<BooleanAnswer> getBooleanAnswers() { return booleanAnswers; }
+
+  public void setBooleanAnswers(List<BooleanAnswer> answers) { booleanAnswers = answers; }
 
   protected @Nullable PossibleValues possibleValues;
 

@@ -37,6 +37,39 @@ public class ArtifactYamlTranscoderConversionTest {
   }
 
   @Test
+  void acceptsMinimalConstraintWithANestedPinAndRoundTripsTheFullDocument() throws IOException {
+    CedarResourceType type = CedarResourceType.VALUE_CONSTRAINT;
+    String minimal = readFixture("ValueConstraint.minimal.yaml");
+    ObjectNode stored = (ObjectNode) JsonMapper.STRICT_MAPPER.readTree(
+        ArtifactYamlTranscoder.yamlToJsonString(minimal, type));
+    assertEquals("1.7.0", stored.path("schema:schemaVersion").asText());
+    assertEquals("2026-07-01", stored.at("/_valueConstraints/values/0/version/effectiveDate").asText());
+    assertFalse(stored.has("_ui"));
+    stored.put("@id", "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000003");
+    stored.put("pav:version", "1.2.3");
+    stored.put("bibo:status", "bibo:published");
+
+    String full = ArtifactYamlTranscoder.jsonToYaml(stored, type, false);
+    JsonNode roundTripped = JsonMapper.STRICT_MAPPER.readTree(ArtifactYamlTranscoder.yamlToJsonString(full, type));
+    assertEquals(stored, roundTripped);
+    String compact = ArtifactYamlTranscoder.jsonToYaml(stored, type, true);
+    assertTrue(compact.contains("2026-07-01"));
+    assertFalse(compact.contains("modelVersion"));
+    assertThrows(ArtifactYamlTranscoder.CompactYamlBodyException.class,
+        () -> ArtifactYamlTranscoder.yamlToJsonString(compact, type));
+  }
+
+  @Test
+  void rejectsDuplicateKeysAndWrongTypesOnTheConstraintPath() throws IOException {
+    String minimal = readFixture("ValueConstraint.minimal.yaml");
+    assertThrows(IOException.class, () -> ArtifactYamlTranscoder.yamlToJsonString(
+        minimal + "\ndatatype: xsd:string\n", CedarResourceType.VALUE_CONSTRAINT));
+    JsonNode template = JsonMapper.STRICT_MAPPER.readTree(readFixture("SimpleTemplate.json"));
+    assertThrows(ArtifactYamlTranscoder.UnreadableArtifactException.class,
+        () -> ArtifactYamlTranscoder.jsonToYaml(template, CedarResourceType.VALUE_CONSTRAINT, false));
+  }
+
+  @Test
   public void templateYamlConvertsToJson() throws IOException {
     String yaml = readFixture("SimpleTemplate.yaml");
 

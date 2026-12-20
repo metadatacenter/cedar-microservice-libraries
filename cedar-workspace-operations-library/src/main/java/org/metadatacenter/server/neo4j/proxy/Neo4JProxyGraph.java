@@ -3,6 +3,9 @@ package org.metadatacenter.server.neo4j.proxy;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.id.CedarResourceId;
+import org.metadatacenter.id.CedarUserId;
+import org.metadatacenter.id.CedarCategoryId;
+import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.RelationLabel;
 import org.metadatacenter.model.folderserver.FolderServerArc;
@@ -54,6 +57,27 @@ public class Neo4JProxyGraph extends AbstractNeo4JProxy {
     CypherParamBuilderGroup.tweakGroupProperties(node, params);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeWriteGetOne(q, FolderServerGroup.class);
+  }
+
+  /** The archive restorer has already checked the complete tree and the owner before clearing the graph. */
+  public @Nullable FolderServerCategory restoreCategory(JsonNode node, CedarUserId owner) {
+    String parentId = node.path(NodeProperty.Label.PARENT_CATEGORY_ID).textValue();
+    CedarCategoryId parent = parentId == null ? null : CedarCategoryId.build(parentId);
+    CedarCategoryId id = CedarCategoryId.build(node.path(NodeProperty.Label.ID).textValue());
+    CypherParameters params = CypherParamBuilderCategory.createCategory(parent, id,
+        node.path(NodeProperty.Label.NAME).textValue(), node.path(NodeProperty.Label.DESCRIPTION).textValue(),
+        node.path(NodeProperty.Label.IDENTIFIER).textValue(), owner);
+    for (NodeProperty property : List.of(NodeProperty.CREATED_ON, NodeProperty.LAST_UPDATED_ON,
+        NodeProperty.CREATED_BY, NodeProperty.LAST_UPDATED_BY)) {
+      JsonNode value = node.path(property.getValue());
+      if (value.isTextual()) params.put(property, value.textValue());
+    }
+    for (NodeProperty property : List.of(NodeProperty.CREATED_ON_TS, NodeProperty.LAST_UPDATED_ON_TS)) {
+      JsonNode value = node.path(property.getValue());
+      if (value.isIntegralNumber()) params.put(property, value.longValue());
+    }
+    return executeWriteGetOne(new CypherQueryWithParameters(
+        CypherQueryBuilderCategory.createCategory(parent, owner), params), FolderServerCategory.class);
   }
 
   public @Nullable FileSystemResource createFilesystemResource(JsonNode node) {

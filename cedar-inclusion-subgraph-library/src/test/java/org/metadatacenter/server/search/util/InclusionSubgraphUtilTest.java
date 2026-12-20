@@ -122,6 +122,41 @@ class InclusionSubgraphUtilTest {
     assertEquals(List.of("element-1"), updateArcs(artifact));
   }
 
+  /**
+   * A bound field names its value constraint by identity and version. That reference is a dependency,
+   * not containment: the template includes the field, and no inclusion arc reaches the constraint.
+   */
+  @Test
+  void aBoundFieldIsIncludedAndItsValueConstraintIsNot() {
+    String source = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+    ObjectNode field = component("field-bound", CedarConstants.TEMPLATE_FIELD_TYPE_URI);
+    field.putObject("_valueConstraintRef").put("id", source).put("version", "1.2.2");
+    field.putObject("_valueConstraints").put("requiredValue", false).put("minLength", 6);
+    ObjectNode artifact = artifact();
+    artifact.withObject("properties").set("collection", field);
+
+    assertEquals(List.of("field-bound"), updateArcs(artifact));
+  }
+
+  @Test
+  void regenerationReadsOnlyTheKindsThatIncludeChildren() {
+    assertEquals(List.of(CedarResourceType.TEMPLATE, CedarResourceType.ELEMENT),
+        RegenerateInclusionSubgraphTask.INCLUDING_TYPES);
+    assertFalse(RegenerateInclusionSubgraphTask.INCLUDING_TYPES.contains(CedarResourceType.VALUE_CONSTRAINT));
+  }
+
+  /** A value constraint is never a template or element child, whatever a document claims. */
+  @Test
+  void anEmbeddedObjectTypedAsAValueConstraintIsNotAnInclusion() {
+    ObjectNode artifact = artifact();
+    artifact.withObject("properties").set("constraint", component(
+        "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001",
+        CedarResourceType.VALUE_CONSTRAINT.getAtType()));
+    artifact.withObject("properties").set("field", component("field-1", CedarConstants.TEMPLATE_FIELD_TYPE_URI));
+
+    assertEquals(List.of("field-1"), updateArcs(artifact));
+  }
+
   static Stream<Arguments> malformedArtifacts() {
     ObjectNode noProperties = MAPPER.createObjectNode();
     ObjectNode nullProperties = MAPPER.createObjectNode().putNull("properties");

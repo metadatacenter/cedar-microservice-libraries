@@ -160,6 +160,26 @@ class CedarUserRolePermissionUtilTest {
     assertTrue(privileged.has(CedarPermission.UPDATE_PERMISSION_NOT_WRITABLE_CATEGORY));
   }
 
+  @Test
+  void refreshingAnExistingCreatorAddsConstraintRightsAndRevocationRemovesThem() {
+    CedarUser user = userWithRoles(CedarUserRole.TEMPLATE_CREATOR);
+    user.setPermissions(List.of(CedarPermission.TEMPLATE_FIELD_READ.getPermissionName()));
+    assertFalse(user.has(CedarPermission.VALUE_CONSTRAINT_READ));
+
+    CedarUserRolePermissionUtil.expandRolesIntoPermissions(user);
+    List<String> first = List.copyOf(user.getPermissions());
+    assertTrue(user.has(CedarPermission.VALUE_CONSTRAINT_READ));
+    assertTrue(user.has(CedarPermission.TEMPLATE_FIELD_READ));
+    CedarUserRolePermissionUtil.expandRolesIntoPermissions(user);
+    assertEquals(first, user.getPermissions());
+
+    user.setRoles(List.of(CedarUserRole.METADATA_CREATOR));
+    CedarUserRolePermissionUtil.expandRolesIntoPermissions(user);
+    assertFalse(user.has(CedarPermission.VALUE_CONSTRAINT_READ));
+    assertFalse(user.has(CedarPermission.VALUE_CONSTRAINT_UPDATE));
+    assertTrue(user.has(CedarPermission.TEMPLATE_INSTANCE_CREATE));
+  }
+
   private static Stream<Arguments> rolesAndExpectedPermissions() {
     return EXPECTED.entrySet().stream().map(e -> Arguments.of(e.getKey(), e.getValue()));
   }
@@ -181,6 +201,8 @@ class CedarUserRolePermissionUtilTest {
     expected.put(CedarUserRole.TEMPLATE_CREATOR, EnumSet.of(
         CedarPermission.TEMPLATE_FIELD_CREATE, CedarPermission.TEMPLATE_FIELD_READ,
         CedarPermission.TEMPLATE_FIELD_UPDATE, CedarPermission.TEMPLATE_FIELD_DELETE,
+        CedarPermission.VALUE_CONSTRAINT_CREATE, CedarPermission.VALUE_CONSTRAINT_READ,
+        CedarPermission.VALUE_CONSTRAINT_UPDATE, CedarPermission.VALUE_CONSTRAINT_DELETE,
         CedarPermission.TEMPLATE_ELEMENT_CREATE, CedarPermission.TEMPLATE_ELEMENT_READ,
         CedarPermission.TEMPLATE_ELEMENT_UPDATE, CedarPermission.TEMPLATE_ELEMENT_DELETE,
         CedarPermission.TEMPLATE_CREATE, CedarPermission.TEMPLATE_READ,

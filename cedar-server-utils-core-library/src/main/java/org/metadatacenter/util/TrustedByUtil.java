@@ -46,7 +46,8 @@ public class TrustedByUtil {
     if (resourceType.equals(CedarResourceType.TEMPLATE) ||
         resourceType.equals(CedarResourceType.ELEMENT) ||
         resourceType.equals(CedarResourceType.FIELD) ||
-        resourceType.equals(CedarResourceType.INSTANCE)) {
+        resourceType.equals(CedarResourceType.INSTANCE) ||
+        resourceType.equals(CedarResourceType.VALUE_CONSTRAINT)) {
       if (parentFolderId != null && folderIdsToEntitiesMap != null
           && folderIdsToEntitiesMap.containsKey(parentFolderId)) {
         return folderIdsToEntitiesMap.get(parentFolderId);

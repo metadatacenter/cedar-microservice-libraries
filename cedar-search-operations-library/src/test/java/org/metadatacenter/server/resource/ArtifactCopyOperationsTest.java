@@ -90,6 +90,41 @@ class ArtifactCopyOperationsTest {
     assertEquals(oldId.getId(), copy.getDerivedFrom().getId());
   }
 
+  /**
+   * A copy of a published value constraint starts an independent series: a new draft 0.0.1 that is the
+   * latest draft of its own chain and derives from the source.
+   */
+  @Test
+  void aValueConstraintCopyIsANewDraftSeriesDerivedFromTheSource() throws Exception {
+    FolderServiceSession folderSession = mock(FolderServiceSession.class);
+    var oldId = org.metadatacenter.id.CedarValueConstraintId.build(
+        "https://repo.metadatacenter.orgx/value-constraints/10000000-0000-4000-8000-000000000001");
+    var newId = org.metadatacenter.id.CedarValueConstraintId.build(
+        "https://repo.metadatacenter.orgx/value-constraints/10000000-0000-4000-8000-000000000099");
+    CedarFolderId folderId = CedarFolderId.build("target-folder");
+    var source = new org.metadatacenter.model.folderserver.basic.FolderServerValueConstraint();
+    source.setId(oldId.getId());
+    source.setVersion("1.2.2");
+    source.setPublicationStatus(org.metadatacenter.model.BiboStatus.PUBLISHED.getValue());
+    when(folderSession.findFolderById(folderId)).thenReturn(folder(folderId));
+    when(folderSession.findArtifactById(oldId)).thenReturn(source);
+    when(folderSession.createResourceAsChildOfId(any(FolderServerArtifact.class), any(CedarFolderId.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+    when(folderSession.setDerivedFrom(newId, oldId)).thenReturn(true);
+
+    FolderServerArtifact copy = ArtifactCopyOperations.registerCopy(folderSession, oldId, newId, folderId,
+        CedarResourceType.VALUE_CONSTRAINT, "Specimen identifier copy", "description", null, null, null);
+
+    var constraint = org.junit.jupiter.api.Assertions.assertInstanceOf(
+        org.metadatacenter.model.folderserver.basic.FolderServerValueConstraint.class, copy);
+    assertEquals(newId.getId(), constraint.getId());
+    assertEquals(org.metadatacenter.model.ResourceVersion.ZERO_ZERO_ONE, constraint.getVersion());
+    assertEquals(org.metadatacenter.model.BiboStatus.DRAFT, constraint.getPublicationStatus());
+    assertEquals(Boolean.TRUE, constraint.isLatestDraftVersion());
+    assertEquals(Boolean.FALSE, constraint.isLatestPublishedVersion());
+    assertEquals(oldId.getId(), constraint.getDerivedFrom().getId());
+  }
+
   private static FolderServerFolder folder(CedarFolderId folderId) {
     FolderServerFolder folder = new FolderServerFolder();
     folder.setId(folderId.getId());

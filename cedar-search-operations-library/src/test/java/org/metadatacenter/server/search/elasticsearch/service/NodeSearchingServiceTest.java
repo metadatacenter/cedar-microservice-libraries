@@ -27,6 +27,7 @@ import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.search.elasticsearch.FakeOpenSearch;
+import org.metadatacenter.server.search.elasticsearch.worker.BooleanAnswerFilter;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
 import org.metadatacenter.server.security.model.permission.resource.ResourceCapability;
@@ -129,6 +130,26 @@ class NodeSearchingServiceTest {
       clusterClient.close();
       openSearch.close();
     }
+  }
+
+  @Test
+  void booleanSearchKeepsTheFilterWhenBuildingPages() throws Exception {
+    var answer = java.util.Optional.of(new BooleanAnswerFilter("https://example.org/templates/probe", "/frozen", "false"));
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class))).thenAnswer(invocation -> {
+      SearchRequest request = invocation.getArgument(0);
+      assertTrue(request.source().query().toString().contains("booleanAnswers.values"));
+      assertTrue(request.source().query().toString().contains("user-1|viewer"));
+      return response(7);
+    });
+    var url = URL + "?boolean_template=https%3A%2F%2Fexample.org%2Ftemplates%2Fprobe&boolean_path=%2Ffrozen&boolean_state=false";
+    var listing = service.search(context, null, null, List.of("instance"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 2, 1, url, ModifiedDateRange.ALL, SearchSharingFilter.ALL, answer);
+    assertEquals(7, listing.getTotalCount());
+    assertTrue(listing.getPaging().get(HttpConstants.HEADER_LINK_TYPE_NEXT).toString().contains("boolean_state=false"));
+    var page = service.searchDeepPage(context, null, null, List.of("instance"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 2, 0, 0, null, null, url, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL, answer);
+    assertEquals(7, page.response().getTotalCount());
   }
 
   @Test

@@ -162,8 +162,20 @@ public class ModelUtil {
       } else {
         provenanceUtil.copyProvenance(child, stored);
       }
-      ensureChildIdsRecursively(child, stored, path, pi, provenanceUtil, linkedDataUtil, minted);
+      if (holdsChildren(child)) {
+        ensureChildIdsRecursively(child, stored, path, pi, provenanceUtil, linkedDataUtil, minted);
+      }
     });
+  }
+
+  /**
+   * Whether a child can hold children of its own. Only an element does. A field's 'properties' describe
+   * its value, not nested artifacts, and an IRI-valued field declares its term-provenance 'version' there
+   * as an object schema, which the child walk would otherwise take for a child and stamp with an
+   * identifier and provenance the meta-schema refuses.
+   */
+  public static boolean holdsChildren(JsonNode child) {
+    return childResourceType(child) == CedarResourceType.ELEMENT;
   }
 
   private record ChildIdentity(String id, @Nullable String propertyIri) {}

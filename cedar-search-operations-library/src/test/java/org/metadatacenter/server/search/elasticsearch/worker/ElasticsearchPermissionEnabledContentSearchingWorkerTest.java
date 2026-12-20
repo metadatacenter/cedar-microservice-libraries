@@ -92,6 +92,67 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     }).when(client).search(any(SearchRequest.class), any(RequestOptions.class));
   }
 
+  private static final String TEMPLATE = "https://example.org/templates/probe";
+
+  @Test
+  void malformedSelectorsFailClosed() {
+    for (String path : List.of("", "x", "/", "//", "/a/", "/a~", "/a~2", "/  ")) {
+      assertThrows(IllegalArgumentException.class, () -> new BooleanAnswerFilter(TEMPLATE, path, "true"));
+    }
+    for (String state : List.of("False", "0", "yes", "", " true", "FALSE")) {
+      assertThrows(IllegalArgumentException.class, () -> new BooleanAnswerFilter(TEMPLATE, "/a", state));
+    }
+    for (String template : List.of("", "other", "https://example.org/fields/a", TEMPLATE + "?q=true", TEMPLATE + "*")) {
+      assertThrows(IllegalArgumentException.class, () -> new BooleanAnswerFilter(template, "/a", "false"));
+    }
+  }
+
+  @Test
+  void typedFiltersStayInsideThePermissionQueryOnEveryPage() throws Exception {
+    for (String state : List.of("false", "true", "answered", "unanswered")) {
+      var answer = java.util.Optional.of(new BooleanAnswerFilter(TEMPLATE, "/group/answer", state));
+      var result = worker.search(requestContext, "heart", List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of(), 2, 1, ModifiedDateRange.ALL,
+          SearchSharingFilter.SHARED_WITH_ME, answer);
+      var source = capturedRequest.get().source();
+      assertEquals(7, result.getTotalCount());
+      assertEquals(1, source.from());
+      assertEquals(2, source.size());
+      assertEquals(Integer.MAX_VALUE, source.trackTotalHitsUpTo());
+      var json = new ObjectMapper().readTree(source.toString());
+      var filters = json.at("/query/bool/filter");
+      assertEquals("instance", filters.at("/0/term/info.resourceType/value").textValue());
+      assertEquals(TEMPLATE, filters.at("/1/term/info.schema:isBasedOn/value").textValue());
+      assertEquals(TEMPLATE, filters.at("/2/term/booleanTemplate/value").textValue());
+      var nested = filters.at("/3/nested");
+      assertEquals("booleanAnswers", nested.path("path").textValue());
+      var row = nested.at("/query/bool");
+      assertEquals("/group/answer", row.at("/filter/0/term/booleanAnswers.path/value").textValue());
+      if (state.endsWith("answered")) {
+        String clause = state.equals("answered") ? "/filter/1" : "/must_not/0";
+        assertEquals("booleanAnswers.values", row.at(clause + "/exists/field").textValue());
+      } else {
+        assertEquals(com.fasterxml.jackson.databind.node.BooleanNode.valueOf(state.equals("true")),
+            row.at("/filter/1/term/booleanAnswers.values/value"));
+      }
+      assertTrue(json.toString().contains("user-1|viewer"));
+      assertTrue(json.toString().contains("info.ownedBy"));
+      assertTrue(json.toString().contains("heart"));
+      worker.searchDeep(requestContext, null, List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of(), 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL, answer);
+      assertEquals(nested, new ObjectMapper().readTree(capturedRequest.get().source().toString()).at("/query/bool/filter/3/nested"));
+      worker.searchDeepPage(requestContext, null, List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of(), 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL, answer);
+      assertEquals(nested, new ObjectMapper().readTree(capturedRequest.get().source().toString()).at("/query/bool/filter/3/nested"));
+    }
+    worker.search(requestContext, "false", List.of(), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, List.of(), 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    var ordinary = capturedRequest.get().source().query().toString();
+    assertTrue(ordinary.contains("summaryText.raw"));
+    assertTrue(ordinary.contains("*false*"));
+    assertFalse(ordinary.contains("booleanAnswers"));
+  }
+
   @Test
   void modifiedBoundsAreFiltersOnTheIndexQueryBeforePaging() throws Exception {
     worker.search(requestContext, "heart", List.of("template", "field"), ResourceVersionFilter.ALL,

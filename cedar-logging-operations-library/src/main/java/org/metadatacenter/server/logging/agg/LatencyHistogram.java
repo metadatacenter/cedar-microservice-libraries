@@ -19,7 +19,7 @@ public final class LatencyHistogram {
   }
 
   /** Bucket ceilings in milliseconds. {@code CEILINGS_MS.length + 1 == BUCKETS}. */
-  public static final int[] CEILINGS_MS = {1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000};
+  private static final int[] CEILINGS_MS = {1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000};
 
   /** Number of histogram buckets (h0..h14). */
   public static final int BUCKETS = CEILINGS_MS.length + 1;

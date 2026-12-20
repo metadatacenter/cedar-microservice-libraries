@@ -3,9 +3,11 @@ package org.metadatacenter.server.neo4j.proxy;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.id.CedarResourceId;
+import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.RelationLabel;
 import org.metadatacenter.model.folderserver.FolderServerArc;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
+import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
 import org.metadatacenter.server.GraphServiceSession;
@@ -44,6 +46,11 @@ public class Neo4JUserSessionGraphService extends AbstractNeo4JUserSession imple
   @Override
   public @Nullable FolderServerGroup createGroup(JsonNode node) {
     return proxies.graph().createGroup(node);
+  }
+
+  @Override
+  public @Nullable FolderServerCategory restoreCategory(JsonNode node, CedarUserId owner) {
+    return proxies.graph().restoreCategory(node, owner);
   }
 
   @Override

@@ -189,9 +189,22 @@ public class NodeIndexingService extends AbstractIndexingService {
       if (!possibleValues.getValueLabels().isEmpty() || !possibleValues.getValueConcepts().isEmpty()) {
         ir.setPossibleValues(possibleValues);
       }
-    } else if (node.getType() == CedarResourceType.INSTANCE || node.getType() == CedarResourceType.TEMPLATE
+    } else if (node.getType() == CedarResourceType.INSTANCE) {
+      var content = instanceContentExtractor.generateInstanceContent(node, requestContext, isIndexRegenerationTask);
+      ir.setInfoFields(content.infoFields());
+      String template = content.template();
+      if (template != null && template.equals(info.getIsBasedOn())) {
+        ir.setBooleanTemplate(template);
+        ir.setBooleanAnswers(content.answers());
+      }
+    } else if (node.getType() == CedarResourceType.TEMPLATE
         || node.getType() == CedarResourceType.ELEMENT) {
       ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
+    } else if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
+      // Only the datatype of the definition is recorded, so search can return it and filter on it. The rules
+      // stay out of infoFields, which is left unset as for folders.
+      info.setDatatype(instanceContentExtractor.storedConstraintDatatype(node.getId(), requestContext,
+          isIndexRegenerationTask));
     }
     return ir;
   }

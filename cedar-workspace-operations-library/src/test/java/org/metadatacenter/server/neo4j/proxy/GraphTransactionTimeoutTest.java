@@ -13,12 +13,15 @@ import org.mockito.ArgumentCaptor;
 import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
+import org.neo4j.driver.Record;
 import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.Transaction;
 import org.neo4j.driver.TransactionConfig;
 import org.neo4j.driver.TransactionWork;
+import org.neo4j.driver.Value;
 import org.neo4j.driver.exceptions.ClientException;
+import org.neo4j.driver.types.Node;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
@@ -26,12 +29,15 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -70,6 +76,26 @@ class GraphTransactionTimeoutTest {
     field.setAccessible(true);
     field.set(proxies, driver);
     probe = new Probe(proxies);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void aResourceLostDuringReadIsRecheckedOnceWithTheRequestTimeout() {
+    Record empty = mock(Record.class);
+    Value value = mock(Value.class);
+    when(empty.get(0)).thenReturn(value);
+    Node node = mock(Node.class);
+    when(value.asNode()).thenReturn(node);
+    when(node.size()).thenReturn(0);
+    when(node.asMap()).thenReturn(Map.of());
+    doReturn(empty).doReturn(null).doReturn(empty)
+        .when(session).readTransaction(any(TransactionWork.class), any(TransactionConfig.class));
+
+    CypherQuery query = new CypherQueryLiteral("MATCH (n:Resource) RETURN n LIMIT 1");
+    assertNull(probe.executeReadGetOne(query, FileSystemResource.class));
+    assertThrows(IllegalStateException.class, () -> probe.executeReadGetOne(query, FileSystemResource.class));
+    verify(session, times(4)).readTransaction(any(TransactionWork.class),
+        org.mockito.ArgumentMatchers.eq(GraphTransactionTimeouts.request()));
   }
 
   @Test

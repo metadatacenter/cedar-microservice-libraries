@@ -12,15 +12,17 @@ import java.io.IOException;
 public final class ArtifactCounts {
   public static final String PATH = "monitor/artifact-counts";
   public final long field;
+  public final long valueConstraint;
   public final long element;
   public final long template;
   public final long instance;
 
-  public ArtifactCounts(long field, long element, long template, long instance) {
-    if (field < 0 || element < 0 || template < 0 || instance < 0) {
+  public ArtifactCounts(long field, long element, long template, long instance, long valueConstraint) {
+    if (valueConstraint < 0 || field < 0 || element < 0 || template < 0 || instance < 0) {
       throw new IllegalArgumentException("Artifact counts must be nonnegative");
     }
     this.field = field;
+    this.valueConstraint = valueConstraint;
     this.element = element;
     this.template = template;
     this.instance = instance;
@@ -34,7 +36,7 @@ public final class ArtifactCounts {
       }
       JsonNode body = JsonMapper.STRICT_MAPPER.readTree(EntityUtils.toByteArray(response.getEntity()));
       return new ArtifactCounts(count(body, "field"), count(body, "element"),
-          count(body, "template"), count(body, "instance"));
+          count(body, "template"), count(body, "instance"), count(body, "valueConstraint"));
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("Artifact counts are unavailable", e);
     }

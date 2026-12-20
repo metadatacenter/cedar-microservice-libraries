@@ -13,6 +13,7 @@ import org.metadatacenter.model.folderserver.extract.FolderServerFieldExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerFolderExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerTemplateExtract;
+import org.metadatacenter.model.folderserver.extract.FolderServerValueConstraintExtract;
 import org.metadatacenter.model.request.NodeListQueryType;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.NodeListRequest;
@@ -69,7 +70,9 @@ class NodeListUtilTest {
             ResourcePublicationStatusFilter.PUBLISHED, 7, 3, List.of()),
         Arguments.of(List.of(CedarResourceType.FOLDER, CedarResourceType.FIELD, CedarResourceType.ELEMENT,
                 CedarResourceType.TEMPLATE, CedarResourceType.INSTANCE), ResourceVersionFilter.ALL,
-            ResourcePublicationStatusFilter.ALL, 50, 0, List.of("lastUpdatedOnTS"))
+            ResourcePublicationStatusFilter.ALL, 50, 0, List.of("lastUpdatedOnTS")),
+        Arguments.of(List.of(CedarResourceType.VALUE_CONSTRAINT), ResourceVersionFilter.LATEST,
+            ResourcePublicationStatusFilter.PUBLISHED, 20, 0, List.of("name"))
     );
   }
 
@@ -156,6 +159,33 @@ class NodeListUtilTest {
 
     assertEquals("Stanford", template.getTrustedBy());
     assertEquals("Stanford", field.getTrustedBy());
+  }
+
+  /**
+   * A value constraint in a mixed folder is decorated like the other artifacts in it: trusted by the folder's
+   * entity and implicitly open when the folder is. A child folder is never decorated as trusted.
+   */
+  @Test
+  void aValueConstraintInAMixedFolderIsDecoratedLikeAnyArtifact() {
+    when(trustedFolders.getFoldersMap()).thenReturn(Map.of("folder-current", "Stanford"));
+    FolderServerTemplateExtract template = template("template-1");
+    FolderServerFieldExtract field = field("field-1");
+    FolderServerValueConstraintExtract constraint = new FolderServerValueConstraintExtract();
+    constraint.setId("https://repo.example/value-constraints/vc-1");
+    FolderServerFolderExtract folder = folder("child", null);
+    List<FolderServerResourceExtract> resources = List.of(folder, field, template, constraint);
+    when(folderSession.findFolderContentsExtract(any(), any())).thenReturn(resources);
+    when(folderSession.findFolderContentsCount(any(), any())).thenReturn(4L);
+
+    FolderServerNodeListResponse response = NodeListUtil.findFolderContents(cedarConfig, folderSession, folderId,
+        "https://repo.example/resources", List.of(folder("folder-current", true)), query);
+
+    assertSame(resources, response.getResources());
+    assertEquals(4L, response.getTotalCount());
+    assertEquals("Stanford", constraint.getTrustedBy());
+    assertTrue(constraint.getIsOpenImplicitly());
+    assertEquals("Stanford", field.getTrustedBy());
+    assertEquals("Stanford", template.getTrustedBy());
   }
 
   @Test

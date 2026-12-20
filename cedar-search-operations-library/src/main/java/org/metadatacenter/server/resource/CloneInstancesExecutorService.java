@@ -228,35 +228,33 @@ public class CloneInstancesExecutorService implements AutoCloseable {
     FolderServiceSession folderSession = this.folderSession;
     CedarResourceType resourceType = CedarResourceType.INSTANCE;
 
-    String originalDocument = null;
-    try {
-      String url = microserviceUrlUtil.getArtifact().getArtifactTypeWithId(resourceType, oldInstanceId);
-      ClassicHttpResponse proxyResponse = artifactClient.get(url, c, HttpTimeouts.BATCH);
-      HttpEntity entity = proxyResponse.getEntity();
-      int statusCode = proxyResponse.getCode();
-      if (entity != null) {
-        originalDocument = EntityUtils.toString(entity, StandardCharsets.UTF_8);
-        JsonNode jsonNode = JsonMapper.STRICT_MAPPER.readTree(originalDocument);
-        String templateUrl = microserviceUrlUtil.getArtifact().getArtifactTypeWithId(
-            CedarResourceType.TEMPLATE, newTemplateId);
-        ClassicHttpResponse templateResponse = artifactClient.get(templateUrl, c, HttpTimeouts.BATCH);
-        if (templateResponse.getCode() != HttpStatus.SC_OK) {
-          throw new CedarProcessingException("Cannot read clone target template: " + templateResponse.getCode());
-        }
-        JsonNode targetSchema = JsonMapper.STRICT_MAPPER.readTree(
-            EntityUtils.toString(templateResponse.getEntity(), StandardCharsets.UTF_8));
-        InstanceCloneRenames.apply((ObjectNode) jsonNode, targetSchema);
-        ArtifactCopyOperations.prepareDerivedBody((ObjectNode) jsonNode);
-        ((ObjectNode) jsonNode).put(SCHEMA_IS_BASED_ON, newTemplateId.getId());
-        // The copy is a distinct artifact, so it does not inherit the identifier naming the original.
-        ((ObjectNode) jsonNode).remove(SCHEMA_ORG_IDENTIFIER);
-        originalDocument = jsonNode.toString();
+    String originalDocument;
+    String sourceUrl = microserviceUrlUtil.getArtifact().getArtifactTypeWithId(resourceType, oldInstanceId);
+    try (ClassicHttpResponse source = artifactClient.get(sourceUrl, c, HttpTimeouts.BATCH)) {
+      if (source.getCode() != HttpStatus.SC_OK || source.getEntity() == null) {
+        throw new CedarProcessingException("Cannot read clone source " + oldInstanceId.getId() + ": " + source.getCode());
       }
+      JsonNode body = JsonMapper.STRICT_MAPPER.readTree(EntityUtils.toString(source.getEntity(), StandardCharsets.UTF_8));
+      if (!(body instanceof ObjectNode instance) || !oldInstanceId.getId().equals(instance.path("@id").textValue())) {
+        throw new CedarProcessingException("Unexpected clone source document for " + oldInstanceId.getId());
+      }
+      String templateUrl = microserviceUrlUtil.getArtifact().getArtifactTypeWithId(CedarResourceType.TEMPLATE, newTemplateId);
+      try (ClassicHttpResponse template = artifactClient.get(templateUrl, c, HttpTimeouts.BATCH)) {
+        if (template.getCode() != HttpStatus.SC_OK || template.getEntity() == null) {
+          throw new CedarProcessingException("Cannot read clone target template: " + template.getCode());
+        }
+        JsonNode schema = JsonMapper.STRICT_MAPPER.readTree(EntityUtils.toString(template.getEntity(), StandardCharsets.UTF_8));
+        InstanceCloneRenames.apply(instance, schema);
+      }
+      ArtifactCopyOperations.prepareDerivedBody(instance);
+      instance.put(SCHEMA_IS_BASED_ON, newTemplateId.getId());
+      // The copy is a distinct artifact, so it does not inherit the identifier naming the original.
+      instance.remove(SCHEMA_ORG_IDENTIFIER);
+      originalDocument = instance.toString();
+    } catch (CedarProcessingException e) {
+      throw e;
     } catch (Exception e) {
       throw new CedarProcessingException(e);
-    }
-    if (originalDocument == null) {
-      throw new CedarProcessingException("The instance " + oldInstanceId.getId() + " to clone was read with no body");
     }
 
     String cleanupJob = cleanupService.prepare(resourceType, "worker-clone");

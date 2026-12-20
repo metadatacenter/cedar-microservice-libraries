@@ -7,6 +7,7 @@ import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 import org.metadatacenter.server.dao.mongodb.TemplateDaoMongoDB;
 import org.metadatacenter.server.dao.mongodb.TemplateReferenceGuard;
+import org.metadatacenter.server.dao.mongodb.ValueConstraintReferenceGuard;
 import org.metadatacenter.server.service.FieldNameInEx;
 import org.metadatacenter.server.service.TemplateService;
 
@@ -18,12 +19,22 @@ public class TemplateServiceMongoDB extends GenericTemplateServiceMongoDB<String
   private final TemplateDaoMongoDB templateDao;
   private @Nullable TemplateReferenceGuard referenceGuard;
 
+  /** A service that refuses a template holding a value-constraint reference, since it has no guard to write one. */
   public TemplateServiceMongoDB(MongoClient mongoClient, String db, String templatesCollection) {
     this.templateDao = new TemplateDaoMongoDB(mongoClient, db, templatesCollection);
   }
 
   public TemplateServiceMongoDB(MongoClient client, String db, String templates, String instances) {
-    this(client, db, templates);
+    this(client, db, templates, instances, null);
+  }
+
+  /**
+   * @param valueConstraintGuard the guard every create and update passes through, whose template collection is
+   *                             {@code templates}; null refuses a template with a reference
+   */
+  public TemplateServiceMongoDB(MongoClient client, String db, String templates, String instances,
+                                @Nullable ValueConstraintReferenceGuard valueConstraintGuard) {
+    this.templateDao = new TemplateDaoMongoDB(client, db, templates, valueConstraintGuard);
     referenceGuard = new TemplateReferenceGuard(client, db, templates, instances);
   }
 

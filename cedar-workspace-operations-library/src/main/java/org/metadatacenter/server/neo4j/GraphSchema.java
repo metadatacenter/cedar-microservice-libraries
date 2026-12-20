@@ -101,7 +101,8 @@ public final class GraphSchema {
       new Index(NodeLabel.FIELD, NodeProperty.ID),
       new Index(NodeLabel.ELEMENT, NodeProperty.ID),
       new Index(NodeLabel.TEMPLATE, NodeProperty.ID),
-      new Index(NodeLabel.INSTANCE, NodeProperty.ID));
+      new Index(NodeLabel.INSTANCE, NodeProperty.ID),
+      new Index(NodeLabel.VALUE_CONSTRAINT, NodeProperty.ID));
 
   private GraphSchema() {
   }

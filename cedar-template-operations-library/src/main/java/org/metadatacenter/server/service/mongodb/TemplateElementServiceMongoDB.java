@@ -6,6 +6,7 @@ import com.mongodb.client.MongoClient;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 import org.metadatacenter.server.dao.mongodb.TemplateElementDaoMongoDB;
+import org.metadatacenter.server.dao.mongodb.ValueConstraintReferenceGuard;
 import org.metadatacenter.server.service.FieldNameInEx;
 import org.metadatacenter.server.service.TemplateElementService;
 
@@ -16,8 +17,19 @@ public class TemplateElementServiceMongoDB extends GenericTemplateServiceMongoDB
 
   private final TemplateElementDaoMongoDB templateElementDao;
 
+  /** A service that refuses an element holding a value-constraint reference, since it has no guard to write one. */
   public TemplateElementServiceMongoDB(MongoClient mongoClient, String db, String templateElementsCollection) {
-    this.templateElementDao = new TemplateElementDaoMongoDB(mongoClient, db, templateElementsCollection);
+    this(mongoClient, db, templateElementsCollection, null);
+  }
+
+  /**
+   * @param valueConstraintGuard the guard every create and update passes through, whose element collection is
+   *                             {@code templateElementsCollection}; null refuses an element with a reference
+   */
+  public TemplateElementServiceMongoDB(MongoClient mongoClient, String db, String templateElementsCollection,
+                                       @Nullable ValueConstraintReferenceGuard valueConstraintGuard) {
+    this.templateElementDao = new TemplateElementDaoMongoDB(mongoClient, db, templateElementsCollection,
+        valueConstraintGuard);
   }
 
   @Override

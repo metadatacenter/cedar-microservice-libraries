@@ -200,12 +200,26 @@ public class ElasticsearchIndexingWorker {
     }
   }
 
-  private UpdateRequest permissionUpdate(JsonNode patch, String cedarId) {
+  /**
+   * Replaces each top-level field the patch names. The patch is built from graph facts alone, so it carries no
+   * value-constraint datatype, which only the stored definition states. The document's recorded
+   * {@code info.datatype} is kept whenever the patch's {@code info} does not state one.
+   */
+  public static final String PERMISSION_PROJECTION_SCRIPT =
+      "def keptDatatype = ctx._source.info instanceof Map ? ctx._source.info.get('datatype') : null; "
+          + "for (entry in params.patch.entrySet()) { ctx._source[entry.getKey()] = entry.getValue(); } "
+          + "if (keptDatatype != null && params.patch.info instanceof Map "
+          + "&& !params.patch.info.containsKey('datatype')) { "
+          + "Map info = new HashMap(params.patch.info); info.put('datatype', keptDatatype); ctx._source.info = info; }";
+
+  static UpdateRequest permissionUpdate(String indexName, JsonNode patch, String cedarId) {
     Map<String, Object> fields = JsonMapper.STRICT_MAPPER.convertValue(patch, Map.class);
-    Script script = new Script(ScriptType.INLINE, "painless",
-        "for (entry in params.patch.entrySet()) { ctx._source[entry.getKey()] = entry.getValue(); }",
-        Map.of("patch", fields));
+    Script script = new Script(ScriptType.INLINE, "painless", PERMISSION_PROJECTION_SCRIPT, Map.of("patch", fields));
     return new UpdateRequest(indexName, cedarId).script(script).retryOnConflict(3);
+  }
+
+  private UpdateRequest permissionUpdate(JsonNode patch, String cedarId) {
+    return permissionUpdate(indexName, patch, cedarId);
   }
 
   /** Returns only missing canonical IDs; every other failed item fails the durable batch. */

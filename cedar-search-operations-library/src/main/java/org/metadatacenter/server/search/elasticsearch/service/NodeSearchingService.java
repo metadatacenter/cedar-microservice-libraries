@@ -29,6 +29,7 @@ import org.metadatacenter.server.search.elasticsearch.permission.CurrentUserPerm
 import org.metadatacenter.search.IndexedDocumentType;
 import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.search.IndexedDocumentId;
+import org.metadatacenter.server.search.elasticsearch.worker.BooleanAnswerFilter;
 import org.metadatacenter.server.search.elasticsearch.worker.DeepSearchPage;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchSearchingWorker;
@@ -56,7 +57,11 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.*;
@@ -109,6 +114,48 @@ public class NodeSearchingService extends AbstractSearchingService {
     return null;
   }
 
+  /**
+   * Returns the indexed {@code info.datatype} for each given value-constraint identifier that carries one, in a
+   * single projected query. Graph-backed search views call this once per page so wildcard and sharing listings carry
+   * the same datatype as index-backed searches without per-row artifact reads.
+   */
+  public Map<String, String> findDatatypesByIds(Collection<String> resourceIds) throws CedarProcessingException {
+    if (resourceIds.isEmpty()) {
+      return Map.of();
+    }
+    List<String> distinct = new ArrayList<>(new LinkedHashSet<>(resourceIds));
+    try {
+      SearchRequest searchRequest = new SearchRequest(config.getIndexes().getSearchIndex().getName());
+      SearchSourceBuilder sourceBuilder = new SearchSourceBuilder()
+          .query(QueryBuilders.termsQuery(DOCUMENT_CEDAR_ID, distinct))
+          .size(distinct.size())
+          .fetchSource(new String[]{DOCUMENT_CEDAR_ID, "info." + FolderServerNodeInfo.DATATYPE}, null);
+      searchRequest.source(sourceBuilder);
+      SearchResponse searchResponse = client.search(searchRequest, RequestOptions.DEFAULT);
+      Map<String, String> datatypes = new HashMap<>();
+      for (SearchHit hit : searchResponse.getHits().getHits()) {
+        if (hit == null) {
+          continue;
+        }
+        Map<String, Object> source = hit.getSourceAsMap();
+        if (source == null) {
+          continue;
+        }
+        Object cid = source.get(DOCUMENT_CEDAR_ID);
+        Object infoObj = source.get("info");
+        if (cid instanceof String id && infoObj instanceof Map<?, ?> info) {
+          Object dt = info.get(FolderServerNodeInfo.DATATYPE);
+          if (dt instanceof String datatype && !datatype.isBlank()) {
+            datatypes.put(id, datatype);
+          }
+        }
+      }
+      return datatypes;
+    } catch (IOException e) {
+      throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
+    }
+  }
+
   public List<String> findAllValuesForField(String fieldName) throws CedarProcessingException {
     return searchWorker.findAllValuesForField(fieldName);
   }
@@ -131,9 +178,31 @@ public class NodeSearchingService extends AbstractSearchingService {
                                              ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId,
                                              List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                              SearchSharingFilter sharing) throws CedarProcessingException {
+    return search(rctx, query, id, resourceTypes, version, publicationStatus, categoryId,
+        sortList, limit, offset, absoluteUrl, modified, sharing, Optional.empty());
+  }
+
+  public FolderServerNodeListResponse search(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                             ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId,
+                                             List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                             SearchSharingFilter sharing,
+                                             Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
+    return search(rctx, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
+        absoluteUrl, modified, sharing, answer, List.of());
+  }
+
+  /**
+   * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. An empty list
+   * keeps every result.
+   */
+  public FolderServerNodeListResponse search(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                             ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId,
+                                             List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                             SearchSharingFilter sharing,
+                                             Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
     try {
       SearchResponseResult searchResult = permissionEnabledSearchWorker.search(rctx, query, resourceTypes, version, publicationStatus, categoryId,
-          sortList, limit, offset, modified, sharing);
+          sortList, limit, offset, modified, sharing, answer, datatypes);
       FolderServerNodeListResponse response = assembleResponse(rctx, searchResult, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
           absoluteUrl);
       response.getRequest().setModified(modified);
@@ -149,9 +218,28 @@ public class NodeSearchingService extends AbstractSearchingService {
                                                  ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                                  @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                                  SearchSharingFilter sharing) throws CedarProcessingException {
+    return searchDeep(rctx, query, id, resourceTypes, version, publicationStatus, categoryId,
+        sortList, limit, offset, absoluteUrl, modified, sharing, Optional.empty());
+  }
+
+  public FolderServerNodeListResponse searchDeep(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                                 ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                                 @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                                 SearchSharingFilter sharing,
+                                                 Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
+    return searchDeep(rctx, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
+        absoluteUrl, modified, sharing, answer, List.of());
+  }
+
+  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  public FolderServerNodeListResponse searchDeep(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                                 ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                                 @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                                 SearchSharingFilter sharing,
+                                                 Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
     try {
       SearchResponseResult searchResult = permissionEnabledSearchWorker.searchDeep(rctx, query, resourceTypes, version, publicationStatus,
-          categoryId, sortList, limit, offset, modified, sharing);
+          categoryId, sortList, limit, offset, modified, sharing, answer, datatypes);
       FolderServerNodeListResponse response = assembleResponse(rctx, searchResult, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
           absoluteUrl);
       response.getRequest().setModified(modified);
@@ -173,9 +261,30 @@ public class NodeSearchingService extends AbstractSearchingService {
                                                @Nullable String categoryId, List<String> sortList, int limit, long rowsSeen,
                                                long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
                                                String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing) throws CedarException {
+    return searchDeepPage(rctx, query, id, resourceTypes, version, publicationStatus, categoryId,
+        sortList, limit, rowsSeen, knownTotalCount, pointInTimeId, searchAfter, absoluteUrl, modified, sharing, Optional.empty());
+  }
+
+  public DeepSearchPageResponse searchDeepPage(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                               ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                               @Nullable String categoryId, List<String> sortList, int limit, long rowsSeen,
+                                               long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
+                                               String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                               Optional<BooleanAnswerFilter> answer) throws CedarException {
+    return searchDeepPage(rctx, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit,
+        rowsSeen, knownTotalCount, pointInTimeId, searchAfter, absoluteUrl, modified, sharing, answer, List.of());
+  }
+
+  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  public DeepSearchPageResponse searchDeepPage(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                               ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                               @Nullable String categoryId, List<String> sortList, int limit, long rowsSeen,
+                                               long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
+                                               String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                               Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarException {
     try {
       DeepSearchPage page = permissionEnabledSearchWorker.searchDeepPage(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, limit, pointInTimeId, searchAfter, modified, sharing);
+          publicationStatus, categoryId, sortList, limit, pointInTimeId, searchAfter, modified, sharing, answer, datatypes);
       SearchResponseResult result = page.result();
       if (pointInTimeId != null) {
         result.setTotalCount(knownTotalCount);
@@ -185,7 +294,7 @@ public class NodeSearchingService extends AbstractSearchingService {
           publicationStatus, categoryId, sortList, limit, offsetOfPage, absoluteUrl);
       response.setCurrentOffset(rowsSeen);
       response.getRequest().setModified(modified);
-      return new DeepSearchPageResponse(response, page.pointInTimeId(), page.nextSearchAfter());
+      return new DeepSearchPageResponse(response, page.pointInTimeId(), page.sortValues());
     } catch (CedarException e) {
       // A continuation that has expired, or one that was refused, is the caller's answer. Wrapping it
       // would turn a 400 that says what to do into a 500 that says nothing.

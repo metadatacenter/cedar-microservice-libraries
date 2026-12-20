@@ -24,6 +24,7 @@ import static com.mongodb.client.model.Updates.*;
  */
 public final class TemplateReferenceGuard {
   static final String DELETION_TOKEN = "_cedarDeletionToken";
+  static final String DELETION_TOKEN_EXPIRES_AT = "_cedarDeletionTokenExpiresAt";
   private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TemplateReferenceGuard.class);
   private final MongoCollection<Document> templates;
   private final MongoCollection<Document> instances;

@@ -28,7 +28,8 @@ import org.jspecify.annotations.Nullable;
     @JsonSubTypes.Type(value = FolderServerFieldExtract.class, name = CedarResourceType.Types.FIELD),
     @JsonSubTypes.Type(value = FolderServerElementExtract.class, name = CedarResourceType.Types.ELEMENT),
     @JsonSubTypes.Type(value = FolderServerTemplateExtract.class, name = CedarResourceType.Types.TEMPLATE),
-    @JsonSubTypes.Type(value = FolderServerTemplateInstanceExtract.class, name = CedarResourceType.Types.INSTANCE)
+    @JsonSubTypes.Type(value = FolderServerTemplateInstanceExtract.class, name = CedarResourceType.Types.INSTANCE),
+    @JsonSubTypes.Type(value = FolderServerValueConstraintExtract.class, name = CedarResourceType.Types.VALUE_CONSTRAINT)
 })
 public abstract class FolderServerResourceExtract extends AbstractCedarResourceExtract implements FilesystemResourceWithIdAndType,
     ResourceWithUserNamesData, ResourceWithUsersData, ResourceWithEverybodyPermission {
@@ -196,6 +197,7 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
       case ELEMENT -> new FolderServerElementExtract();
       case TEMPLATE -> new FolderServerTemplateExtract();
       case INSTANCE -> new FolderServerTemplateInstanceExtract();
+      case VALUE_CONSTRAINT -> new FolderServerValueConstraintExtract();
       default -> null;
     };
   }

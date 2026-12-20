@@ -11,7 +11,7 @@ import io.dropwizard.jetty.HttpConnectorFactory;
 import io.dropwizard.core.server.DefaultServerFactory;
 import io.dropwizard.core.setup.Bootstrap;
 import io.dropwizard.core.setup.Environment;
-import org.eclipse.jetty.ee10.servlets.CrossOriginFilter;
+import org.eclipse.jetty.server.handler.CrossOriginHandler;
 import org.eclipse.jetty.http.UriCompliance;
 import org.metadatacenter.bridge.CedarDataServices;
 import org.metadatacenter.config.CedarConfig;
@@ -39,17 +39,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import jakarta.servlet.DispatcherType;
-import jakarta.servlet.FilterRegistration;
 import jakarta.ws.rs.core.HttpHeaders;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
-import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static org.eclipse.jetty.ee10.servlets.CrossOriginFilter.*;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings("NullAway.Init")
@@ -324,20 +323,7 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
 
     registerSharedHealthChecks(environment);
 
-    // Enable CORS headers
-    final FilterRegistration.Dynamic cors = environment.servlets().addFilter("CORS", CrossOriginFilter.class);
-
-    // Configure CORS parameters
-    log.info("Setting up CORS...");
-    // The sandbox, not System.getenv. CEDAR_CORS_ALLOWED_ORIGINS is declared by every microservice, so
-    // it arrives here the way every other setting does; reading the process environment directly meant
-    // the one variable governing which origins may call CEDAR was invisible to the environment report.
-    corsInitParameters(CedarConfig.getInstanceEnvironment()).forEach((name, value) -> {
-      log.info(name + ":" + value);
-      cors.setInitParameter(name, value);
-    });
-    // Add URL mapping
-    cors.addMappingForUrlPatterns(EnumSet.allOf(DispatcherType.class), true, "/*");
+    environment.getApplicationContext().insertHandler(corsHandler(CedarConfig.getInstanceEnvironment()));
   }
 
   /** Includes servlet refusals and routing/authentication failures before Jersey reads an entity. */
@@ -386,15 +372,22 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     return normalizedOrigins.isEmpty() ? DEFAULT_CORS_ALLOWED_ORIGINS : normalizedOrigins;
   }
 
-  static Map<String, String> corsInitParameters(Map<String, String> environment) {
-    String allowedOrigins = resolveCorsAllowedOrigins(environment);
-    Map<String, String> parameters = new LinkedHashMap<>();
-    parameters.put(ALLOWED_ORIGINS_PARAM, allowedOrigins);
-    parameters.put(ALLOWED_HEADERS_PARAM, String.join(",", HTTP_HEADERS));
-    parameters.put(ALLOWED_METHODS_PARAM, String.join(",", HTTP_METHODS));
-    parameters.put(EXPOSED_HEADERS_PARAM, String.join(",", HTTP_EXPOSED_HEADERS));
-    parameters.put(ALLOW_CREDENTIALS_PARAM, Boolean.toString(corsAllowsCredentials(allowedOrigins)));
-    return parameters;
+  static CrossOriginHandler corsHandler(Map<String, String> environment) {
+    String origins = resolveCorsAllowedOrigins(environment);
+    CrossOriginHandler handler = new CrossOriginHandler();
+    // Jetty accepts regular expressions. CEDAR accepts literal origins with optional '*' globs.
+    handler.setAllowedOriginPatterns(Arrays.stream(origins.split(","))
+        .map(origin -> "*".equals(origin) ? "*" : Arrays.stream(origin.split("\\*", -1))
+            .map(Pattern::quote).collect(Collectors.joining(".*")))
+        .collect(Collectors.toSet()));
+    handler.setAllowCredentials(corsAllowsCredentials(origins));
+    handler.setAllowedHeaders(Set.copyOf(HTTP_HEADERS));
+    handler.setAllowedMethods(Set.copyOf(HTTP_METHODS));
+    handler.setExposedHeaders(Set.copyOf(HTTP_EXPOSED_HEADERS));
+    handler.setPreflightMaxAge(java.time.Duration.ofMinutes(30));
+    handler.setDeliverPreflightRequests(true);
+    handler.setDeliverNonAllowedOriginRequests(true);
+    return handler;
   }
 
   static boolean corsAllowsCredentials(String allowedOrigins) {
