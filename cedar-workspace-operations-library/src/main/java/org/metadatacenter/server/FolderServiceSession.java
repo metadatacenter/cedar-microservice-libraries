@@ -41,6 +41,22 @@ public interface FolderServiceSession {
 
   FolderServerArtifact findArtifactById(CedarArtifactId artifactId);
 
+  /**
+   * The artifacts with these identifiers, keyed by identifier; an identifier nothing holds is left out. The graph
+   * session answers in one read. This default reads them one by one, for a session that has no batched read.
+   */
+  default java.util.Map<String, FolderServerArtifact> findArtifactsByIds(
+      java.util.Collection<CedarArtifactId> artifactIds) {
+    java.util.Map<String, FolderServerArtifact> found = new java.util.LinkedHashMap<>();
+    for (CedarArtifactId artifactId : artifactIds) {
+      FolderServerArtifact artifact = findArtifactById(artifactId);
+      if (artifact != null) {
+        found.put(artifact.getId(), artifact);
+      }
+    }
+    return found;
+  }
+
   VersionedResource<FolderServerArtifact> findVersionedArtifactById(CedarArtifactId artifactId);
 
   FolderServerSchemaArtifact findSchemaArtifactById(CedarSchemaArtifactId artifactId);

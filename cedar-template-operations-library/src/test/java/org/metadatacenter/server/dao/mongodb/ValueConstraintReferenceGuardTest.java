@@ -318,6 +318,91 @@ class ValueConstraintReferenceGuardTest {
         () -> guard.findReferrers(newId("value-constraints")));
   }
 
+  /**
+   * A document written through a store records the revisions it references, so the usage listing finds it through
+   * the index and reads its identity alone. A document stored before references were recorded is still found, by
+   * reading it in full. The listing agrees with the authoritative inventory, and never reads the unrelated documents
+   * the authoritative inventory has to walk.
+   */
+  @Test
+  void findReferrersReadsRecordedReferencesThroughTheIndexAndWalksOnlyUnrecordedDocuments() throws Exception {
+    guard.ensureReferenceIndexes();
+    var fields = new TemplateFieldDaoMongoDB(client, DATABASE, collections.fields(), guard);
+    var elements = new TemplateElementDaoMongoDB(client, DATABASE, collections.elements(), guard);
+    String recordedField = newId("template-fields");
+    fields.create(json(withId(binding(TEXT_ID, TEXT_VERSION), recordedField)));
+    String recordedElement = newId("template-elements");
+    elements.create(json(Map.of("@id", recordedElement,
+        "properties", Map.of("f", Map.of("items", binding(TEXT_ID, TEXT_VERSION))))));
+    String recordedConstraint = newId("value-constraints");
+    ObjectNode composed = fixture("text").put("@id", recordedConstraint).put("pav:version", "0.0.1")
+        .put("bibo:status", "bibo:draft");
+    composed.putObject("_valueConstraints").put("datatype", "iri")
+        .set("values", JsonMapper.MAPPER.valueToTree(List.of(operand(TEXT_ID))));
+    dao.create(composed);
+    // Written before references were recorded: no internal key.
+    String legacyTemplate = newId("templates");
+    insert(collections.templates(), withId(Map.of("properties", Map.of("code", binding(TEXT_ID, TEXT_VERSION))),
+        legacyTemplate));
+    // Recorded documents that reference nothing, or another revision, are never read by the listing.
+    for (int i = 0; i < 12; i++) {
+      fields.create(json(Map.of("@id", newId("template-fields"), "schema:name", "Unrelated " + i)));
+    }
+    fields.create(json(withId(binding(NUMERIC_ID, "1.3.3"), newId("template-fields"))));
+
+    Document stored = raw(collections.fields()).find(new Document("@id", recordedField)).first();
+    assertNotNull(stored);
+    assertEquals(List.of(TEXT_ID), stored.getList(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, String.class));
+    assertFalse(fields.find(recordedField).has(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD),
+        "the recorded references are never served");
+    Document unrelated = raw(collections.fields()).find(new Document("schema:name", "Unrelated 0")).first();
+    assertNotNull(unrelated);
+    assertEquals(List.of(), unrelated.getList(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, String.class));
+
+    List<String> expected = java.util.stream.Stream.of(recordedField, recordedElement, recordedConstraint,
+        legacyTemplate).sorted().toList();
+    assertEquals(expected, guard.findReferrers(TEXT_ID));
+    assertEquals(expected, guard.deletionReferences(List.of(TEXT_ID)).get(TEXT_ID),
+        "the listing agrees with the authoritative inventory");
+
+    // Four matches and one unrecorded document fit in five reads; the twenty stored documents do not.
+    var tight = new ValueConstraintReferenceGuard(client, DATABASE, collections,
+        new Limits(512, 1_000, 10, 5L, 10, Duration.ofMinutes(1), 10));
+    assertEquals(expected, tight.findReferrers(TEXT_ID));
+    assertThrows(IOException.class, () -> tight.deletionReferences(List.of(TEXT_ID)),
+        "the authoritative inventory still walks every stored document");
+  }
+
+  /** A replacement records its references again, so a binding that is removed stops being listed. */
+  @Test
+  void aReplacementRecordsItsReferencesAgain() throws Exception {
+    var fields = new TemplateFieldDaoMongoDB(client, DATABASE, collections.fields(), guard);
+    String field = newId("template-fields");
+    var created = fields.createWithRevision(json(withId(binding(TEXT_ID, TEXT_VERSION), field)));
+    assertEquals(List.of(field), guard.findReferrers(TEXT_ID));
+    fields.update(field, json(Map.of("@id", field, "schema:name", "No longer bound")), created.revision());
+    assertEquals(List.of(), guard.findReferrers(TEXT_ID));
+    Document stored = raw(collections.fields()).find(new Document("@id", field)).first();
+    assertNotNull(stored);
+    assertEquals(List.of(), stored.getList(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, String.class));
+  }
+
+  /** Defining the reference index again is a no-op, and the listing's lookup reads it. */
+  @Test
+  void theReferenceIndexIsDefinedIdempotentlyAndServesTheLookup() throws Exception {
+    guard.ensureReferenceIndexes();
+    guard.ensureReferenceIndexes();
+    for (String collection : List.of(collections.fields(), collections.elements(), collections.templates(),
+        collections.valueConstraints())) {
+      List<Document> indexes = raw(collection).listIndexes().into(new java.util.ArrayList<>());
+      assertEquals(1, indexes.stream().filter(index -> ValueConstraintReferenceGuard.REFERENCES_INDEX
+          .equals(index.getString("name"))).count(), collection + ": " + indexes);
+    }
+    String plan = raw(collections.fields())
+        .find(new Document(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, TEXT_ID)).explain().toJson();
+    assertTrue(plan.contains("IXSCAN") && plan.contains(ValueConstraintReferenceGuard.REFERENCES_INDEX), plan);
+  }
+
   @Test
   void anExpiredCreateReservationIsReapedSoDeletionCanProceed() throws Exception {
     reservations().insertOne(new Document("_id", "crashed-create")

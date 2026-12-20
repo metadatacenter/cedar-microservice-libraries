@@ -1,6 +1,7 @@
 package org.metadatacenter.model.folderserver.info;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.metadatacenter.id.*;
 import org.metadatacenter.model.BiboStatus;
@@ -31,9 +32,18 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   protected UsersDataGroup usersData;
   protected FolderDataGroup folderData;
 
+  /** The search document's key of a value constraint's datatype. */
+  public static final String DATATYPE = "datatype";
+
   protected String path;
   protected boolean isOpen;
   protected NodeSharePermission everybodyPermission;
+  /**
+   * The datatype a value constraint states under {@code _valueConstraints.datatype}. The graph does not hold it, so
+   * only the search document carries it, and null for every other kind. A document indexed before the datatype was
+   * recorded has none.
+   */
+  protected @Nullable String datatype;
 
   @SuppressWarnings("NullAway.Init")
   private FolderServerNodeInfo() {
@@ -240,6 +250,18 @@ public class FolderServerNodeInfo implements ResourceWithVersionData, ResourceWi
   @JsonProperty(NodeProperty.Label.EVERYBODY_PERMISSION)
   public void setEverybodyPermission(NodeSharePermission everybodyPermission) {
     this.everybodyPermission = everybodyPermission;
+  }
+
+  // Omitted rather than written as null, so a partial projection of graph facts never clears a recorded datatype.
+  @JsonProperty(DATATYPE)
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable String getDatatype() {
+    return datatype;
+  }
+
+  @JsonProperty(DATATYPE)
+  public void setDatatype(@Nullable String datatype) {
+    this.datatype = datatype;
   }
 
   @Override

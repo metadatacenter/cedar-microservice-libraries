@@ -234,6 +234,12 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
+  public java.util.Map<String, FolderServerArtifact> findArtifactsByIds(
+      java.util.Collection<CedarArtifactId> artifactIds) {
+    return proxies.artifact().findArtifactsByIds(artifactIds);
+  }
+
+  @Override
   public @Nullable FolderServerSchemaArtifact findSchemaArtifactById(CedarSchemaArtifactId artifactId) {
     return proxies.artifact().findSchemaArtifactById(artifactId);
   }

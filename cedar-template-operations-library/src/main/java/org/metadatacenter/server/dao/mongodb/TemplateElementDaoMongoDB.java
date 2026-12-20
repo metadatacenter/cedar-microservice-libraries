@@ -34,6 +34,11 @@ public class TemplateElementDaoMongoDB extends GenericLDDaoMongoDB {
   }
 
   @Override
+  protected boolean recordsValueConstraintReferences() {
+    return true;
+  }
+
+  @Override
   public ArtifactWithRevision<JsonNode> createWithRevision(JsonNode element) throws IOException {
     return ValueConstraintGuardedWrites.create(valueConstraintGuard, Referrer.ELEMENT, element,
         () -> super.createWithRevision(element));

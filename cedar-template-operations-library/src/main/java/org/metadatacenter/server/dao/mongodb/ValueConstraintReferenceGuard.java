@@ -9,6 +9,9 @@ import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.IndexOptions;
+import com.mongodb.client.model.Indexes;
+import com.mongodb.client.model.Projections;
 import org.bson.BsonType;
 import org.bson.Document;
 import org.bson.conversions.Bson;
@@ -366,6 +369,12 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
    * value constraints with reference operands — excluding {@code pav:previousVersion} successor links) that
    * currently reference {@code id}.
    *
+   * <p>Every document stored since references were recorded lists them under
+   * {@value GenericLDDaoMongoDB#INTERNAL_REFERENCES_FIELD}, so it is found by one indexed lookup per collection that
+   * reads identities alone. A document stored before then lacks the list, and only those documents are read in
+   * full and walked as {@link #deletionReferences} walks them. The answer is not authoritative: a deletion still
+   * walks every stored document under its fence.
+   *
    * @throws IllegalArgumentException               when {@code id} is not a canonical value-constraint IRI
    * @throws ArtifactServerResourceNotFoundException when {@code id} does not exist
    * @throws IOException                            when the scan exceeds bounds or the store is unavailable
@@ -376,36 +385,79 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     }
     long deadline = System.nanoTime() + limits.maxTime().toNanos();
     Set<String> referrersFound = new TreeSet<>();
-    boolean[] foundTarget = {false};
     try {
+      if (collectionFor(Referrer.VALUE_CONSTRAINT).find(eq(LinkedData.ID, id))
+          .projection(Projections.include(LinkedData.ID))
+          .maxTime(remainingMillis(deadline), TimeUnit.MILLISECONDS).first() == null) {
+        throw new ArtifactServerResourceNotFoundException();
+      }
       long[] scanned = {0L};
       for (Referrer referrer : DELETION_REFERENCE_SCAN_ORDER) {
-        scanStored(referrer, new Document(), deadline, scanned, (document, previousVersion, references) -> {
+        // A revision's own operands never name it, since a definition can not refer to itself.
+        Bson recorded = referrer == Referrer.VALUE_CONSTRAINT
+            ? and(eq(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, id), ne(LinkedData.ID, id))
+            : eq(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, id);
+        try (MongoCursor<Document> cursor = collectionFor(referrer).find(recorded)
+            .projection(Projections.include(LinkedData.ID)).batchSize(limits.batchSize())
+            .maxTime(remainingMillis(deadline), TimeUnit.MILLISECONDS).iterator()) {
+          while (cursor.hasNext()) {
+            Document document = cursor.next();
+            if (++scanned[0] > limits.maxDocuments()) {
+              throw new IOException("The reference lookup would read more than " + limits.maxDocuments()
+                  + " documents");
+            }
+            addReferrer(referrersFound, document.get(LinkedData.ID), referrer);
+          }
+        }
+        Bson unrecorded = exists(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, false);
+        scanStored(referrer, unrecorded, deadline, scanned, (document, previousVersion, references) -> {
           Object rawId = document.get(LinkedData.ID);
           String sourceId = rawId instanceof String text && !text.isBlank() ? text : null;
           if (referrer == Referrer.VALUE_CONSTRAINT && id.equals(sourceId)) {
-            foundTarget[0] = true;
             return;
           }
           for (Reference reference : references) {
             if (id.equals(reference.id())) {
-              String validSourceId = requireValidReferrerId(rawId, referrer, DEFAULT_MAX_DELETION_REFERENCE_ID_LENGTH);
-              referrersFound.add(validSourceId);
-              if (referrersFound.size() > DEFAULT_MAX_DELETION_REFERENCE_ENTRIES) {
-                throw new IOException("The reference lookup exceeded " + DEFAULT_MAX_DELETION_REFERENCE_ENTRIES + " entries");
-              }
+              addReferrer(referrersFound, rawId, referrer);
               break;
             }
           }
         });
-        if (referrer == Referrer.VALUE_CONSTRAINT && !foundTarget[0]) {
-          throw new ArtifactServerResourceNotFoundException();
-        }
       }
     } catch (MongoException e) {
       throw new IOException("The reference lookup is unavailable", e);
     }
     return List.copyOf(referrersFound);
+  }
+
+  private static void addReferrer(Set<String> referrersFound, @Nullable Object rawId, Referrer referrer)
+      throws IOException {
+    referrersFound.add(requireValidReferrerId(rawId, referrer, DEFAULT_MAX_DELETION_REFERENCE_ID_LENGTH));
+    if (referrersFound.size() > DEFAULT_MAX_DELETION_REFERENCE_ENTRIES) {
+      throw new IOException("The reference lookup exceeded " + DEFAULT_MAX_DELETION_REFERENCE_ENTRIES + " entries");
+    }
+  }
+
+  /** The name of the multikey index on each referring collection's recorded references. */
+  public static final String REFERENCES_INDEX = "cedarValueConstraintReferences";
+
+  /**
+   * Defines the multikey index on {@value GenericLDDaoMongoDB#INTERNAL_REFERENCES_FIELD} in each referring
+   * collection, which {@link #findReferrers} reads. Defining it again is a no-op. The index is not unique and not
+   * partial, so a document stored before references were recorded is still found through the missing key. A lookup
+   * without the index answers the same, scanning instead.
+   *
+   * @throws IOException when an index can not be defined
+   */
+  public void ensureReferenceIndexes() throws IOException {
+    try {
+      for (Referrer referrer : DELETION_REFERENCE_SCAN_ORDER) {
+        collectionFor(referrer).createIndex(Indexes.ascending(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD),
+            new IndexOptions().name(REFERENCES_INDEX));
+      }
+    } catch (MongoException e) {
+      throw new IOException("The value-constraint reference index can not be defined", e);
+    }
   }
 
   /**

@@ -107,6 +107,9 @@ class ValueConstraintSearchIT {
   private static final String VIABILITY = REPO + "value-constraints/10000000-0000-4000-8000-000000000021";
 
   private static final List<String> VALUE_CONSTRAINTS = List.of(SPECIMEN, SPECIMEN_DRAFT, PERCENT, VIABILITY);
+  /** The datatype each stored definition states, which the index records and nothing else of the rules. */
+  private static final Map<String, String> DATATYPES = Map.of(SPECIMEN, "xsd:string", SPECIMEN_DRAFT, "xsd:string",
+      PERCENT, "xsd:decimal", VIABILITY, "iri");
   private static final List<String> OTHERS = List.of(FOLDER, FIELD, ELEMENT, TEMPLATE);
   /** Folders first, then by name; equal names fall back to the identifier. */
   private static final List<String> BY_NAME = List.of(FOLDER, PERCENT, FIELD, ELEMENT, SPECIMEN, SPECIMEN_DRAFT,
@@ -346,21 +349,85 @@ class ValueConstraintSearchIT {
     assertEquals(Set.of(), ids(reader, "\"1.2.2\"", types));
   }
 
-  /** The index holds graph metadata and permission facts for a constraint, and nothing of its rules. */
+  /**
+   * The index holds graph metadata and permission facts for a constraint and, of its rules, only the datatype it
+   * states, which search returns and filters on.
+   */
   @Test
-  void theIndexedDocumentHoldsNoRuleContent() throws Exception {
+  void theIndexedDocumentHoldsNoRuleContentBeyondTheDatatype() throws Exception {
     for (String id : VALUE_CONSTRAINTS) {
       String raw = client.get(new GetRequest(INDEX, id), RequestOptions.DEFAULT).getSourceAsString();
       JsonNode source = JsonMapper.STRICT_MAPPER.readTree(raw);
       assertEquals(id, source.get("cid").asText());
       assertEquals("value-constraint", source.at("/info/resourceType").asText());
+      assertEquals(DATATYPES.get(id), source.at("/info/datatype").asText(), id);
       assertFalse(source.hasNonNull("infoFields"), id);
       assertFalse(source.hasNonNull("possibleValues"), id);
+      String withoutDatatype = raw.replace("\"datatype\":\"" + DATATYPES.get(id) + "\"", "");
       for (String rule : List.of("_valueConstraints", "datatype", "regex", "minLength", "xsd:")) {
-        assertFalse(raw.contains(rule), id + " must not carry " + rule);
+        assertFalse(withoutDatatype.contains(rule), id + " must not carry " + rule);
       }
     }
+    for (String id : OTHERS) {
+      String raw = client.get(new GetRequest(INDEX, id), RequestOptions.DEFAULT).getSourceAsString();
+      assertTrue(JsonMapper.STRICT_MAPPER.readTree(raw).at("/info/datatype").isMissingNode(), id);
+    }
     assertEquals(Set.of(), ids(context(OWNER), "xsd", List.of()));
+  }
+
+  /**
+   * Search returns each value constraint's datatype and can keep only the constraints of given datatypes, on every
+   * path, counted before paging. A permission projection, which carries graph facts alone, keeps the datatype.
+   */
+  @Test
+  void searchReturnsAndFiltersByTheValueConstraintDatatype() throws Exception {
+    CedarRequestContext owner = context(OWNER);
+    FolderServerNodeListResponse page = searchingService.search(owner, null, null, List.of("value-constraint"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0,
+        "https://resource.metadatacenter.orgx/search", ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    for (FolderServerResourceExtract hit : page.getResources()) {
+      FolderServerValueConstraintExtract constraint = assertInstanceOf(FolderServerValueConstraintExtract.class, hit);
+      assertEquals(DATATYPES.get(constraint.getId()), constraint.getDatatype(), constraint.getId());
+      assertTrue(JsonMapper.STRICT_MAPPER.valueToTree(constraint).has("datatype"));
+    }
+    List<String> allIds = new ArrayList<>(VALUE_CONSTRAINTS);
+    allIds.addAll(OTHERS);
+    assertEquals(DATATYPES, searchingService.findDatatypesByIds(allIds));
+
+    for (var filter : List.of(
+        Map.entry(List.of("xsd:string"), Set.of(SPECIMEN, SPECIMEN_DRAFT)),
+        Map.entry(List.of("xsd:decimal", "iri"), Set.of(PERCENT, VIABILITY)),
+        Map.entry(List.of("xsd:boolean"), Set.<String>of()))) {
+      for (List<String> types : List.of(List.<String>of(), List.of("value-constraint"), List.of("field", "value-constraint"))) {
+        Set<String> expected = filter.getValue();
+        assertEquals(expected, Set.copyOf(hitIds(worker.search(owner, null, types, ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0, ModifiedDateRange.ALL,
+            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey()))), filter.getKey() + " " + types);
+        SearchResponseResult deep = worker.searchDeep(owner, null, types, ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of("name"), 1, 0, ModifiedDateRange.ALL,
+            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey());
+        assertEquals(expected.size(), deep.getTotalCount(), "deep " + filter.getKey());
+        DeepSearchPage walk = worker.searchDeepPage(owner, null, types, ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, null, null, ModifiedDateRange.ALL,
+            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey());
+        assertEquals(expected, Set.copyOf(hitIds(walk.result())), "continuation " + filter.getKey());
+        assertEquals(expected.size(), walk.result().getTotalCount());
+      }
+    }
+
+    try {
+      CedarNodeMaterializedPermissions granted = initialPermissions(VIABILITY);
+      granted.setUserRole(READER, ResourceRole.VIEWER);
+      project(VIABILITY, granted);
+      String raw = client.get(new GetRequest(INDEX, VIABILITY), RequestOptions.DEFAULT).getSourceAsString();
+      assertEquals("iri", JsonMapper.STRICT_MAPPER.readTree(raw).at("/info/datatype").asText(),
+          "a permission projection must keep the recorded datatype");
+      assertEquals(Set.of(VIABILITY), Set.copyOf(hitIds(worker.search(context(READER), null, List.of(),
+          ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0,
+          ModifiedDateRange.ALL, SearchSharingFilter.ALL, java.util.Optional.empty(), List.of("iri")))));
+    } finally {
+      project(VIABILITY, initialPermissions(VIABILITY));
+    }
   }
 
   private static List<String> run(String path, CedarRequestContext context, List<String> types,
@@ -430,20 +497,23 @@ class ValueConstraintSearchIT {
 
   /**
    * Builds the document a rebuild builds. The artifact-content extractor is replaced, so a value
-   * constraint proves that the indexer only confirms its stored definition and reads nothing from it.
+   * constraint proves that the indexer confirms its stored definition and reads only its datatype from it.
    */
   private static IndexingDocumentDocument document(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
                                                    CedarNodeMaterializedCategories categories) throws Exception {
-    try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) ->
-        when(extractor.generateSchemaContent(any(), any(), anyBoolean()))
-            .thenReturn(new TemplateInstanceContentExtractor.SchemaContent(List.of(), List.of())))) {
+    try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) -> {
+      when(extractor.generateSchemaContent(any(), any(), anyBoolean()))
+          .thenReturn(new TemplateInstanceContentExtractor.SchemaContent(List.of(), List.of()));
+      when(extractor.storedConstraintDatatype(any(), any(), anyBoolean()))
+          .thenAnswer(invocation -> DATATYPES.get(invocation.<String>getArgument(0)));
+    })) {
       CedarConfig config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
       NodeIndexingService service = new NodeIndexingService(config, INDEX, client);
       IndexingDocumentDocument document = service.createIndexDocumentWithParent(node, permissions, categories,
           null, PARENT);
       if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
         TemplateInstanceContentExtractor extractor = extractors.constructed().get(0);
-        verify(extractor).verifyStoredConstraint(node.getId(), null);
+        verify(extractor).storedConstraintDatatype(node.getId(), null, true);
         verifyNoMoreInteractions(extractor);
       }
       return document;

@@ -201,10 +201,10 @@ public class NodeIndexingService extends AbstractIndexingService {
         || node.getType() == CedarResourceType.ELEMENT) {
       ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
     } else if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
-      if (isIndexRegenerationTask) {
-        instanceContentExtractor.verifyStoredConstraint(node.getId(), requestContext);
-      }
-      // Value constraint definitions stay out of infoFields; leave it unset as for folders.
+      // Only the datatype of the definition is recorded, so search can return it and filter on it. The rules
+      // stay out of infoFields, which is left unset as for folders.
+      info.setDatatype(instanceContentExtractor.storedConstraintDatatype(node.getId(), requestContext,
+          isIndexRegenerationTask));
     }
     return ir;
   }

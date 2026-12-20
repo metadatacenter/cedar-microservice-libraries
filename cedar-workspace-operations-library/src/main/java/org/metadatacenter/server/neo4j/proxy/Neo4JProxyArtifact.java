@@ -23,6 +23,7 @@ import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderArtifact;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedResource;
@@ -243,6 +244,22 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
 
   public @Nullable FolderServerArtifact findArtifactById(CedarArtifactId artifactId) {
     return findResourceGenericById(artifactId, FolderServerArtifact.class);
+  }
+
+  /** The artifacts with these identifiers, in one graph read, keyed by identifier. */
+  public java.util.Map<String, FolderServerArtifact> findArtifactsByIds(java.util.Collection<CedarArtifactId> artifactIds) {
+    if (artifactIds.isEmpty()) {
+      return java.util.Map.of();
+    }
+    CypherParameters params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID_LIST,
+        artifactIds.stream().map(CedarArtifactId::getId).distinct().toList());
+    CypherQuery q = new CypherQueryWithParameters(CypherQueryBuilderResource.getResourcesByIds(), params);
+    java.util.Map<String, FolderServerArtifact> found = new java.util.LinkedHashMap<>();
+    for (FolderServerArtifact artifact : executeReadGetList(q, FolderServerArtifact.class)) {
+      found.put(artifact.getId(), artifact);
+    }
+    return found;
   }
 
   VersionedResource<FolderServerArtifact> findVersionedArtifactById(CedarArtifactId artifactId) {

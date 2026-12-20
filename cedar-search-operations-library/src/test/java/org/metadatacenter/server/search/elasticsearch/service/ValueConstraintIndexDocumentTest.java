@@ -23,8 +23,10 @@ import org.opensearch.client.RestHighLevelClient;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -73,8 +75,9 @@ class ValueConstraintIndexDocumentTest {
         assertEquals(List.of("category-specimens"), document.getCategories());
         assertNull(document.getInfoFields());
         assertNull(document.getPossibleValues());
+        assertNull(document.getInfo().getDatatype(), "a definition stating no datatype records none");
       }
-      verify(extractors.constructed().get(0), times(2)).verifyStoredConstraint(ID, null);
+      verify(extractors.constructed().get(0), times(2)).storedConstraintDatatype(ID, null, true);
       verifyNoMoreInteractions(extractors.constructed().get(0));
     }
   }
@@ -92,9 +95,78 @@ class ValueConstraintIndexDocumentTest {
           new CedarNodeMaterializedCategories(ID), null, null);
 
       assertEquals(NodeSharePermission.READ, document.getComputedEverybodyPermission());
-      verify(extractors.constructed().get(0), times(1)).verifyStoredConstraint(ID, null);
+      verify(extractors.constructed().get(0), times(1)).storedConstraintDatatype(ID, null, true);
       verifyNoMoreInteractions(extractors.constructed().get(0));
     }
+  }
+
+  /**
+   * Every index write of a value constraint, live or a rebuild, records the datatype its stored definition states,
+   * and a search hit returns it. No other kind records one.
+   */
+  @Test
+  void theStoredDatatypeIsRecordedAndReturnedBySearch() throws Exception {
+    try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) ->
+        when(extractor.storedConstraintDatatype(org.mockito.ArgumentMatchers.eq(ID), org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("xsd:decimal"))) {
+      var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
+      var service = new NodeIndexingService(config, "index", mock(RestHighLevelClient.class));
+      FolderServerValueConstraint constraint = constraint();
+      var permissions = new CedarNodeMaterializedPermissions(constraint.getResourceId(), null);
+      var folders = mock(FolderServiceSession.class);
+      when(folders.findNodePathExtract(constraint)).thenReturn(List.of());
+
+      IndexingDocumentDocument live = service.createIndexDocument(constraint, permissions,
+          new CedarNodeMaterializedCategories(ID), null, false, folders);
+      IndexingDocumentDocument rebuilt = service.createIndexDocumentWithParent(constraint(), permissions,
+          new CedarNodeMaterializedCategories(ID), null, null);
+
+      for (IndexingDocumentDocument document : List.of(live, rebuilt)) {
+        assertEquals("xsd:decimal", document.getInfo().getDatatype());
+        var serialized = JsonMapper.STRICT_MAPPER.valueToTree(document);
+        assertEquals("xsd:decimal", serialized.at("/info/datatype").asText());
+        assertNull(document.getInfoFields(), "the rules stay out of the search document");
+        IndexedDocumentDocument hit = JsonMapper.TOLERANT_MAPPER.readValue(
+            JsonMapper.STRICT_MAPPER.writeValueAsString(document), IndexedDocumentDocument.class);
+        FolderServerValueConstraintExtract result =
+            assertInstanceOf(FolderServerValueConstraintExtract.class, hit.getInfoExtract());
+        assertEquals("xsd:decimal", result.getDatatype());
+        assertEquals("xsd:decimal", JsonMapper.STRICT_MAPPER.valueToTree(result).path("datatype").asText());
+      }
+      verify(extractors.constructed().get(0)).storedConstraintDatatype(ID, null, false);
+      verify(extractors.constructed().get(0)).storedConstraintDatatype(ID, null, true);
+    }
+  }
+
+  /**
+   * A permission projection is built from graph facts alone. Its info omits the datatype rather than stating null,
+   * so the update does not clear the one the document recorded.
+   */
+  @Test
+  void aPermissionProjectionNeverStatesTheDatatype() throws Exception {
+    FolderServerValueConstraint constraint = constraint();
+    IndexingDocumentDocument projection = new IndexingDocumentDocument(ID);
+    projection.setInfo(org.metadatacenter.model.folderserver.info.FolderServerNodeInfo.fromNode(constraint));
+    projection.setMaterializedPermissions(new CedarNodeMaterializedPermissions(constraint.getResourceId(), null));
+    var patch = NodeIndexingService.permissionProjectionFields(projection);
+    assertEquals(ID, patch.at("/info/@id").asText());
+    assertTrue(patch.at("/info/datatype").isMissingNode(), patch.toString());
+    String script = org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker
+        .PERMISSION_PROJECTION_SCRIPT;
+    assertTrue(script.contains("ctx._source.info.get('datatype')"), script);
+    assertTrue(script.contains("info.put('datatype', keptDatatype)"), script);
+  }
+
+  /** A document without a datatype, such as one indexed before it was recorded, reads back without one. */
+  @Test
+  void aHitWithoutADatatypeOmitsIt() throws Exception {
+    String hitJson = "{\"cid\":\"" + ID + "\",\"info\":{\"@id\":\"" + ID + "\",\"resourceType\":\"value-constraint\","
+        + "\"schema:name\":\"Specimen identifier\"}}";
+    IndexedDocumentDocument hit = JsonMapper.TOLERANT_MAPPER.readValue(hitJson, IndexedDocumentDocument.class);
+    FolderServerValueConstraintExtract result =
+        assertInstanceOf(FolderServerValueConstraintExtract.class, hit.getInfoExtract());
+    assertNull(result.getDatatype());
+    assertFalse(JsonMapper.STRICT_MAPPER.valueToTree(result).has("datatype"));
   }
 
   /**

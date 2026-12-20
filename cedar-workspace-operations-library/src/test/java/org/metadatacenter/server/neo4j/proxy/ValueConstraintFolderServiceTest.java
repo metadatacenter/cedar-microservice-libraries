@@ -126,6 +126,28 @@ class ValueConstraintFolderServiceTest {
     assertEquals(PARENT.getId(), folders.getParentFolder(id).getId());
   }
 
+  /**
+   * Several artifacts are read in one graph read, each typed as one read alone would type it. An identifier nothing
+   * holds is left out, and an empty request reads nothing.
+   */
+  @Test
+  void severalArtifactsAreReadTogetherAndTypedAsOneReadWouldTypeThem() {
+    seedMixedFolder();
+    FolderServiceSession folders = folders(OWNER);
+    var missing = CedarValueConstraintId.build(BASE + "value-constraints/10000000-0000-4000-8000-000000000099");
+
+    Map<String, FolderServerArtifact> found = folders.findArtifactsByIds(List.of(CedarValueConstraintId.build(CONSTRAINT),
+        org.metadatacenter.id.CedarFieldId.build(FIELD), org.metadatacenter.id.CedarTemplateId.build(TEMPLATE), missing));
+
+    assertEquals(java.util.Set.of(CONSTRAINT, FIELD, TEMPLATE), found.keySet());
+    assertInstanceOf(FolderServerValueConstraint.class, found.get(CONSTRAINT));
+    assertEquals(folders.findArtifactById(CedarValueConstraintId.build(CONSTRAINT)).getName(),
+        found.get(CONSTRAINT).getName());
+    assertEquals(CedarResourceType.FIELD, found.get(FIELD).getType());
+    assertEquals(CedarResourceType.TEMPLATE, found.get(TEMPLATE).getType());
+    assertEquals(Map.of(), folders.findArtifactsByIds(List.of()));
+  }
+
   @Test
   void theExtractAndThePathOfAValueConstraintAreTyped() {
     FolderServiceSession folders = folders(OWNER);

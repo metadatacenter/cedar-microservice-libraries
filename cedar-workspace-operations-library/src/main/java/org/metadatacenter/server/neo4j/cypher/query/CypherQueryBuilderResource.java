@@ -237,6 +237,15 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
         """;
   }
 
+  /** Every resource whose identifier is in the list, in one read; an identifier nothing holds is left out. */
+  public static String getResourcesByIds() {
+    return """
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (resource:<LABEL.RESOURCE> {<PROP.ID>:id})
+        RETURN resource
+        """;
+  }
+
   public static String getResourceTypeById() {
     return """
         MATCH (resource:<LABEL.RESOURCE> {<PROP.ID>:{<PH.ID>}})

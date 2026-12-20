@@ -84,15 +84,52 @@ public class TemplateInstanceContentExtractor {
    * definition's rules stay out of the search document. Only a confirmed absence is skippable.
    */
   public void verifyStoredConstraint(String id, CedarRequestContext requestContext) throws CedarProcessingException {
-    var body = extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext);
+    storedConstraintDatatype(id, requestContext, true);
+  }
+
+  /**
+   * The datatype a stored value constraint states under {@code _valueConstraints.datatype}, which its search
+   * document records so that search can return it and filter on it. Nothing else of the definition enters the
+   * search document.
+   *
+   * <p>A rebuild needs a matching stored definition before it can recreate a search hit: a definition the artifact
+   * server does not hold throws {@link ArtifactContentMissingException}, and one with another identity or type is
+   * refused. A live write indexes the graph's facts whatever the read answers, so there a definition that can not
+   * be read, or that does not match, is indexed without a datatype and the failure is logged.
+   *
+   * @return the datatype, or null when the definition states none or a live write could not read it
+   */
+  public @Nullable String storedConstraintDatatype(String id, CedarRequestContext requestContext,
+                                                   boolean isIndexRegenerationTask) throws CedarProcessingException {
+    Optional<JsonNode> body;
+    try {
+      body = extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext);
+    } catch (CedarProcessingException | RuntimeException unreadable) {
+      if (isIndexRegenerationTask) {
+        throw unreadable;
+      }
+      log.warn("The value constraint could not be read, so it is indexed without its datatype:" + id, unreadable);
+      return null;
+    }
     if (body.isEmpty()) {
-      throw new ArtifactContentMissingException(id);
+      if (isIndexRegenerationTask) {
+        throw new ArtifactContentMissingException(id);
+      }
+      log.warn("The value constraint is not in the artifact server, so it is indexed without its datatype:" + id);
+      return null;
     }
     JsonNode definition = body.get();
     if (!id.equals(definition.path("@id").textValue())
         || !ModelNodeNames.VALUE_CONSTRAINT_SCHEMA_ARTIFACT_TYPE_IRI.equals(definition.path("@type").textValue())) {
-      throw new CedarProcessingException("Expected a value constraint with identifier " + id);
+      if (isIndexRegenerationTask) {
+        throw new CedarProcessingException("Expected a value constraint with identifier " + id);
+      }
+      log.warn("The artifact server answered another artifact for the value constraint, so it is indexed without its "
+          + "datatype:" + id);
+      return null;
     }
+    JsonNode datatype = definition.path(ModelNodeNames.VALUE_CONSTRAINTS).path("datatype");
+    return datatype.isTextual() && !datatype.textValue().isBlank() ? datatype.textValue() : null;
   }
 
   /**

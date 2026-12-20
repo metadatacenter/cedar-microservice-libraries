@@ -64,6 +64,20 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
     return name;
   }
 
+  /**
+   * Defines the index the value-constraint usage listing reads, off the startup path, since the store may not be
+   * reachable yet. Defining it again is a no-op, and a listing answers the same without it, only more slowly.
+   */
+  private static void defineReferenceIndexes(ValueConstraintReferenceGuard guard) {
+    CompletableFuture.runAsync(() -> {
+      try {
+        guard.ensureReferenceIndexes();
+      } catch (Exception e) {
+        logger.warn("The value-constraint reference index could not be defined; usage listings scan instead", e);
+      }
+    });
+  }
+
   protected void initMongoServices(MongoClient mongoClientForDocuments, MongoConfig artifactServerConfig) {
     // One guard spans the collections the referring writers use, so each write and each value-constraint
     // deletion meet on the same reservations and stored documents.
@@ -75,6 +89,7 @@ public abstract class CedarMicroserviceApplicationWithMongo<T extends CedarMicro
             collectionName(artifactServerConfig, CedarResourceType.ELEMENT),
             collectionName(artifactServerConfig, CedarResourceType.TEMPLATE),
             collectionName(artifactServerConfig, CedarResourceType.VALUE_CONSTRAINT)));
+    defineReferenceIndexes(valueConstraintReferenceGuard);
 
     templateFieldService = new TemplateFieldServiceMongoDB(
         mongoClientForDocuments,

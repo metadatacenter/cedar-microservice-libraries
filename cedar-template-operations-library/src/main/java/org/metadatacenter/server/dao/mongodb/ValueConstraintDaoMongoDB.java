@@ -90,6 +90,11 @@ public class ValueConstraintDaoMongoDB extends GenericLDDaoMongoDB {
    *                                           successor
    */
   @Override
+  protected boolean recordsValueConstraintReferences() {
+    return true;
+  }
+
+  @Override
   public ArtifactWithRevision<JsonNode> createWithRevision(JsonNode element) throws IOException {
     ValueConstraintDocuments.requireStorable(element, null);
     requireUniqueIdIndex();
