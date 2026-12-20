@@ -281,10 +281,10 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
    * is stored without it, so a listing reads it in full and refuses as the authoritative check does.
    */
   private void recordValueConstraintReferences(Document stored, JsonNode content) {
-    stored.remove(INTERNAL_REFERENCES_FIELD);
     if (!recordsValueConstraintReferences()) {
-      return;
+      return; // In instances this can be the name of a user-supplied answer.
     }
+    stored.remove(INTERNAL_REFERENCES_FIELD);
     try {
       java.util.Set<String> identities = new java.util.TreeSet<>();
       for (ValueConstraintReferences.Reference reference : ValueConstraintReferences.collect(
@@ -300,7 +300,9 @@ public class GenericLDDaoMongoDB implements GenericDao<String, JsonNode> {
   private JsonNode toPublicJson(Document storedDocument) throws IOException {
     Document publicDocument = new Document(storedDocument);
     publicDocument.remove(INTERNAL_REVISION_FIELD);
-    publicDocument.remove(INTERNAL_REFERENCES_FIELD);
+    if (recordsValueConstraintReferences()) {
+      publicDocument.remove(INTERNAL_REFERENCES_FIELD);
+    }
     publicDocument.remove(TemplateReferenceGuard.DELETION_TOKEN);
     publicDocument.remove(TemplateReferenceGuard.DELETION_TOKEN_EXPIRES_AT);
     return jsonUtils.fixMongoDB(JsonMapper.STRICT_MAPPER.readTree(publicDocument.toJson(PUBLIC_JSON)),

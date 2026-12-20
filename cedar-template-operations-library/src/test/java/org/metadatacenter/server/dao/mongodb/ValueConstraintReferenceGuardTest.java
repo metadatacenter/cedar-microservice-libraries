@@ -96,6 +96,22 @@ class ValueConstraintReferenceGuardTest {
     dao.create(fixture("numeric"));
   }
 
+  @Test
+  void instancesPreserveAnAnswerNamedLikeTheInternalReferenceList() throws Exception {
+    String name = "instances-" + UUID.randomUUID();
+    TemplateInstanceDaoMongoDB instances = new TemplateInstanceDaoMongoDB(client, DATABASE, name);
+    String id = newId("template-instances");
+    String key = GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD;
+    ObjectNode body = JsonMapper.MAPPER.createObjectNode().put("@id", id);
+    body.putObject(key).put("@value", "first");
+    var created = instances.createWithRevision(body);
+    assertEquals("first", created.content().path(key).path("@value").asText());
+    assertEquals("first", instances.find(id).path(key).path("@value").asText());
+    body.putObject(key).put("@value", "second");
+    instances.update(id, body, created.revision());
+    assertEquals("second", instances.find(id).path(key).path("@value").asText());
+  }
+
   // ---- What counts as a reference ----
 
   @Test
@@ -168,6 +184,45 @@ class ValueConstraintReferenceGuardTest {
 
     dao.delete(TEXT_ID, 1L, guard);
     assertFalse(dao.exists(TEXT_ID));
+  }
+
+  @Test
+  void backfillIsRepeatableAndOnlyAddsThePrivateIndexToReadableLegacyDocuments() throws Exception {
+    String id = newId("template-fields");
+    var original = new Document(withId(binding(TEXT_ID, TEXT_VERSION), id))
+        .append(GenericLDDaoMongoDB.INTERNAL_REVISION_FIELD, 9L);
+    var fields = raw(collections.fields());
+    fields.insertOne(original);
+    insert(collections.templates(), Map.of("@id", newId("templates")));
+    insert(collections.elements(), Map.of("@id", newId("template-elements"),
+        "_valueConstraintRef", Map.of("version", "1.0.0")));
+    assertEquals(new ValueConstraintReferenceGuard.BackfillResult(2, 0, 1), guard.backfillReferences(false));
+    assertEquals(original, fields.find().first());
+    assertEquals(new ValueConstraintReferenceGuard.BackfillResult(2, 2, 1), guard.backfillReferences(true));
+    String key = GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD;
+    assertEquals(new Document(original).append(key, List.of(TEXT_ID)), fields.find().first());
+    assertEquals(List.of(), raw(collections.templates()).find().first().get(key));
+    assertFalse(raw(collections.elements()).find().first().containsKey(key));
+    assertEquals(new ValueConstraintReferenceGuard.BackfillResult(0, 0, 1), guard.backfillReferences(true));
+    assertThrows(IOException.class, () -> guard.findReferrers(TEXT_ID));
+  }
+
+  @Test
+  void backfillDoesNotOverwriteConcurrentReplacementsOrRecreatedDocuments() {
+    var fields = raw(collections.fields());
+    String id = newId("template-fields");
+    var original = new Document("@id", id);
+    fields.insertOne(original);
+    String revision = GenericLDDaoMongoDB.INTERNAL_REVISION_FIELD;
+    var legacy = ValueConstraintReferenceGuard.referenceUpdate(original, java.util.Set.of());
+    fields.updateOne(new Document("@id", id), new Document("$set", new Document(revision, 1L)));
+    assertEquals(0, fields.bulkWrite(List.of(legacy)).getMatchedCount());
+    var revisionOne = ValueConstraintReferenceGuard.referenceUpdate(fields.find().first(), java.util.Set.of());
+    fields.updateOne(new Document("@id", id), new Document("$set", new Document(revision, 2L)));
+    assertEquals(0, fields.bulkWrite(List.of(revisionOne)).getMatchedCount());
+    fields.deleteOne(new Document("@id", id));
+    fields.insertOne(new Document("@id", id).append(revision, 1L));
+    assertEquals(0, fields.bulkWrite(List.of(revisionOne)).getMatchedCount());
   }
 
   // ---- Failing closed ----

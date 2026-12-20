@@ -89,8 +89,108 @@ class OpenApiResponseContractTest {
     assertThrows(AssertionError.class, contract::assertEveryResponseSchemaCompiles);
   }
 
+  @Test
+  void reusableResponsesEnforceThePredecessorIriThroughAllOf() throws IOException {
+    var contract = read("""
+        {"openapi":"3.0.3","paths":{"/details":{"parameters":[],"get":{"responses":{
+          "200":{"$ref":"#/components/responses/Details"},
+          "404":{"$ref":"#/components/responses/Missing"}}}}},
+        "components":{"responses":{"Details":{"content":{"application/json":{
+          "schema":{"$ref":"#/components/schemas/Details"}}}}},
+        "schemas":{"Details":{"allOf":[{"$ref":"#/components/schemas/Version"},
+          {"type":"object","properties":{"isOpen":{"type":"boolean"}}}]},
+          "Version":{"type":"object","properties":{
+            "pav:previousVersion":{"type":"string","format":"uri","nullable":true}}}}}}
+        """);
+    contract.assertEveryResponseSchemaCompiles();
+    contract.assertSatisfied("GET", "/details", 200, json("""
+        {"pav:previousVersion":"https://repo.example/value-constraints/previous","isOpen":false}"""));
+    contract.assertComponentSatisfied("Details", json("{\"pav:previousVersion\":null}"));
+    String boxed = contract.componentProblem("Details", json("""
+        {"pav:previousVersion":{"id":"urn:previous"},"isOpen":"false"}"""));
+    assertNotNull(boxed);
+    assertTrue(boxed.contains("/pav:previousVersion must be string or null"), boxed);
+    assertTrue(boxed.contains("/isOpen must be boolean"), boxed);
+    assertNotNull(contract.problem("get", "/details", 404, "application/json", json("{}")));
+    assertNotNull(contract.componentProblem("Missing", json("{}")));
+  }
+
+  @Test
+  void exactlyOneRuleAndNoExcludedAlternativesMayMatch() throws IOException {
+    var contract = schemas("""
+        "Rule":{"type":"object","oneOf":[{"required":["reference"]},{"required":["literal"]}],
+          "not":{"required":["disabled"]}}
+        """);
+    contract.assertComponentSatisfied("Rule", json("{\"literal\":false}"));
+    contract.assertComponentSatisfied("Rule", json("{\"reference\":\"urn:test\"}"));
+    for (String invalid : List.of("{}", "{\"reference\":\"urn:test\",\"literal\":true}",
+        "{\"literal\":true,\"disabled\":true}", "[]", "null", "true")) {
+      assertNotNull(contract.componentProblem("Rule", json(invalid)), invalid);
+    }
+  }
+
+  @Test
+  void labelMapsRespectUnicodeLengthsPatternsAndEscapedPropertyPaths() throws IOException {
+    var contract = schemas("""
+        "Labels":{"type":"object","additionalProperties":{
+          "type":"string","minLength":1,"maxLength":2,"pattern":"^[^0-9]+$"}}
+        """);
+    contract.assertComponentSatisfied("Labels", json("{\"en\":\"ab\",\"fr\":\"😀é\"}"));
+    for (String value : List.of("\"\"", "\"abc\"", "\"a2\"", "[]")) {
+      String problem = contract.componentProblem("Labels", json("{\"x/y~z\":" + value + "}"));
+      assertNotNull(problem);
+      assertTrue(problem.contains("/x~1y~0z"), problem);
+    }
+  }
+
+  @Test
+  void numberAndArrayLimitsAreInclusiveAndNumericEnumsCompareByValue() throws IOException {
+    var contract = schemas("""
+        "Scores":{"type":"array","minItems":1,"maxItems":2,
+          "items":{"type":"number","minimum":0,"maximum":1}},
+        "Counts":{"type":"integer","enum":[1,2]}
+        """);
+    contract.assertComponentSatisfied("Scores", json("[0,1]"));
+    contract.assertComponentSatisfied("Scores", json("[0.5]"));
+    for (String invalid : List.of("[]", "[0,0,0]", "[-1]", "[1.01]", "[false]")) {
+      assertNotNull(contract.componentProblem("Scores", json(invalid)), invalid);
+    }
+    contract.assertComponentSatisfied("Counts", json("1.0"));
+    for (String invalid : List.of("1.1", "3", "\"1\"")) {
+      assertNotNull(contract.componentProblem("Counts", json(invalid)), invalid);
+    }
+  }
+
+  @Test
+  void invalidFormatsAndReferencesFailAtTheCorrectBoundary() throws IOException {
+    var contract = schemas("""
+        "Record":{"properties":{"day":{"type":"string","format":"date"},
+          "id":{"type":"string","format":"uuid"}}},
+        "Missing":{"$ref":"#/components/schemas/Absent"},
+        "External":{"$ref":"https://example.org/remote.json#/Record"}
+        """);
+    contract.assertComponentSatisfied("Record", json("""
+        {"day":"2026-12-20","id":"10000000-0000-4000-8000-000000000001"}"""));
+    String problem = contract.componentProblem("Record", json("{\"day\":\"today\",\"id\":\"x\"}"));
+    assertNotNull(problem);
+    assertTrue(problem.contains("/day") && problem.contains("/id"), problem);
+    for (String missing : List.of("Missing", "External")) {
+      String unresolved = contract.componentProblem(missing, json("{}"));
+      assertNotNull(unresolved);
+      assertTrue(unresolved.contains("does not resolve"), unresolved);
+    }
+  }
+
+  private static OpenApiResponseContract schemas(String definitions) throws IOException {
+    return read("{\"openapi\":\"3.0.3\",\"components\":{\"schemas\":{" + definitions + "}}}");
+  }
+
+  private static OpenApiResponseContract read(String spec) throws IOException {
+    return OpenApiResponseContract.of(new ByteArrayInputStream(spec.getBytes(StandardCharsets.UTF_8)));
+  }
+
   private static OpenApiResponseContract contract() throws IOException {
-    return OpenApiResponseContract.of(new ByteArrayInputStream(SPEC.getBytes(StandardCharsets.UTF_8)));
+    return read(SPEC);
   }
 
   private static JsonNode json(String body) throws IOException {

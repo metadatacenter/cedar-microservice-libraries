@@ -8,7 +8,9 @@ import com.mongodb.WriteConcern;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoCursor;
+import com.mongodb.client.model.BulkWriteOptions;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.UpdateOneModel;
 import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Indexes;
 import com.mongodb.client.model.Projections;
@@ -436,6 +438,67 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     if (referrersFound.size() > DEFAULT_MAX_DELETION_REFERENCE_ENTRIES) {
       throw new IOException("The reference lookup exceeded " + DEFAULT_MAX_DELETION_REFERENCE_ENTRIES + " entries");
     }
+  }
+
+  public record BackfillResult(long eligible, long updated, long unreadable) {}
+
+  /**
+   * Materialize only missing lists. Use the same BSON walk as the fallback listing, keeping unreadable
+   * documents on that path. Never change a public revision, touch an instance or upsert a deleted record.
+   * The caller can repeat a partial run after interruption or concurrent edits.
+   */
+  public BackfillResult backfillReferences(boolean apply) throws IOException {
+    long eligible = 0, updated = 0, unreadable = 0;
+    if (apply) {
+      ensureReferenceIndexes();
+    }
+    for (Referrer kind : DELETION_REFERENCE_SCAN_ORDER) {
+      var collection = collectionFor(kind).withWriteConcern(WriteConcern.MAJORITY);
+      var missing = exists(GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD, false);
+      List<UpdateOneModel<Document>> batch = new ArrayList<>();
+      try (var cursor = collection.find(missing).batchSize(limits.batchSize()).iterator()) {
+        while (cursor.hasNext()) {
+          Document document = cursor.next();
+          Object predecessor = document.get(ValueConstraintDaoMongoDB.PREVIOUS_VERSION);
+          if (!(document.get(LinkedData.ID) instanceof String id) || id.isBlank()
+              || (kind == Referrer.VALUE_CONSTRAINT && predecessor != null && !(predecessor instanceof String))) {
+            unreadable++;
+            log.warn("Invalid identity or predecessor in {} record {}", kind, document.get("_id"));
+            continue;
+          }
+          Set<Reference> references;
+          try {
+            references = ValueConstraintReferences.collect(document, limits.bounds());
+          } catch (UncertainReferenceException e) {
+            unreadable++;
+            log.warn("Cannot backfill references in {} {}", kind, id);
+            continue;
+          }
+          eligible++;
+          if (apply) {
+            batch.add(referenceUpdate(document, references));
+            if (batch.size() >= limits.batchSize()) {
+              updated += collection.bulkWrite(batch, new BulkWriteOptions().ordered(false)).getModifiedCount();
+              batch.clear();
+            }
+          }
+        }
+      }
+      if (!batch.isEmpty()) {
+        updated += collection.bulkWrite(batch, new BulkWriteOptions().ordered(false)).getModifiedCount();
+      }
+    }
+    return new BackfillResult(eligible, updated, unreadable);
+  }
+
+  static UpdateOneModel<Document> referenceUpdate(Document document, Set<Reference> references) {
+    String revision = GenericLDDaoMongoDB.INTERNAL_REVISION_FIELD;
+    String field = GenericLDDaoMongoDB.INTERNAL_REFERENCES_FIELD;
+    // Match the Mongo identity as well as the public identifier in case of deletion and recreation.
+    Bson observed = and(eq("_id", document.get("_id")), eq(LinkedData.ID, document.get(LinkedData.ID)),
+        document.containsKey(revision) ? eq(revision, document.get(revision)) : exists(revision, false),
+        exists(field, false));
+    return new UpdateOneModel<>(observed, set(field, references.stream().map(Reference::id).distinct().sorted().toList()));
   }
 
   /** The name of the multikey index on each referring collection's recorded references. */

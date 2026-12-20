@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.metadatacenter.id.CedarFilesystemResourceId;
 import org.metadatacenter.id.CedarSchemaArtifactId;
 import org.metadatacenter.id.CedarTypedSchemaArtifactId;
+import org.metadatacenter.id.CedarUntypedSchemaArtifactId;
 import org.metadatacenter.id.CedarValueConstraintId;
 import org.metadatacenter.model.BiboStatus;
 import org.metadatacenter.model.CedarResourceType;
@@ -16,6 +17,7 @@ import org.metadatacenter.model.GraphDbObjectBuilder;
 import org.metadatacenter.model.ResourceVersion;
 import org.metadatacenter.model.folderserver.basic.*;
 import org.metadatacenter.model.folderserver.currentuserpermissions.*;
+import org.metadatacenter.model.folderserver.datagroup.ResourceWithPreviousVersionData;
 import org.metadatacenter.model.folderserver.extract.*;
 import org.metadatacenter.model.folderserver.report.*;
 import org.metadatacenter.util.TrustedByUtil;
@@ -38,6 +40,18 @@ class ValueConstraintResourceModelTest {
   private static final String ID =
       "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
   private static final String FOLDER_ID = "https://repo.metadatacenter.org/folders/specimens";
+
+  @Test
+  void graphRecordsAndDetailsSerializeThePredecessorAsAnIri() throws Exception {
+    for (ResourceWithPreviousVersionData record : List.of(constraint(), new FolderServerValueConstraintCurrentUserReport(),
+        new FolderServerTemplateCurrentUserReport())) {
+      record.setPreviousVersion(CedarUntypedSchemaArtifactId.build(ID));
+      JsonNode json = JsonMapper.MAPPER.valueToTree(record);
+      assertEquals(ID, json.path("pav:previousVersion").textValue());
+      var restored = JsonMapper.TOLERANT_MAPPER.treeToValue(json, record.getClass());
+      assertEquals(ID, restored.getPreviousVersion().getId());
+    }
+  }
 
   private static FolderServerValueConstraint constraint() {
     FolderServerValueConstraint vc = new FolderServerValueConstraint();
