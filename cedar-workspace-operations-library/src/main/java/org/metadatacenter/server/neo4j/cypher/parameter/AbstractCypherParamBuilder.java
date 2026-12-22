@@ -21,6 +21,14 @@ public abstract class AbstractCypherParamBuilder {
 
   public static final String FOLDER_ALIAS_PREFIX = "f";
 
+  /** The bounds of one page of a listing. */
+  public static CypherParameters page(int limit, int offset) {
+    CypherParameters params = new CypherParameters();
+    params.put(ParameterPlaceholder.LIMIT, limit);
+    params.put(ParameterPlaceholder.OFFSET, offset);
+    return params;
+  }
+
   protected static ParameterLiteral getFolderAlias(int i) {
     return new ParameterLiteral(FOLDER_ALIAS_PREFIX + i);
   }

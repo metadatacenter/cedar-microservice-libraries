@@ -17,6 +17,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.result.ResultTuple;
 import org.metadatacenter.server.logging.AppLogger;
+import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.SiblingNameConflictException;
 import org.metadatacenter.server.logging.filter.LoggingContext;
 import org.metadatacenter.server.logging.filter.ThreadLocalRequestIdHolder;
@@ -46,6 +47,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -547,6 +549,26 @@ public abstract class AbstractNeo4JProxy {
     }
 
     return folderServerNodeList;
+  }
+
+  /**
+   * Reads one page of a listing and the listing's size in one transaction, so that both describe the
+   * same state. Each row of {@code rows} holds a map projection of a node, and {@code total} yields
+   * one count. A failed read throws rather than answering an empty page.
+   */
+  protected <T extends CedarResource> ResourcePage<T> executeReadGetPage(CypherQueryWithParameters rows,
+                                                                         CypherQueryWithParameters total,
+                                                                         Class<T> type, String eventDescription) {
+    return executeInReadTransaction(tx -> {
+      long totalCount = tx.run(total.getRunnableQuery(), total.getParameterMap()).single().get(0).asLong();
+      List<T> resources = tx.run(rows.getRunnableQuery(), rows.getParameterMap()).list(row -> {
+        // A projection answers null for a property the node lacks. The resource then keeps its default.
+        Map<String, Object> properties = new HashMap<>(row.get(0).asMap());
+        properties.values().removeIf(Objects::isNull);
+        return requireClass(JsonMapper.STRICT_MAPPER.valueToTree(properties), type);
+      });
+      return new ResourcePage<>(resources, totalCount);
+    }, eventDescription);
   }
 
   protected <T extends CedarResourceId> List<T> executeReadGetIdList(CypherQuery q, Class<T> type) {

@@ -8,6 +8,7 @@ import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.id.CedarGroupId;
 import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
+import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.neo4j.CypherQuery;
 import org.metadatacenter.server.neo4j.CypherQueryLiteral;
 import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
@@ -60,6 +61,24 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
     String cypher = CypherQueryBuilderUser.findUsers();
     CypherQuery q = new CypherQueryLiteral(cypher);
     return executeReadGetList(q, FolderServerUser.class);
+  }
+
+  /** One page of every user, ordered by identifier and holding only the fields a listing shows. */
+  ResourcePage<FolderServerUser> findUserPage(int limit, int offset) {
+    CypherQueryWithParameters rows = new CypherQueryWithParameters(CypherQueryBuilderUser.findUserPage(),
+        AbstractCypherParamBuilder.page(limit, offset));
+    CypherQueryWithParameters total = new CypherQueryWithParameters(CypherQueryBuilderUser.getTotalCount(),
+        new CypherParameters());
+    return executeReadGetPage(rows, total, FolderServerUser.class, "listing users");
+  }
+
+  /** One page of the users whose name contains the text without regard to case, ordered by name. */
+  ResourcePage<FolderServerUser> findUserPageByName(String text, int limit, int offset) {
+    CypherQueryWithParameters rows = new CypherQueryWithParameters(CypherQueryBuilderUser.findUserPageByName(),
+        CypherParamBuilderUser.findUserPageByName(text, limit, offset));
+    CypherQueryWithParameters total = new CypherQueryWithParameters(CypherQueryBuilderUser.getCountByName(),
+        CypherParamBuilderUser.getCountByName(text));
+    return executeReadGetPage(rows, total, FolderServerUser.class, "searching users by name");
   }
 
   public @Nullable FolderServerUser findUserById(CedarUserId userId) {

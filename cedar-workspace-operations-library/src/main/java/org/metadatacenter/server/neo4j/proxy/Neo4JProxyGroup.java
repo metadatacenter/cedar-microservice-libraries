@@ -7,12 +7,14 @@ import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
 import org.metadatacenter.server.neo4j.*;
+import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedGroupUsers;
 import org.metadatacenter.server.VersionedResource;
 import org.metadatacenter.server.GroupCallerMembership;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
+import org.metadatacenter.server.neo4j.cypher.parameter.AbstractCypherParamBuilder;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderGroup;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderUser;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderGroup;
@@ -49,6 +51,15 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
     String cypher = CypherQueryBuilderGroup.findGroups();
     CypherQuery q = new CypherQueryLiteral(cypher);
     return executeReadGetList(q, FolderServerGroup.class);
+  }
+
+  /** One page of every group, ordered by identifier and holding only the fields a listing shows. */
+  ResourcePage<FolderServerGroup> findGroupPage(int limit, int offset) {
+    CypherQueryWithParameters rows = new CypherQueryWithParameters(CypherQueryBuilderGroup.findGroupPage(),
+        AbstractCypherParamBuilder.page(limit, offset));
+    CypherQueryWithParameters total = new CypherQueryWithParameters(CypherQueryBuilderGroup.getTotalCount(),
+        new CypherParameters());
+    return executeReadGetPage(rows, total, FolderServerGroup.class, "listing groups");
   }
 
   @Nullable FolderServerGroup findGroupById(CedarGroupId groupId) {

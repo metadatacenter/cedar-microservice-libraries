@@ -2,6 +2,8 @@ package org.metadatacenter.server.neo4j.cypher.query;
 
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 
+import java.util.List;
+
 public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
 
   public static String createUser() {
@@ -59,6 +61,43 @@ public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
         RETURN user
         ORDER BY user.<PROP.NAME_LOWER>
         """;
+  }
+
+  /** The properties a user listing shows, which leave out the user's credentials, roles and preferences. */
+  private static final List<NodeProperty> LISTED_PROPERTIES = List.of(
+      NodeProperty.ID, NodeProperty.RESOURCE_TYPE, NodeProperty.NAME, NodeProperty.DESCRIPTION,
+      NodeProperty.IDENTIFIER, NodeProperty.SOURCE_HASH, NodeProperty.FIRST_NAME, NodeProperty.LAST_NAME,
+      NodeProperty.EMAIL, NodeProperty.CREATED_ON, NodeProperty.CREATED_ON_TS, NodeProperty.LAST_UPDATED_ON,
+      NodeProperty.LAST_UPDATED_ON_TS);
+
+  /**
+   * Holds for a user whose stored display name, or whose first and last name, contains the text. The
+   * display name follows a configurable template, and some screens show the first and last name instead.
+   */
+  private static final String NAME_CONTAINS_TEXT = """
+      WHERE user.<PROP.NAME_LOWER> CONTAINS {<PH.NAME>}
+        OR toLower(coalesce(user.<PROP.FIRST_NAME>, '') + ' ' + coalesce(user.<PROP.LAST_NAME>, ''))
+          CONTAINS {<PH.NAME>}
+      """;
+
+  /** One page of every user, ordered by identifier. */
+  public static String findUserPage() {
+    return """
+        MATCH (user:<LABEL.USER>)
+        WITH user ORDER BY user.<PROP.ID> SKIP $offset LIMIT $limit
+        """ + " RETURN " + buildProjection("user", LISTED_PROPERTIES) + " ORDER BY user.<PROP.ID>";
+  }
+
+  /** One page of the users whose name contains the text, ordered by name. */
+  public static String findUserPageByName() {
+    return " MATCH (user:<LABEL.USER>) " + NAME_CONTAINS_TEXT + """
+        WITH user ORDER BY user.<PROP.NAME_LOWER>, user.<PROP.ID> SKIP $offset LIMIT $limit
+        """ + " RETURN " + buildProjection("user", LISTED_PROPERTIES)
+        + " ORDER BY user.<PROP.NAME_LOWER>, user.<PROP.ID>";
+  }
+
+  public static String getCountByName() {
+    return " MATCH (user:<LABEL.USER>) " + NAME_CONTAINS_TEXT + " RETURN count(user)";
   }
 
   /**

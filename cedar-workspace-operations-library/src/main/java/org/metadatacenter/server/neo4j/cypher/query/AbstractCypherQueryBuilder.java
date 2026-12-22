@@ -12,6 +12,7 @@ import org.metadatacenter.server.neo4j.util.Neo4JUtil;
 import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.metadatacenter.server.neo4j.cypher.sort.QuerySortOptions.DEFAULT_SORT_FIELD;
 
@@ -38,6 +39,12 @@ public abstract class AbstractCypherQueryBuilder {
 
   protected static String buildSetter(String nodeAlias, NodeProperty property) {
     return " SET " + nodeAlias + "." + buildUpdateAssignment(property);
+  }
+
+  /** A map projection holding the given properties of the node, returned as {@code listed}. */
+  protected static String buildProjection(String nodeAlias, List<NodeProperty> properties) {
+    return properties.stream().map(property -> "." + Neo4JUtil.escapePropertyName(property.getValue()))
+        .collect(Collectors.joining(", ", nodeAlias + " {", "} AS listed"));
   }
 
   protected static String createFSResource(String nodeAlias, FolderServerArtifact newResource) {

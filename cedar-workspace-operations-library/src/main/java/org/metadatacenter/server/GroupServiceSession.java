@@ -12,7 +12,11 @@ import java.util.Map;
 
 public interface GroupServiceSession {
 
+  /** Every group with all of its fields. A listing served to a caller uses the paged read instead. */
   List<FolderServerGroup> findGroups();
+
+  /** One page of every group, ordered by identifier, with only the fields a group listing shows. */
+  ResourcePage<FolderServerGroup> findGroups(int limit, int offset);
 
   FolderServerGroup findGroupById(CedarGroupId groupId);
 
