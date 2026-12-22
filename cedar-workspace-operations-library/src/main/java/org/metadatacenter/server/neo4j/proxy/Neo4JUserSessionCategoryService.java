@@ -15,6 +15,10 @@ import org.metadatacenter.server.VersionedResource;
 import org.metadatacenter.server.neo4j.AbstractNeo4JUserSession;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
+import org.metadatacenter.server.security.model.permission.category.CategoryAccessContext;
+import org.metadatacenter.server.security.model.permission.category.CategoryAuthority;
+import org.metadatacenter.server.security.model.permission.category.CategoryCapabilityPolicy;
+import org.metadatacenter.server.security.model.permission.category.CategoryRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.*;
@@ -113,6 +117,7 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
         FolderServerCategoryExtractWithChildren.fromCategory(rootCategory);
 
     injectChildrenRecursively(rootExtract, categoryChildMap);
+    applyCurrentUserPermissions(rootExtract, null, proxies.categoryPermission().getDirectCategoryAuthorities(cu.getResourceId()));
 
     return rootExtract;
   }
@@ -141,6 +146,22 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
       for (FolderServerCategoryExtractWithChildren extractChild : extractChildren) {
         injectChildrenRecursively(extractChild, categoryChildMap);
       }
+    }
+  }
+
+  /**
+   * States what the current user may do with each category in the tree. A role reaches every category
+   * beneath the one it was granted on, and an owner is a Manager beneath it, so the tree is walked from
+   * the root with what each branch has inherited so far. One graph read answers for the whole tree.
+   */
+  private void applyCurrentUserPermissions(FolderServerCategoryExtractWithChildren extract, @Nullable CategoryRole inherited,
+                                           Map<String, CategoryAuthority> direct) {
+    CategoryAuthority own = direct.getOrDefault(extract.getId(), new CategoryAuthority(null, false));
+    CategoryAuthority effective = new CategoryAuthority(CategoryRole.strongest(inherited, own.role()), own.owner());
+    CategoryAccessContext context = new CategoryAccessContext(extract.getParentCategoryId() == null);
+    extract.getCurrentUserPermissions().applyAccess(effective, CategoryCapabilityPolicy.evaluate(effective, context, cu));
+    for (FolderServerCategoryExtractWithChildren child : extract.getChildren()) {
+      applyCurrentUserPermissions(child, effective.highestSatisfiedRole(), direct);
     }
   }
 

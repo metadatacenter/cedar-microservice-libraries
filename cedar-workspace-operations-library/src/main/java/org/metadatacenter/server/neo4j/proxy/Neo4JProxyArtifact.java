@@ -20,6 +20,7 @@ import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderArtifa
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderResource;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderArtifact;
+import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderCategory;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
@@ -132,6 +133,11 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
           CypherQueryBuilderArtifact.createResourceAsChildOfId(draft),
           CypherParamBuilderArtifact.createArtifact(draft, parentId, stated)), FolderServerArtifact.class);
       if (created != null) {
+        // A draft is the next version of the same artifact, so it stays in the categories of its source.
+        // A copy is a new artifact and starts in none.
+        var categories = new CypherQueryWithParameters(CypherQueryBuilderCategory.copyCategoriesToSuccessor(),
+            CypherParamBuilderResource.matchSourceAndTarget(schema.getPreviousVersion(), created.getResourceId()));
+        tx.run(categories.getRunnableQuery(), categories.getParameterMap()).consume();
         if (propagateSharing) {
           Map<String,Object> args=Map.of("source",schema.getPreviousVersion().getId(),"target",created.getId());
           for (String role : List.of("VIEWER_ROLE", "EDITOR_ROLE", "MANAGER_ROLE")) {

@@ -111,6 +111,18 @@ public class CypherQueryBuilderCategoryPermission extends AbstractCypherQueryBui
         """.formatted(CATEGORY_ROLE_RELATIONS);
   }
 
+  /** Every category the user owns or holds a role on, directly or through a group, without inheritance. */
+  public static String getDirectAuthorities() {
+    return """
+        MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})
+        MATCH (user)-[:<REL.MEMBEROF>*0..1]->(principal)
+          -[relation:<REL.OWNSCATEGORY>|%s]->(category:<LABEL.CATEGORY>)
+        WITH category, collect(DISTINCT type(relation)) AS relations
+        RETURN category.<PROP.ID> AS id, '<REL.OWNSCATEGORY>' IN relations AS owner,
+          [name IN relations WHERE name <> '<REL.OWNSCATEGORY>'] AS roleRelations
+        """.formatted(CATEGORY_ROLE_RELATIONS);
+  }
+
   public static String transferOwnership() {
     return """
         MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:{<PH.CATEGORY_ID>}})

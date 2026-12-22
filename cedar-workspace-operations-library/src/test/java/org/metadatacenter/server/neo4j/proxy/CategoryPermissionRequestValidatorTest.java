@@ -127,16 +127,36 @@ class CategoryPermissionRequestValidatorTest {
     assertError(f.validate(request), CedarErrorKey.INVALID_DATA);
   }
 
-  @Test
-  void everyoneMayReceiveViewer() {
+  /** Classifier for Everyone is what opens a category: any user may then tag with it. */
+  @ParameterizedTest
+  @EnumSource(value = CategoryRole.class, names = {"VIEWER", "CLASSIFIER"})
+  void everyoneMayViewOrClassify(CategoryRole role) {
     Fixture f = new Fixture();
     f.addGroup(EVERYONE_ID);
     when(f.groups.getEverybodyGroup()).thenReturn(f.group(EVERYONE_ID));
     CategoryPermissionRequest request = f.validRequest();
     request.getGroupPermissions().add(new CategoryPermissionGroupPermissionPair(
-        new CategoryPermissionGroup(EVERYONE_ID), CategoryRole.VIEWER));
+        new CategoryPermissionGroup(EVERYONE_ID), role));
 
-    assertTrue(f.validate(request).getCallResult().isOk());
+    CategoryPermissionRequestValidator validator = f.validate(request);
+
+    assertTrue(validator.getCallResult().isOk());
+    assertEquals(role, validator.getPermissions().getGroupPermissions().get(0).getRole());
+  }
+
+  /** A role on the root reaches every category, so Everyone may not classify there. */
+  @ParameterizedTest
+  @EnumSource(value = CategoryRole.class, names = {"CLASSIFIER", "EDITOR", "MANAGER"})
+  void everyoneMayOnlyViewTheRoot(CategoryRole role) {
+    Fixture f = new Fixture();
+    f.asRoot();
+    f.addGroup(EVERYONE_ID);
+    when(f.groups.getEverybodyGroup()).thenReturn(f.group(EVERYONE_ID));
+    CategoryPermissionRequest request = f.validRequest();
+    request.getGroupPermissions().add(new CategoryPermissionGroupPermissionPair(
+        new CategoryPermissionGroup(EVERYONE_ID), role));
+
+    assertError(f.validate(request), CedarErrorKey.INVALID_DATA);
   }
 
   @Test
@@ -156,8 +176,8 @@ class CategoryPermissionRequestValidatorTest {
   }
 
   @ParameterizedTest
-  @EnumSource(value = CategoryRole.class, names = {"CLASSIFIER", "EDITOR", "MANAGER"})
-  void everyoneCannotReceiveAWriteCapableRole(CategoryRole role) {
+  @EnumSource(value = CategoryRole.class, names = {"EDITOR", "MANAGER"})
+  void everyoneCannotReceiveARoleThatChangesTheCategory(CategoryRole role) {
     Fixture f = new Fixture();
     f.addGroup(EVERYONE_ID);
     when(f.groups.getEverybodyGroup()).thenReturn(f.group(EVERYONE_ID));

@@ -647,6 +647,80 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
         CedarTemplateId.build(unshared.getId()), ResourceRole.VIEWER), "a draft made without sharing starts unshared");
   }
 
+  /** A draft is the next version of the same artifact, so it starts in its source's categories, shared or not. */
+  @Test
+  public void aDraftStaysInTheCategoriesOfItsSource() {
+    FolderServiceSession folders = foldersOf(user1Context);
+    CategoryServiceSession categories = categoriesOf(user1Context);
+    FolderServerCategory parent = createCategoryAsUser1(rootCategoryId, "Draft Tags Parent");
+    FolderServerCategory child = createCategoryAsUser1(parent.getResourceId(), "Draft Tags Child");
+    FolderServerArtifact source = createTemplateUnderUser1Home(newTemplate("Tagged Draft Source", "1.0.0"));
+    CedarTemplateId sourceId = CedarTemplateId.build(source.getId());
+    Assertions.assertTrue(categories.attachCategoriesToArtifact(
+        List.of(parent.getResourceId(), child.getResourceId()), sourceId));
+    Assertions.assertNotNull(folders.updateArtifactById(sourceId, CedarResourceType.TEMPLATE, publication("1.0.0")));
+
+    FolderServerArtifact draft = folders.createDraftWithCleanup(draftOf(source, "2.0.0"), user1HomeId, false, null);
+
+    CedarTemplateId draftId = CedarTemplateId.build(draft.getId());
+    Assertions.assertEquals(Set.of(parent.getId(), child.getId()), attachedIds(categories, draftId));
+    Assertions.assertTrue(categories.detachCategoryFromArtifact(child.getResourceId(), draftId));
+    Assertions.assertEquals(Set.of(parent.getId(), child.getId()), attachedIds(categories, sourceId),
+        "untagging the draft must leave the published version as it was");
+  }
+
+  @Test
+  public void aDraftOfAnUntaggedVersionStartsUntagged() {
+    FolderServiceSession folders = foldersOf(user1Context);
+    FolderServerArtifact source = createTemplateUnderUser1Home(newTemplate("Untagged Draft Source", "1.0.0"));
+    Assertions.assertNotNull(folders.updateArtifactById(CedarTemplateId.build(source.getId()),
+        CedarResourceType.TEMPLATE, publication("1.0.0")));
+
+    FolderServerArtifact draft = folders.createDraftWithCleanup(draftOf(source, "2.0.0"), user1HomeId, true, null);
+
+    Assertions.assertNotNull(draft);
+    Assertions.assertEquals(Set.of(), attachedIds(categoriesOf(user1Context), CedarTemplateId.build(draft.getId())));
+  }
+
+  private static Set<String> attachedIds(CategoryServiceSession categories, CedarTemplateId id) {
+    return categories.getAttachedCategoryIds(id).stream().map(CedarCategoryId::getId).collect(Collectors.toSet());
+  }
+
+  /**
+   * The tree states what its reader may do with each category, which is what each category's own report
+   * states. A role reaches the categories beneath it and no others.
+   */
+  @Test
+  public void theTreeStatesTheReadersRightsOnEachCategoryAsItsOwnReportDoes() {
+    FolderServerCategory open = createCategoryAsUser1(rootCategoryId, "Rights Open");
+    FolderServerCategory beneath = createCategoryAsUser1(open.getResourceId(), "Rights Beneath");
+    FolderServerCategory closed = createCategoryAsUser1(rootCategoryId, "Rights Closed");
+    grantUser2OnCategory(open.getResourceId(), CategoryRole.CLASSIFIER);
+
+    for (CedarRequestContext reader : List.of(user1Context, user2Context, adminContext)) {
+      FolderServerCategoryExtractWithChildren root = categoriesOf(reader).getCategoryTree();
+      CategoryPermissionServiceSession rights = categoryPermissionsOf(reader);
+      Map<FolderServerCategory, FolderServerCategoryExtractWithChildren> nodes = Map.of(
+          open, childOf(root, open), beneath, childOf(childOf(root, open), beneath), closed, childOf(root, closed));
+      nodes.forEach((category, node) -> {
+        var stated = node.getCurrentUserPermissions();
+        var authority = rights.getCategoryAuthority(category.getResourceId());
+        Assertions.assertEquals(rights.getCategoryCapabilities(category.getResourceId()), stated.getCapabilities(),
+            category.getName());
+        Assertions.assertEquals(authority.role(), stated.getRole(), category.getName());
+        Assertions.assertEquals(authority.owner(), stated.isOwner(), category.getName());
+      });
+      Assertions.assertEquals(rights.getCategoryCapabilities(rootCategoryId),
+          root.getCurrentUserPermissions().getCapabilities(), "the root");
+    }
+
+    FolderServerCategoryExtractWithChildren seen = categoriesOf(user2Context).getCategoryTree();
+    Assertions.assertTrue(childOf(childOf(seen, open), beneath).getCurrentUserPermissions().getCapabilities()
+        .contains(CategoryCapability.ATTACH_CATEGORY), "Classifier reaches the category beneath");
+    Assertions.assertEquals(Set.of(CategoryCapability.READ_CATEGORY),
+        childOf(seen, closed).getCurrentUserPermissions().getCapabilities());
+  }
+
   private static FolderServerCategoryExtractWithChildren childOf(FolderServerCategoryExtractWithChildren parent,
                                                                   FolderServerCategory child) {
     return parent.getChildren().stream()

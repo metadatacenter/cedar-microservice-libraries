@@ -16,6 +16,7 @@ import org.metadatacenter.server.neo4j.CypherQuery;
 import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.cypher.parameter.AbstractCypherParamBuilder;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderCategory;
+import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderUser;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderCategoryPermission;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
 import org.metadatacenter.server.security.model.permission.category.CategoryAuthority;
@@ -30,7 +31,9 @@ import org.neo4j.driver.Transaction;
 import org.neo4j.driver.types.Node;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
@@ -199,6 +202,29 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
       }
       return new CategoryAuthority(strongest, record.get("owner").asBoolean());
     }, "reading effective category authority");
+  }
+
+  /**
+   * What the user owns or was granted on each category itself, by category identifier. A category the
+   * user has only inherited access to is absent; {@link #getCategoryAuthority} includes inheritance.
+   */
+  public Map<String, CategoryAuthority> getDirectCategoryAuthorities(CedarUserId userId) {
+    CypherQueryWithParameters q = new CypherQueryWithParameters(
+        CypherQueryBuilderCategoryPermission.getDirectAuthorities(), CypherParamBuilderUser.matchUserId(userId));
+    return executeInReadTransaction(tx -> {
+      Map<String, CategoryAuthority> authorities = new HashMap<>();
+      Result result = tx.run(q.getRunnableQuery(), q.getParameterMap());
+      while (result.hasNext()) {
+        Record record = result.next();
+        CategoryRole strongest = null;
+        for (Object relation : record.get("roleRelations").asList()) {
+          strongest = CategoryRole.strongest(strongest, roleForRelation(relation.toString()));
+        }
+        authorities.put(record.get("id").asString(),
+            new CategoryAuthority(strongest, record.get("owner").asBoolean()));
+      }
+      return authorities;
+    }, "reading the category roles a user holds directly");
   }
 
   private CategoryRole roleForRelation(String relation) {

@@ -157,6 +157,13 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
         + " RETURN count(category) AS attachedCount";
   }
 
+  public static String copyCategoriesToSuccessor() {
+    return "" +
+        " MATCH (category:<LABEL.CATEGORY>)-[:<REL.CONTAINSARTIFACT>]->(source:<LABEL.RESOURCE> {<PROP.ID>:{<PH.SOURCE_ID>} })" +
+        " MATCH (successor:<LABEL.RESOURCE> {<PROP.ID>:{<PH.TARGET_ID>} })" +
+        " MERGE (category)-[:<REL.CONTAINSARTIFACT>]->(successor)";
+  }
+
   public static String detachCategoryFromArtifact() {
     return "" +
         " MATCH (artifact:<LABEL.RESOURCE> {<PROP.ID>:{<PH.ARTIFACT_ID>} })" +
