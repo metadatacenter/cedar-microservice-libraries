@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.metadatacenter</groupId>
     <artifactId>cedar-microservice-libraries</artifactId>
-    <version>3.0.10</version>
+    <version>3.0.11</version>
   </parent>
 
   <groupId>org.metadatacenter</groupId>
@@ -33,7 +33,7 @@
       <exclusions>
         <!-- Neo4j brings two SLF4J service providers: slf4j-nop, to silence its own logging, and
              neo4j-slf4j-provider, which routes SLF4J into Neo4j's log. With the slf4j 2.0
-             ServiceLoader binding that Dropwizard 4 requires, either competes with logback as the
+             ServiceLoader binding that Dropwizard 5 requires, either competes with logback as the
              SLF4JServiceProvider and can win, leaving Dropwizard unable to acquire its
              LoggerContext at boot. The embedded database starts without both, so excluding them
              lets logback be the sole provider. -->
