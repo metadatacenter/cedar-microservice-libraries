@@ -31,6 +31,7 @@ public abstract class NodeListUtil {
     req.setResourceTypes(resourceTypeList);
     req.setVersion(version);
     req.setPublicationStatus(publicationStatus);
+    req.setCategoryId(pagedSortedTypedQuery.getCategoryId());
     req.setLimit(limit);
     req.setOffset(offset);
     req.setSort(sortList);

@@ -128,13 +128,66 @@ class CypherPermissionQueryEquivalenceTest {
     Map<String, Object> params = new java.util.HashMap<>(dateParams.asMap());
     params.putAll(Map.of("folderId", "date-parent", "resourceTypeList", List.of("template"), "offset", 1, "limit", 1));
     assertEquals(List.of("date-2"), nodeIds(CypherQueryBuilderFolderContent.getFolderContentsFilteredLookupQuery(
-        List.of("name"), null, null, range), params, "child"));
-    assertEquals(3L, firstLongOrMinusOne(CypherQueryBuilderFolderContent.getFolderContentsFilteredCountQuery(null, null, range), params));
+        List.of("name"), null, null, range, null), params, "child"));
+    assertEquals(3L, firstLongOrMinusOne(CypherQueryBuilderFolderContent.getFolderContentsFilteredCountQuery(null, null, range, null), params));
     assertEquals(List.of("date-2"), nodeIds(CypherQueryBuilderFilesystemResource.getSharedWithEverybodyLookupQuery(
         null, null, List.of("name"), range), params, "resource"));
     assertEquals(3L, firstLongOrMinusOne(CypherQueryBuilderFilesystemResource.getSharedWithEverybodyCountQuery(null, null, range), params));
     assertEquals(List.of("date-2"), nodeIds(CypherQueryBuilderResource.getAllLookupQuery(null, null, List.of("name"), false, range), params, "resource"));
     assertEquals(3L, firstLongOrMinusOne(CypherQueryBuilderResource.getAllCountQuery(null, null, false, range), params));
+  }
+
+  /**
+   * A category lists the artifacts in it and in every category beneath it, once each, and no folder. The count the
+   * footer shows is of the same artifacts, and a date range narrows both further.
+   */
+  @Test
+  void aCategoryFiltersFolderContentsByItsWholeSubtreeBeforePaginationAndCount() {
+    try (var session = driver.session()) {
+      session.run("""
+          CREATE (parent:Folder {_id: 'category-parent'}), (elsewhere:Folder {_id: 'category-elsewhere'}),
+            (top:Category {_id: 'category-top'}), (middle:Category {_id: 'category-middle'}),
+            (leaf:Category {_id: 'category-leaf'}), (other:Category {_id: 'category-other'}),
+            (empty:Category {_id: 'category-empty'}),
+            (top)-[:CONTAINSCATEGORY]->(middle), (middle)-[:CONTAINSCATEGORY]->(leaf),
+            (parent)-[:CONTAINS]->(:Folder {_id: 'category-folder', schema_name_lower: 'a', resourceType: 'folder'}),
+            (parent)-[:CONTAINS]->(:Template {_id: 'category-none', schema_name_lower: 'b', resourceType: 'template'}),
+            (parent)-[:CONTAINS]->(direct:Template {_id: 'category-direct', schema_name_lower: 'c',
+              resourceType: 'template', lastUpdatedOnTS: 100}),
+            (parent)-[:CONTAINS]->(both:Template {_id: 'category-both', schema_name_lower: 'd',
+              resourceType: 'template', lastUpdatedOnTS: 200}),
+            (parent)-[:CONTAINS]->(deep:Field {_id: 'category-deep', schema_name_lower: 'e',
+              resourceType: 'field', lastUpdatedOnTS: 300}),
+            (parent)-[:CONTAINS]->(apart:Field {_id: 'category-apart', schema_name_lower: 'f', resourceType: 'field'}),
+            (elsewhere)-[:CONTAINS]->(away:Template {_id: 'category-away', schema_name_lower: 'g',
+              resourceType: 'template'}),
+            (top)-[:CONTAINSARTIFACT]->(direct), (top)-[:CONTAINSARTIFACT]->(both),
+            (leaf)-[:CONTAINSARTIFACT]->(both), (leaf)-[:CONTAINSARTIFACT]->(deep),
+            (other)-[:CONTAINSARTIFACT]->(apart), (top)-[:CONTAINSARTIFACT]->(away)
+          """).consume();
+    }
+    assertCategoryContents("category-top", ModifiedDateRange.ALL, List.of("category-direct", "category-both", "category-deep"));
+    assertCategoryContents("category-middle", ModifiedDateRange.ALL, List.of("category-both", "category-deep"));
+    assertCategoryContents("category-other", ModifiedDateRange.ALL, List.of("category-apart"));
+    assertCategoryContents("category-empty", ModifiedDateRange.ALL, List.of());
+    assertCategoryContents("category-unknown", ModifiedDateRange.ALL, List.of());
+    assertCategoryContents("category-top", new ModifiedDateRange(200_000L, null), List.of("category-both", "category-deep"));
+  }
+
+  private static void assertCategoryContents(String category, ModifiedDateRange range, List<String> expected) {
+    var dates = new CypherParameters();
+    ModifiedDateConditions.parameters(dates, range);
+    Map<String, Object> params = new java.util.HashMap<>(dates.asMap());
+    params.putAll(Map.of("folderId", "category-parent", "categoryId", category, "limit", 1,
+        "resourceTypeList", List.of("folder", "template", "field")));
+    String query = CypherQueryBuilderFolderContent.getFolderContentsFilteredLookupQuery(List.of("name"), null, null, range, category);
+    for (int offset = 0; offset <= expected.size(); offset++) {
+      params.put("offset", offset);
+      assertEquals(offset < expected.size() ? List.of(expected.get(offset)) : List.of(), nodeIds(query, params, "child"),
+          category + " at " + offset);
+    }
+    assertEquals((long) expected.size(), firstLongOrMinusOne(
+        CypherQueryBuilderFolderContent.getFolderContentsFilteredCountQuery(null, null, range, category), params), category);
   }
 
   @Test
