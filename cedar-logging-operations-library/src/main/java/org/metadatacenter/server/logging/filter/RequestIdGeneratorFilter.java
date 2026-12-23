@@ -23,6 +23,20 @@ import static org.metadatacenter.constant.CedarHeaderParameters.LOCAL_REQUEST_ID
 public class RequestIdGeneratorFilter implements ContainerRequestFilter {
   static final String CONTEXT_PROPERTY = RequestIdGeneratorFilter.class.getName() + ".context";
 
+  static final int MAX_GLOBAL_REQUEST_ID_LENGTH = 36;
+
+  static boolean isUsableGlobalRequestId(String candidate) {
+    if (candidate == null || candidate.isBlank() || candidate.length() > MAX_GLOBAL_REQUEST_ID_LENGTH) {
+      return false;
+    }
+    for (int i = 0; i < candidate.length(); i++) {
+      if (Character.isISOControl(candidate.charAt(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @Override
   public void filter(ContainerRequestContext requestContext) throws IOException {
 
@@ -34,7 +48,7 @@ public class RequestIdGeneratorFilter implements ContainerRequestFilter {
 
     String globalRequestId = requestContext.getHeaderString(GLOBAL_REQUEST_ID_KEY);
     String requestIdSource = "new";
-    if (globalRequestId == null) {
+    if (!isUsableGlobalRequestId(globalRequestId)) {
       globalRequestId = UUID.randomUUID().toString();
       requestContext.getHeaders().remove(GLOBAL_REQUEST_ID_KEY);
       requestContext.getHeaders().add(GLOBAL_REQUEST_ID_KEY, globalRequestId);
