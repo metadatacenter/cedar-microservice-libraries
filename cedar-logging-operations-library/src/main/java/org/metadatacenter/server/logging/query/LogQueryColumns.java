@@ -93,7 +93,7 @@ public final class LogQueryColumns {
     }
 
     public MeasureDef measure(@Nullable String key) {
-      MeasureDef m = measures.get(key);
+      MeasureDef m = key == null ? null : measures.get(key);
       if (m == null) {
         throw new IllegalArgumentException("Column '" + key + "' is not an aggregatable measure on the "
             + this.key + " source. Available: " + String.join(", ", measures.keySet()));
@@ -102,8 +102,8 @@ public final class LogQueryColumns {
     }
 
     /** Resolve a column or fail with a message naming the offender (becomes a 400). */
-    public ColumnDef column(String key) {
-      ColumnDef def = columns.get(key);
+    public ColumnDef column(@Nullable String key) {
+      ColumnDef def = key == null ? null : columns.get(key);
       if (def == null) {
         throw new IllegalArgumentException(
             "Unknown column '" + key + "' for table '" + this.key + "'. Known columns: " + String.join(", ", columns.keySet()));
@@ -153,8 +153,8 @@ public final class LogQueryColumns {
   private LogQueryColumns() {
   }
 
-  public static TableDef table(String key) {
-    TableDef def = TABLES.get(key);
+  public static TableDef table(@Nullable String key) {
+    TableDef def = key == null ? null : TABLES.get(key);
     if (def == null) {
       throw new IllegalArgumentException(
           "Unknown table '" + key + "'. Expected one of: " + String.join(", ", TABLES.keySet()));

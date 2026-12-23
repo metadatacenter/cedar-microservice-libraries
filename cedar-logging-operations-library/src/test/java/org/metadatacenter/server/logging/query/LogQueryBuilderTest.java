@@ -605,6 +605,17 @@ class LogQueryBuilderTest {
     assertTrue(e.getMessage().contains("Unknown source 'warehouse'"));
   }
 
+  @Test
+  void nullGroupByElementAndNullLookupKeysAreRejectedAsIllegalArgument() {
+    LogQuerySpec withNullDim = spec(java.util.Arrays.asList((String) null, null), null, null);
+    assertRejected(withNullDim, "Empty groupBy column");
+
+    LogQueryColumns.TableDef request = LogQueryColumns.table("request");
+    assertThrows(IllegalArgumentException.class, () -> request.column(null));
+    assertThrows(IllegalArgumentException.class, () -> request.measure(null));
+    assertThrows(IllegalArgumentException.class, () -> LogQueryColumns.table(null));
+  }
+
   // ---- native-query hygiene ---------------------------------------------------------------------
 
   /**

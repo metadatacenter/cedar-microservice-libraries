@@ -193,6 +193,9 @@ public final class LogQueryBuilder {
     List<String> dims = spec.groupBy() == null
         ? new ArrayList<>() : new ArrayList<>(new LinkedHashSet<>(spec.groupBy()));
     for (String key : dims) {
+      if (key == null || key.isBlank()) {
+        throw new IllegalArgumentException("Empty groupBy column.");
+      }
       ColumnDef def = table.column(key);
       if (!def.groupable()) {
         throw new IllegalArgumentException("Column '" + key + "' is " + def.kind()
