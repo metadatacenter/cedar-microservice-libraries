@@ -617,7 +617,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   private boolean enclosedByQuotes(String keyword) {
-    return keyword.startsWith("\"") && keyword.endsWith("\"");
+    return keyword.length() >= 2 && keyword.startsWith("\"") && keyword.endsWith("\"");
   }
 
   private CedarProcessingException invalidQuery(String message, @Nullable Exception cause) {
@@ -894,7 +894,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   private String removeEnclosingQuotes(String query) {
-    return query.substring(1, query.length() - 1);
+    return query.length() >= 2 ? query.substring(1, query.length() - 1) : "";
   }
 
   public long searchAccessibleResourceCountByUser(List<String> resourceTypes,

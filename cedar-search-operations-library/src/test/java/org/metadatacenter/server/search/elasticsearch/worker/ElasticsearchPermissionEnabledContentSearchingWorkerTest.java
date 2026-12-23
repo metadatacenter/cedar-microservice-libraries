@@ -947,6 +947,12 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertEquals(CedarResponseStatus.BAD_REQUEST, err.getErrorPack().getStatus());
   }
 
+  @Test
+  void singleQuoteFieldNameDoesNotThrowStringIndexOutOfBounds() throws Exception {
+    executeSearch("\\\":abc", List.of("template"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0);
+  }
+
   private SearchResponseResult executeSearch(String query, List<String> resourceTypes, ResourceVersionFilter version,
                                              ResourcePublicationStatusFilter publicationStatus, String categoryId,
                                              List<String> sort, int limit, int offset) throws Exception {

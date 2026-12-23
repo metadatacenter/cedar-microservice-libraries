@@ -58,8 +58,15 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
       }
       CypherParameters params = CypherParamBuilderFolder.matchFolderIdAndParentFolderId(
           sourceFolderId, targetFolderId);
-      return readVersionedFolder(run(tx, new CypherQueryWithParameters(
-          CypherQueryBuilderFolder.moveFolder(), params)));
+      try {
+        return readVersionedFolder(run(tx, new CypherQueryWithParameters(
+            CypherQueryBuilderFolder.moveFolder(), params)));
+      } catch (org.neo4j.driver.exceptions.ClientException e) {
+        if ("Neo.ClientError.Statement.EntityNotFound".equals(e.code())) {
+          return null;
+        }
+        throw e;
+      }
     }, "moving a versioned folder");
   }
 

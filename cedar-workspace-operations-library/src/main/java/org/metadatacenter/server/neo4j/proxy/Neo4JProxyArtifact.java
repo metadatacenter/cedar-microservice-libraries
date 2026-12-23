@@ -232,8 +232,15 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       }
       CypherParameters params = CypherParamBuilderArtifact.matchArtifactIdAndParentFolderId(
           sourceArtifactId, targetFolderId);
-      return readVersionedResource(run(tx, new CypherQueryWithParameters(
-          CypherQueryBuilderArtifact.moveArtifact(), params)), FolderServerArtifact.class);
+      try {
+        return readVersionedResource(run(tx, new CypherQueryWithParameters(
+            CypherQueryBuilderArtifact.moveArtifact(), params)), FolderServerArtifact.class);
+      } catch (org.neo4j.driver.exceptions.ClientException e) {
+        if ("Neo.ClientError.Statement.EntityNotFound".equals(e.code())) {
+          return null;
+        }
+        throw e;
+      }
     }, "moving a versioned artifact");
   }
 

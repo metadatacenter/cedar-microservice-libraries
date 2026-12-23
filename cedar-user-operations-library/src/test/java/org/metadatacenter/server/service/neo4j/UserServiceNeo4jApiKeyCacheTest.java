@@ -2,6 +2,7 @@ package org.metadatacenter.server.service.neo4j;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
 import org.metadatacenter.server.neo4j.proxy.Neo4JProxyUser;
 import org.metadatacenter.server.security.model.user.CedarUser;
@@ -186,5 +187,31 @@ class UserServiceNeo4jApiKeyCacheTest {
     // Two JVMs, two caches: this is the reason a revocation is not estate-wide until the TTL passes.
     verify(proxy, times(2)).findUserByApiKey(KEY);
     assertEquals(USER_ID, service.findUserByApiKey(KEY).getId());
+  }
+
+  @Test
+  void broadcasterFiresOnMutationAndRemoteInvalidationClearsWithoutRebroadcasting() {
+    when(proxy.findUserByApiKey(KEY)).thenReturn(graphUser(KEY, true));
+    UserServiceNeo4j peer = new UserServiceNeo4j(proxy, ApiKeyLookupCache.withTtlSeconds(60));
+    var broadcasts = new java.util.concurrent.atomic.AtomicInteger();
+    service.setInvalidationBroadcaster(() -> {
+      broadcasts.incrementAndGet();
+      peer.invalidateApiKeyCache();
+    });
+    peer.setInvalidationBroadcaster(() -> {
+      throw new AssertionError("remote invalidateApiKeyCache must not re-broadcast");
+    });
+
+    service.findUserByApiKey(KEY);
+    peer.findUserByApiKey(KEY);
+    verify(proxy, times(2)).findUserByApiKey(KEY);
+
+    service.deleteApiKey(CedarUserId.build(USER_ID), "key-1");
+    assertEquals(1, broadcasts.get());
+
+    // Both local and peer caches were invalidated, so the next lookup on peer hits the graph.
+    when(proxy.findUserByApiKey(KEY)).thenReturn(null);
+    assertEquals(null, peer.findUserByApiKey(KEY));
+    verify(proxy, times(3)).findUserByApiKey(KEY);
   }
 }

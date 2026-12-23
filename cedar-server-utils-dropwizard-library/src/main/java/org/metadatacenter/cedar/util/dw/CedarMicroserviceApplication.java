@@ -173,6 +173,22 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     //Initialize user service
     CedarDataServices.initializeNeo4jServices(cedarConfig);
     userService = CedarDataServices.getInstance().getNeoUserService();
+    if (userService instanceof org.metadatacenter.server.service.neo4j.UserServiceNeo4j neoUserService
+        && cedarConfig.getCacheConfig() != null
+        && cedarConfig.getCacheConfig().getPersistent() != null
+        && cedarConfig.getCacheConfig().getPersistent().getConnection() != null) {
+      var invalidationBus = new RedisApiKeyCacheInvalidationBus(
+          cedarConfig.getCacheConfig().getPersistent().getConnection(),
+          neoUserService::invalidateApiKeyCache);
+      neoUserService.setInvalidationBroadcaster(invalidationBus::publishInvalidation);
+      invalidationBus.start();
+      environment.lifecycle().manage(new io.dropwizard.lifecycle.Managed() {
+        @Override public void stop() {
+          neoUserService.setInvalidationBroadcaster(null);
+          invalidationBus.close();
+        }
+      });
+    }
 
     //Initialize Keycloak
     KeycloakDeploymentProvider keycloakDeploymentProvider = new KeycloakDeploymentProvider();
