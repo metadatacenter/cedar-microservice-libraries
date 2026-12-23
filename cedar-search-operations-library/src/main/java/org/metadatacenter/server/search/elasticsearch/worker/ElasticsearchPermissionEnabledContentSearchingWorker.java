@@ -188,6 +188,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       return result;
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
+    } catch (OpenSearchStatusException e) {
+      if (e.status() == RestStatus.BAD_REQUEST) {
+        throw invalidQuery("The search query is too complex or malformed", e);
+      }
+      throw e;
     }
   }
 
@@ -266,6 +271,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       return result;
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
+    } catch (OpenSearchStatusException e) {
+      if (e.status() == RestStatus.BAD_REQUEST) {
+        throw invalidQuery("The search query is too complex or malformed", e);
+      }
+      throw e;
     } finally {
       closePointInTime(pointInTimeId);
     }
@@ -360,6 +370,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         // That refusal is the caller's to act on, as an expired one is.
         throw new CedarProcessingException("The continuation cannot be resumed. Start the walk again!", e)
             .badRequest();
+      }
+      if (e.status() == RestStatus.BAD_REQUEST) {
+        throw invalidQuery("The search query is too complex or malformed", e);
       }
       throw e;
     }
@@ -613,25 +626,34 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return error;
   }
 
+  private static final int MAX_QUERY_NESTING_DEPTH = 64;
+
   /** Preserve the Boolean grammar while compiling each original, unanalysed search atom. */
   private QueryBuilder rewriteQuery(QueryNode node) throws CedarProcessingException {
-    if (node instanceof GroupQueryNode group) return rewriteQuery(group.getChild());
+    return rewriteQuery(node, 0);
+  }
+
+  private QueryBuilder rewriteQuery(QueryNode node, int depth) throws CedarProcessingException {
+    if (depth > MAX_QUERY_NESTING_DEPTH) {
+      throw invalidQuery("Search query nesting exceeds maximum depth of " + MAX_QUERY_NESTING_DEPTH, null);
+    }
+    if (node instanceof GroupQueryNode group) return rewriteQuery(group.getChild(), depth + 1);
     if (node instanceof BooleanQueryNode bool) {
       BoolQueryBuilder result = QueryBuilders.boolQuery();
       for (QueryNode child : bool.getChildren()) {
         if (child instanceof ModifierQueryNode modifier) {
-          QueryBuilder clause = rewriteQuery(modifier.getChild());
+          QueryBuilder clause = rewriteQuery(modifier.getChild(), depth + 1);
           if (modifier.getModifier() == ModifierQueryNode.Modifier.MOD_NOT) result.mustNot(clause);
           else if (modifier.getModifier() == ModifierQueryNode.Modifier.MOD_REQ || node instanceof AndQueryNode)
             result.must(clause);
           else result.should(clause);
-        } else if (node instanceof AndQueryNode) result.must(rewriteQuery(child));
-        else result.should(rewriteQuery(child));
+        } else if (node instanceof AndQueryNode) result.must(rewriteQuery(child, depth + 1));
+        else result.should(rewriteQuery(child, depth + 1));
       }
       return result;
     }
     if (node instanceof ModifierQueryNode modifier) {
-      QueryBuilder child = rewriteQuery(modifier.getChild());
+      QueryBuilder child = rewriteQuery(modifier.getChild(), depth + 1);
       return modifier.getModifier() == ModifierQueryNode.Modifier.MOD_NOT
           ? QueryBuilders.boolQuery().mustNot(child) : child;
     }
