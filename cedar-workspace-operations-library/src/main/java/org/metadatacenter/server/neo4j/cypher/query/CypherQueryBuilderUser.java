@@ -63,12 +63,11 @@ public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
         """;
   }
 
-  /** The properties a user listing shows, which leave out the user's credentials, roles and preferences. */
+  /** The properties a user listing shows, which leave out the user's email address, credentials, roles and preferences. */
   private static final List<NodeProperty> LISTED_PROPERTIES = List.of(
       NodeProperty.ID, NodeProperty.RESOURCE_TYPE, NodeProperty.NAME, NodeProperty.DESCRIPTION,
       NodeProperty.IDENTIFIER, NodeProperty.SOURCE_HASH, NodeProperty.FIRST_NAME, NodeProperty.LAST_NAME,
-      NodeProperty.EMAIL, NodeProperty.CREATED_ON, NodeProperty.CREATED_ON_TS, NodeProperty.LAST_UPDATED_ON,
-      NodeProperty.LAST_UPDATED_ON_TS);
+      NodeProperty.CREATED_ON, NodeProperty.CREATED_ON_TS, NodeProperty.LAST_UPDATED_ON, NodeProperty.LAST_UPDATED_ON_TS);
 
   /**
    * Holds for a user whose stored display name, or whose first and last name, contains the text. The

@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -118,6 +119,23 @@ class PrincipalPageTest {
         .map(PrincipalPageTest::listed).toList();
     assertEquals(complete, paged.stream().map(PrincipalPageTest::listed).toList());
     assertEquals(new ResourcePage<>(List.of(), 9), users.findUserPage(500, Integer.MAX_VALUE));
+  }
+
+  @Test
+  void aListedUserCarriesNoEmailAddress() {
+    List<FolderServerUser> complete = users.findUsers();
+    assertTrue(complete.stream().allMatch(user -> user.getEmail().endsWith("@example.org")));
+    List<FolderServerUser> pages = new ArrayList<>(users.findUserPage(500, 0).resources());
+    pages.addAll(users.findUserPageByName("a", 500, 0).resources());
+    for (FolderServerUser user : pages) {
+      assertEquals(null, user.getEmail());
+    }
+    // The listing leaves the address out even for a user that was read with one.
+    for (FolderServerUser user : complete) {
+      JsonNode listed = listed(user);
+      assertFalse(listed.has("email"), listed.toString());
+      assertTrue(listed.has("firstName") && listed.has("lastName") && listed.has("schema:name"), listed.toString());
+    }
   }
 
   @Test
