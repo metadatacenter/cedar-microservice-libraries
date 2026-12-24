@@ -6,23 +6,33 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.metadatacenter.bridge.CedarDataServices;
 import org.metadatacenter.config.CedarConfig;
+import org.metadatacenter.config.DefaultCategoryCatalog;
 import org.metadatacenter.config.environment.CedarEnvironmentVariableProvider;
+import org.metadatacenter.id.CedarCategoryId;
 import org.metadatacenter.id.CedarFolderId;
 import org.metadatacenter.id.CedarTemplateId;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.SystemComponent;
 import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
+import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
 import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.rest.context.CedarRequestContextFactory;
+import org.metadatacenter.server.CategoryPermissionServiceSession;
+import org.metadatacenter.server.CategoryServiceSession;
+import org.metadatacenter.server.DefaultCategorySeedReport;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.GroupCallerMembership;
 import org.metadatacenter.server.GroupServiceSession;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.UserServiceSession;
+import org.metadatacenter.server.neo4j.cypher.NodeProperty;
+import org.metadatacenter.server.security.model.permission.category.CategoryPermissionRequest;
+import org.metadatacenter.server.security.model.permission.category.CategoryPermissionUser;
+import org.metadatacenter.server.security.model.permission.category.CategoryRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.user.CedarUserUIPreferences;
 import org.metadatacenter.util.CedarUserNameUtil;
@@ -265,6 +275,133 @@ public class WorkspaceBootstrapIntegrationTest {
     Assertions.assertNotNull(folders.findFolderById(full.getResourceId()));
     Assertions.assertTrue(folders.deleteFolderById(empty.getResourceId()));
     Assertions.assertNull(folders.findFolderById(empty.getResourceId()));
+  }
+
+  @Test
+  public void bootstrappingSeedsTheSixDefaultRootsAndOpenClassifierGrantsAtLevelTwo() {
+    CategoryServiceSession categories = CedarDataServices.getInstance().getCategoryServiceSession(adminContext);
+    CategoryPermissionServiceSession user1Permissions =
+        CedarDataServices.getInstance().getCategoryPermissionServiceSession(user1Context);
+
+    FolderServerCategory root = categories.getRootCategory();
+    Assertions.assertNotNull(root);
+    Assertions.assertTrue(categories.getCategoryCount() >= cedarConfig.getDefaultCategories().size() + 1,
+        "Root plus every default category should be present");
+
+    for (String topName : List.of("CDE", "Curation & Collections", "Domain", "Metadata Scope",
+        "Programs & Consortia", "Standards & Frameworks")) {
+      FolderServerCategory top = categories.getCategoryByParentAndName(root.getResourceId(), topName);
+      Assertions.assertNotNull(top, "Top-level category '" + topName + "' should be seeded");
+      Assertions.assertEquals(CategoryRole.VIEWER,
+          user1Permissions.getCategoryAuthority(top.getResourceId()).role(),
+          "Ordinary users should only view level-1 facet '" + topName + "'");
+    }
+
+    FolderServerCategory curation = categories.getCategoryByParentAndName(root.getResourceId(), "Curation & Collections");
+    FolderServerCategory reference = categories.getCategoryByParentAndName(curation.getResourceId(), "Reference & Starter");
+    Assertions.assertNotNull(reference);
+    Assertions.assertEquals(CategoryRole.VIEWER,
+        user1Permissions.getCategoryAuthority(reference.getResourceId()).role(),
+        "Curated categories remain Viewer-only for Everyone");
+
+    FolderServerCategory domain = categories.getCategoryByParentAndName(root.getResourceId(), "Domain");
+    FolderServerCategory biomedical = categories.getCategoryByParentAndName(domain.getResourceId(), "Biomedical & Health Sciences");
+    FolderServerCategory oncology = categories.getCategoryByParentAndName(biomedical.getResourceId(), "Oncology");
+    Assertions.assertNotNull(oncology);
+    Assertions.assertEquals(CategoryRole.CLASSIFIER,
+        user1Permissions.getCategoryAuthority(biomedical.getResourceId()).role());
+    Assertions.assertEquals(CategoryRole.CLASSIFIER,
+        user1Permissions.getCategoryAuthority(oncology.getResourceId()).role(),
+        "Level-3 leaves inherit Classifier from their level-2 parent");
+
+    FolderServerCategory standards = categories.getCategoryByParentAndName(root.getResourceId(), "Standards & Frameworks");
+    FolderServerCategory clinical = categories.getCategoryByParentAndName(standards.getResourceId(), "Clinical & Healthcare Standards");
+    FolderServerCategory fhir = categories.getCategoryByParentAndName(clinical.getResourceId(), "HL7 FHIR");
+    Assertions.assertNotNull(fhir);
+    Assertions.assertEquals(CategoryRole.CLASSIFIER,
+        user1Permissions.getCategoryAuthority(fhir.getResourceId()).role());
+
+    DefaultCategorySeedReport repeat = CedarDataServices.getInstance()
+        .getAdminServiceSession(adminContext).ensureDefaultCategoriesExist();
+    Assertions.assertEquals(0, repeat.created());
+    Assertions.assertEquals(cedarConfig.getDefaultCategories().size(), repeat.existing());
+    Assertions.assertEquals(cedarConfig.getDefaultCategories().size(), repeat.total());
+  }
+
+  @Test
+  public void reseedingPreservesAdminRenamesClosedAclsAndAdoptsPreexistingCategoriesByName() {
+    CategoryServiceSession adminCategories = CedarDataServices.getInstance().getCategoryServiceSession(adminContext);
+    CategoryPermissionServiceSession adminPermissions =
+        CedarDataServices.getInstance().getCategoryPermissionServiceSession(adminContext);
+    CategoryPermissionServiceSession user1Permissions =
+        CedarDataServices.getInstance().getCategoryPermissionServiceSession(user1Context);
+    FolderServerCategory root = adminCategories.getRootCategory();
+    String suffix = UUID.randomUUID().toString();
+
+    // A category created manually beforehand without a seeded identifier should be adopted by (parent, name).
+    String manualName = "Manual Facet " + suffix;
+    FolderServerCategory manual = adminCategories.createCategory(root.getResourceId(), manualName, "Hand-made", null);
+    Assertions.assertNotNull(manual);
+
+    var openChild = new DefaultCategoryCatalog.CategorySeed(
+        "Open Branch " + suffix, "Initially open", "SEED-OPEN-" + suffix,
+        DefaultCategoryCatalog.EveryoneRole.CLASSIFIER,
+        List.of(new DefaultCategoryCatalog.CategorySeed(
+            "Leaf " + suffix, "Child leaf", "SEED-LEAF-" + suffix, null, List.of())));
+    var initialCatalog = new DefaultCategoryCatalog(List.of(
+        new DefaultCategoryCatalog.CategorySeed(manualName, "Ignored description", "SEED-MANUAL-" + suffix, null,
+            List.of(openChild))));
+
+    DefaultCategorySeedReport first = CedarDataServices.getInstance()
+        .getAdminServiceSession(adminContext).ensureDefaultCategoriesExist(initialCatalog);
+    Assertions.assertEquals(2, first.created(), "Only the two missing children should be created");
+    Assertions.assertEquals(1, first.existing(), "The pre-existing parent should be adopted");
+    Assertions.assertEquals("Hand-made", adminCategories.getCategoryById(manual.getResourceId()).getDescription(),
+        "Adopting an existing category must preserve its description");
+
+    FolderServerCategory createdOpen = adminCategories.getCategoryByParentAndName(manual.getResourceId(), openChild.name());
+    Assertions.assertNotNull(createdOpen);
+    Assertions.assertEquals(CategoryRole.CLASSIFIER,
+        user1Permissions.getCategoryAuthority(createdOpen.getResourceId()).role());
+
+    // An admin renames the seeded category and revokes Everyone's Classifier role to close it.
+    String renamed = "Renamed Branch " + suffix;
+    adminCategories.updateCategoryById(createdOpen.getResourceId(), Map.of(NodeProperty.NAME, renamed));
+    CategoryPermissionRequest close = new CategoryPermissionRequest();
+    close.setOwner(new CategoryPermissionUser(admin.getId()));
+    Assertions.assertFalse(adminPermissions.updateCategoryPermissions(createdOpen.getResourceId(), close).isError());
+    Assertions.assertEquals(CategoryRole.VIEWER,
+        user1Permissions.getCategoryAuthority(createdOpen.getResourceId()).role());
+
+    // A later seed adds a new sibling leaf beneath the renamed/closed category.
+    var addedLeaf = new DefaultCategoryCatalog.CategorySeed(
+        "New Leaf " + suffix, "Added later", "SEED-NEW-LEAF-" + suffix, null, List.of());
+    var expandedCatalog = new DefaultCategoryCatalog(List.of(
+        new DefaultCategoryCatalog.CategorySeed(manualName, "Ignored description", "SEED-MANUAL-" + suffix, null,
+            List.of(new DefaultCategoryCatalog.CategorySeed(
+                openChild.name(), openChild.description(), openChild.identifier(),
+                DefaultCategoryCatalog.EveryoneRole.CLASSIFIER,
+                List.of(openChild.children().get(0), addedLeaf))))));
+
+    DefaultCategorySeedReport second = CedarDataServices.getInstance()
+        .getAdminServiceSession(adminContext).ensureDefaultCategoriesExist(expandedCatalog);
+    Assertions.assertEquals(1, second.created(), "Only the newly added leaf should be created");
+    Assertions.assertEquals(3, second.existing(), "Parent, renamed branch and original leaf stay matched");
+
+    FolderServerCategory afterRename = adminCategories.getCategoryById(createdOpen.getResourceId());
+    Assertions.assertEquals(renamed, afterRename.getName(), "Reseeding must preserve an admin's rename");
+    Assertions.assertEquals(CategoryRole.VIEWER,
+        user1Permissions.getCategoryAuthority(createdOpen.getResourceId()).role(),
+        "Reseeding must not re-open a category whose Classifier grant an admin removed");
+    FolderServerCategory seededNewLeaf = adminCategories.getCategoryByParentAndName(createdOpen.getResourceId(), addedLeaf.name());
+    Assertions.assertNotNull(seededNewLeaf, "New children are seeded beneath the renamed category");
+
+    // Clean up custom test subtree so the shared embedded graph keeps only the default seed.
+    CedarCategoryId leafId = adminCategories.getCategoryByParentAndName(createdOpen.getResourceId(), "Leaf " + suffix).getResourceId();
+    Assertions.assertTrue(adminCategories.deleteCategoryById(leafId));
+    Assertions.assertTrue(adminCategories.deleteCategoryById(seededNewLeaf.getResourceId()));
+    Assertions.assertTrue(adminCategories.deleteCategoryById(createdOpen.getResourceId()));
+    Assertions.assertTrue(adminCategories.deleteCategoryById(manual.getResourceId()));
   }
 
   private static FolderServerFolder createFolderUnder(FolderServiceSession folders, CedarFolderId parentId, String name) {
