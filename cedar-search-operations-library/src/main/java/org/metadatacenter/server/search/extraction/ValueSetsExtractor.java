@@ -108,15 +108,15 @@ public class ValueSetsExtractor
         continue;
       }
       URI nodeBase = base(xml, root);
-      String child = nodeBase.resolve(about).toString();
+      String child = resolve(nodeBase, about).toString();
       while (xml.nextTag() == XMLStreamConstants.START_ELEMENT) {
         String resource = xml.getAttributeValue(RDF, "resource");
         Annotation property = PROPERTIES.get(xml.getName());
         if (resource != null && SUBCLASS.equals(xml.getName())) {
-          String parent = base(xml, nodeBase).resolve(resource).toString();
+          String parent = resolve(base(xml, nodeBase), resource).toString();
           if (!parent.equals(child)) hierarchy.computeIfAbsent(parent, k -> new HashSet<>()).add(child);
         } else if (property == Annotation.RELATED_MATCH && resource != null) {
-          values(annotations, property).put(child, base(xml, nodeBase).resolve(resource).toString());
+          values(annotations, property).put(child, resolve(base(xml, nodeBase), resource).toString());
         } else if (property != null && property != Annotation.RELATED_MATCH && resource == null) {
           values(annotations, property).put(child, xml.getElementText());
           continue;
@@ -131,7 +131,12 @@ public class ValueSetsExtractor
 
   private static URI base(XMLStreamReader xml, URI inherited) {
     String base = xml.getAttributeValue(javax.xml.XMLConstants.XML_NS_URI, "base");
-    return base == null ? inherited : inherited.resolve(base);
+    return base == null ? inherited : resolve(inherited, base);
+  }
+
+  /** The caDSR catalog holds a few identifiers with a space at the end, which {@link URI} refuses. */
+  private static URI resolve(URI base, String reference) {
+    return base.resolve(reference.strip());
   }
 
   private static void skipElement(XMLStreamReader xml) throws XMLStreamException {
