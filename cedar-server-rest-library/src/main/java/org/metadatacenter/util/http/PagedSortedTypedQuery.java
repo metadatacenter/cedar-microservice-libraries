@@ -30,12 +30,15 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
   protected @Nullable ResourceVersionFilter version;
   protected Optional<String> publicationStatusInput;
   protected @Nullable ResourcePublicationStatusFilter publicationStatus;
+  private Optional<String> categoryIdInput;
+  protected @Nullable String categoryId;
 
   public PagedSortedTypedQuery(PaginationConfig config) {
     super(config);
     this.resourceTypesInput = Optional.empty();
     this.versionInput = Optional.empty();
     this.publicationStatusInput = Optional.empty();
+    this.categoryIdInput = Optional.empty();
     this.resourceTypeList = new ArrayList<>();
   }
 
@@ -51,6 +54,12 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
 
   public PagedSortedTypedQuery publicationStatus(Optional<String> publicationStatusInput) {
     this.publicationStatusInput = publicationStatusInput;
+    return this;
+  }
+
+  /** The category whose artifacts are listed, which includes those of every category beneath it. */
+  public PagedSortedTypedQuery categoryId(Optional<String> categoryIdInput) {
+    this.categoryIdInput = categoryIdInput;
     return this;
   }
 
@@ -81,6 +90,7 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
     validateResourceTypes();
     validateVersion();
     validatePublicationStatus();
+    validateCategoryId();
   }
 
   public List<CedarResourceType> getResourceTypeList() {
@@ -179,6 +189,24 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
             .parameter("publication_status", publicationStatusString);
       }
     }
+  }
+
+  private void validateCategoryId() throws CedarException {
+    if (categoryIdInput.isPresent()) {
+      if (categoryIdInput.get().trim().isEmpty()) {
+        throw new CedarAssertionException("You must pass in a valid 'category_id'!")
+            .badRequest()
+            .parameter("category_id", categoryIdInput.get());
+      } else {
+        categoryId = categoryIdInput.get();
+      }
+    } else {
+      categoryId = null;
+    }
+  }
+
+  public @Nullable String getCategoryId() {
+    return categoryId;
   }
 
   /** The version filter. Validation always sets it, to ALL when the request names none. */

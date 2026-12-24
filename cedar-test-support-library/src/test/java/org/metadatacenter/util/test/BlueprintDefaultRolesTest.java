@@ -190,6 +190,27 @@ public class BlueprintDefaultRolesTest {
    * deployment grants a normal account is what a test actor holds.
    */
   @Test
+  public void aCategoryAdminReceivesOnlyCategoryPrivilegedAdministrator() throws Exception {
+    Assertions.assertEquals(List.of(CedarUserRole.CATEGORY_PRIVILEGED_ADMINISTRATOR),
+        CedarUserUtil.getRolesForType(config().getBlueprintUserProfile(), CedarSuperRole.CATEGORY_ADMIN));
+
+    CedarConfig config = config();
+    CedarUser normal = provision(config, "normal-for-cat-admin", CedarSuperRole.NORMAL);
+    CedarUser catAdmin = provision(config, "category-admin", CedarSuperRole.NORMAL);
+    catAdmin.getRoles().addAll(
+        CedarUserUtil.getRolesForType(config.getBlueprintUserProfile(), CedarSuperRole.CATEGORY_ADMIN));
+    CedarUserRolePermissionUtil.expandRolesIntoPermissions(catAdmin);
+
+    Set<String> gained = new HashSet<>(catAdmin.getPermissions());
+    gained.removeAll(normal.getPermissions());
+    Assertions.assertEquals(Set.of(
+            CedarPermission.WRITE_NOT_WRITABLE_CATEGORY.getPermissionName(),
+            CedarPermission.UPDATE_PERMISSION_NOT_WRITABLE_CATEGORY.getPermissionName()),
+        gained,
+        "categoryAdmin must grant category administration rights and nothing else");
+  }
+
+  @Test
   public void theFixtureUsersHoldTheRolesTheBlueprintGrants() throws Exception {
     CedarConfig config = config();
 

@@ -10,6 +10,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
 import org.metadatacenter.server.GroupAdministrationRefusedException;
 import org.metadatacenter.server.GroupServiceSession;
 import org.metadatacenter.server.GroupCallerMembership;
+import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedGroupUsers;
 import org.metadatacenter.server.VersionedResource;
@@ -41,6 +42,11 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   @Override
   public List<FolderServerGroup> findGroups() {
     return proxies.group().findGroups();
+  }
+
+  @Override
+  public ResourcePage<FolderServerGroup> findGroups(int limit, int offset) {
+    return proxies.group().findGroupPage(limit, offset);
   }
 
   @Override

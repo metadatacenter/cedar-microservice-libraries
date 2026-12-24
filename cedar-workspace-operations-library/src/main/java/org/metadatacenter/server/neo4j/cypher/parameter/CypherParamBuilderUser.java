@@ -172,6 +172,18 @@ public class CypherParamBuilderUser extends AbstractCypherParamBuilder {
     return params;
   }
 
+  public static CypherParameters findUserPageByName(String text, int limit, int offset) {
+    CypherParameters params = page(limit, offset);
+    params.put(ParameterPlaceholder.NAME, text.toLowerCase(Locale.ROOT));
+    return params;
+  }
+
+  public static CypherParameters getCountByName(String text) {
+    CypherParameters params = new CypherParameters();
+    params.put(ParameterPlaceholder.NAME, text.toLowerCase(Locale.ROOT));
+    return params;
+  }
+
   public static CypherParameters getUserByApiKey(String apiKey) {
     CypherParameters params = new CypherParameters();
     params.put(ParameterPlaceholder.API_KEY, apiKey);

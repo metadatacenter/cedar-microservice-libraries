@@ -6,7 +6,6 @@ import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.AbstractCedarResourceWithDates;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
-import org.metadatacenter.server.security.model.user.CedarUserRepresentation;
 import org.metadatacenter.util.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,13 +13,13 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import org.jspecify.annotations.Nullable;
 
-public class FolderServerUserExtract extends AbstractCedarResourceWithDates implements CedarUserRepresentation {
+/** A user as a listing shows it to every signed-in user, so it carries no email address. */
+public class FolderServerUserExtract extends AbstractCedarResourceWithDates {
 
   private static final Logger log = LoggerFactory.getLogger(FolderServerUserExtract.class);
 
   private String firstName;
   private String lastName;
-  private String email;
 
   @SuppressWarnings("NullAway.Init")
   private FolderServerUserExtract() {
@@ -61,16 +60,4 @@ public class FolderServerUserExtract extends AbstractCedarResourceWithDates impl
   public void setLastName(String lastName) {
     this.lastName = lastName;
   }
-
-  @Override
-  @JsonProperty(NodeProperty.Label.EMAIL)
-  public String getEmail() {
-    return email;
-  }
-
-  @JsonProperty(NodeProperty.Label.EMAIL)
-  public void setEmail(String email) {
-    this.email = email;
-  }
-  
 }

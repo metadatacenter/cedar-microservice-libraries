@@ -915,6 +915,44 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
                       Object[] searchAfter, String source) {
   }
 
+  @Test
+  void openSearchBadRequestMapsToClientBadRequestInsteadOfServerError() throws Exception {
+    doThrow(new OpenSearchStatusException("Determinizing automaton would require more than 10000 effort", RestStatus.BAD_REQUEST))
+        .when(client).search(any(SearchRequest.class), any(RequestOptions.class));
+
+    CedarException searchErr = assertThrows(CedarException.class, () ->
+        executeSearch("a".repeat(5000), List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0));
+    assertEquals(CedarResponseStatus.BAD_REQUEST, searchErr.getErrorPack().getStatus());
+
+    CedarException deepErr = assertThrows(CedarException.class, () ->
+        worker.searchDeep(requestContext, "a".repeat(5000), List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0,
+            ModifiedDateRange.ALL, SearchSharingFilter.ALL));
+    assertEquals(CedarResponseStatus.BAD_REQUEST, deepErr.getErrorPack().getStatus());
+
+    CedarException pageErr = assertThrows(CedarException.class, () ->
+        worker.searchDeepPage(requestContext, "a".repeat(5000), List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of(), 10, null, null,
+            ModifiedDateRange.ALL, SearchSharingFilter.ALL));
+    assertEquals(CedarResponseStatus.BAD_REQUEST, pageErr.getErrorPack().getStatus());
+  }
+
+  @Test
+  void deeplyNestedBooleanQueryReturnsBadRequest() {
+    String deeplyNested = "(".repeat(80) + "title" + ")".repeat(80);
+    CedarException err = assertThrows(CedarException.class, () ->
+        executeSearch(deeplyNested, List.of("template"), ResourceVersionFilter.ALL,
+            ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0));
+    assertEquals(CedarResponseStatus.BAD_REQUEST, err.getErrorPack().getStatus());
+  }
+
+  @Test
+  void singleQuoteFieldNameDoesNotThrowStringIndexOutOfBounds() throws Exception {
+    executeSearch("\\\":abc", List.of("template"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0);
+  }
+
   private SearchResponseResult executeSearch(String query, List<String> resourceTypes, ResourceVersionFilter version,
                                              ResourcePublicationStatusFilter publicationStatus, String categoryId,
                                              List<String> sort, int limit, int offset) throws Exception {

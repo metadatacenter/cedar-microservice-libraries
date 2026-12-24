@@ -171,20 +171,31 @@ public class ApplicationRequestLog {
     return l;
   }
 
+  static @Nullable String truncate(@Nullable String value, int maxLength) {
+    if (value == null || value.length() <= maxLength) {
+      return value;
+    }
+    int cut = maxLength;
+    if (cut > 0 && Character.isHighSurrogate(value.charAt(cut - 1))) {
+      cut--;
+    }
+    return value.substring(0, cut);
+  }
+
   /** Each merge returns whether the fragment changed the row: a phase merges once, a repeat is ignored. */
   public boolean mergeFilterStartLog(AppLogMessage appLog) {
     if (requestTime != null) return false;
-    globalRequestId = appLog.getGlobalRequestId();
-    localRequestId = appLog.getLocalRequestId();
+    globalRequestId = truncate(appLog.getGlobalRequestId(), 36);
+    localRequestId = truncate(appLog.getLocalRequestId(), 36);
     systemComponentName = appLog.requireSystemComponent().getStringValue();
     requestTime = appLog.getLogTime();
     if (endTime == null) {
       type = appLog.getType().getValue();
       subType = appLog.getSubType().getValue();
     }
-    globalRequestIdSource = appLog.getParamAsString(AppLogParam.GLOBAL_REQUEST_ID_SOURCE);
-    httpMethod = appLog.getParamAsString(AppLogParam.HTTP_METHOD);
-    path = appLog.getParamAsString(AppLogParam.PATH);
+    globalRequestIdSource = truncate(appLog.getParamAsString(AppLogParam.GLOBAL_REQUEST_ID_SOURCE), 7);
+    httpMethod = truncate(appLog.getParamAsString(AppLogParam.HTTP_METHOD), 6);
+    path = truncate(appLog.getParamAsString(AppLogParam.PATH), 350);
     Map<String, Object> parameters = appLog.getParamAsMap(AppLogParam.QUERY_PARAMETERS);
     try {
       queryParameters = JsonMapper.PRETTY_MAPPER.writeValueAsString(parameters);
@@ -212,8 +223,8 @@ public class ApplicationRequestLog {
     className = appLog.getParamAsString(AppLogParam.CLASS_NAME);
     methodName = appLog.getParamAsString(AppLogParam.METHOD_NAME);
     lineNumber = appLog.getParamAsInt(AppLogParam.LINE_NUMBER);
-    userId = appLog.getParamAsString(AppLogParam.USER_ID);
-    clientSessionId = appLog.getParamAsString(AppLogParam.CLIENT_SESSION_ID);
+    userId = truncate(appLog.getParamAsString(AppLogParam.USER_ID), 70);
+    clientSessionId = truncate(appLog.getParamAsString(AppLogParam.CLIENT_SESSION_ID), 36);
     jwtTokenHash = appLog.getParamAsString(AppLogParam.JWT_TOKEN_HASH);
     apiKeyHash = appLog.getParamAsString(AppLogParam.API_KEY_HASH);
     authSource = appLog.getParamAsString(AppLogParam.AUTH_SOURCE);

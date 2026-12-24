@@ -1,5 +1,7 @@
 package org.metadatacenter.server.logging.query;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -20,7 +22,8 @@ public final class LogQueryResults {
   /** Column type as far as the UI is concerned: how to align, format and copy a cell. */
   public enum ColumnType {STRING, NUMBER, NANOS, TIMESTAMP, TEXT}
 
-  public record ColumnMeta(String key, String label, ColumnType type, @Nullable String note) {
+  public record ColumnMeta(String key, String label, ColumnType type,
+                           @Schema(nullable = true) @Nullable String note) {
   }
 
   /**
@@ -31,10 +34,12 @@ public final class LogQueryResults {
    * @param exact      false when any percentile came from an approximate source (the rollup histograms)
    */
   public record QueryResult(List<ColumnMeta> columns,
+                            @ArraySchema(schema = @Schema(type = "object",
+                                additionalProperties = Schema.AdditionalPropertiesValue.TRUE))
                             List<Map<String, Object>> rows,
                             int rowCount,
                             boolean truncated,
-                            @Nullable String nextCursor,
+                            @Schema(nullable = true) @Nullable String nextCursor,
                             long elapsedMs,
                             boolean exact,
                             String source,
@@ -42,11 +47,11 @@ public final class LogQueryResults {
   }
 
   /** One distinct value of a dimension, with its frequency, for the facet dropdowns. */
-  public record FacetValue(@Nullable String value, long count) {
+  public record FacetValue(@Schema(nullable = true) @Nullable String value, long count) {
   }
 
   public record FacetResult(String table, String column, List<FacetValue> values, boolean truncated,
-                            long elapsedMs, @Nullable String note) {
+                            long elapsedMs, @Schema(nullable = true) @Nullable String note) {
   }
 
   /**
@@ -54,10 +59,12 @@ public final class LogQueryResults {
    * actually present and the "populated from" caveats (status / apiKeyHash).
    */
   public record ColumnInfo(String key, String label, String kind, boolean groupable,
-                           boolean aggregatable, @Nullable String note) {
+                           boolean aggregatable, @Schema(nullable = true) @Nullable String note) {
   }
 
-  public record TableCoverage(String table, String sqlTable, long rowCount, @Nullable String oldest, @Nullable String newest,
+  public record TableCoverage(String table, String sqlTable, long rowCount,
+                              @Schema(nullable = true) @Nullable String oldest,
+                              @Schema(nullable = true) @Nullable String newest,
                               List<ColumnInfo> columns) {
   }
 
@@ -72,14 +79,14 @@ public final class LogQueryResults {
    * waterfall without doing date arithmetic.
    */
   public record TraceSpan(String kind,
-                          @Nullable String component,
-                          @Nullable String label,
-                          @Nullable String detail,
-                          @Nullable Integer status,
-                          @io.swagger.v3.oas.annotations.media.Schema(format = "date-time") @Nullable String startedAt,
+                          @Schema(nullable = true) @Nullable String component,
+                          @Schema(nullable = true) @Nullable String label,
+                          @Schema(nullable = true) @Nullable String detail,
+                          @Schema(nullable = true) @Nullable Integer status,
+                          @Schema(format = "date-time", nullable = true) @Nullable String startedAt,
                           long offsetMs,
                           double durationMs,
-                          @Nullable String localRequestId) {
+                          @Schema(nullable = true) @Nullable String localRequestId) {
   }
 
   /**

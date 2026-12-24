@@ -250,16 +250,29 @@ public class CategoryPermissionRequestValidator {
     }
   }
 
+  /**
+   * Everyone may view any category, and may classify with a category opened to all users. A role is
+   * inherited by the whole subtree, so Everyone stays a Viewer of the root: a Classifier there would
+   * open every category at once.
+   */
   private void validateEveryoneRole() {
+    FolderServerCategory category = this.category;
+    if (category == null) {
+      throw new IllegalStateException("The category is read before its existence was validated");
+    }
     FolderServerGroup everyone = proxies.group().getEverybodyGroup();
     if (everyone == null) {
       return;
     }
+    boolean root = category.getParentCategoryId() == null;
     for (CategoryGroupPermission grant : permissions.getGroupPermissions()) {
-      if (everyone.getId().equals(grant.getGroup().getId()) && grant.getRole() != CategoryRole.VIEWER) {
+      boolean allowed = grant.getRole() == CategoryRole.VIEWER
+          || (grant.getRole() == CategoryRole.CLASSIFIER && !root);
+      if (everyone.getId().equals(grant.getGroup().getId()) && !allowed) {
         callResult.addError(INVALID_ARGUMENT)
             .errorKey(CedarErrorKey.INVALID_DATA)
-            .message("The Everyone group may only receive the Viewer role")
+            .message(root ? "The Everyone group may only receive the Viewer role on the root category"
+                : "The Everyone group may only receive the Viewer or Classifier role on a category")
             .parameter("groupId", everyone.getId())
             .parameter("role", grant.getRole().getValue());
       }

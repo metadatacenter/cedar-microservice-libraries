@@ -113,13 +113,15 @@ final class ParameterConversionMessage {
   }
 
   private static @Nullable String declaredName(Annotation source) {
-    if (source instanceof QueryParam query) return query.value();
-    if (source instanceof PathParam path) return path.value();
-    if (source instanceof HeaderParam header) return header.value();
-    if (source instanceof FormParam form) return form.value();
-    if (source instanceof CookieParam cookie) return cookie.value();
-    if (source instanceof MatrixParam matrix) return matrix.value();
-    return null;
+    return switch (source) {
+      case QueryParam query -> query.value();
+      case PathParam path -> path.value();
+      case HeaderParam header -> header.value();
+      case FormParam form -> form.value();
+      case CookieParam cookie -> cookie.value();
+      case MatrixParam matrix -> matrix.value();
+      case null, default -> null;
+    };
   }
 
 }

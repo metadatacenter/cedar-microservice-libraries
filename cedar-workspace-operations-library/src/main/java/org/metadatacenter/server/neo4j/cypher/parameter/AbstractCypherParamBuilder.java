@@ -21,6 +21,14 @@ public abstract class AbstractCypherParamBuilder {
 
   public static final String FOLDER_ALIAS_PREFIX = "f";
 
+  /** The bounds of one page of a listing. */
+  public static CypherParameters page(int limit, int offset) {
+    CypherParameters params = new CypherParameters();
+    params.put(ParameterPlaceholder.LIMIT, limit);
+    params.put(ParameterPlaceholder.OFFSET, offset);
+    return params;
+  }
+
   protected static ParameterLiteral getFolderAlias(int i) {
     return new ParameterLiteral(FOLDER_ALIAS_PREFIX + i);
   }
@@ -110,7 +118,7 @@ public abstract class AbstractCypherParamBuilder {
     return params;
   }
 
-  protected static CypherParameters updateResourceById(CedarResourceId resourceId, Map<? extends CypherQueryParameter, String> updateFields, CedarUserId updatedBy) {
+  protected static CypherParameters updateResourceById(CedarResourceId resourceId, Map<? extends CypherQueryParameter, ?> updateFields, CedarUserId updatedBy) {
     Instant now = Instant.now();
     String nowString = CedarConstants.xsdDateTimeFormatter.format(now);
     long nowTS = now.getEpochSecond();
@@ -120,7 +128,12 @@ public abstract class AbstractCypherParamBuilder {
     params.put(NodeProperty.LAST_UPDATED_ON_TS, nowTS);
     params.put(ParameterPlaceholder.ID, resourceId);
     for (CypherQueryParameter parameter : updateFields.keySet()) {
-      params.put(parameter, updateFields.get(parameter));
+      Object value = updateFields.get(parameter);
+      if (value instanceof Boolean boolValue) {
+        params.put(parameter, boolValue);
+      } else {
+        params.put(parameter, (String) value);
+      }
     }
     return params;
   }

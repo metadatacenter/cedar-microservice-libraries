@@ -38,30 +38,31 @@ public class AuthorizationKeycloakAndApiKeyResolver implements IAuthorizationRes
   public CedarUser getUser(LinkedDataUtil linkedDataUtil, AuthRequest authRequest, IUserService userService) throws
       CedarAccessException {
     CedarUser user;
-    if (authRequest instanceof CedarBearerAuthRequest) {
-      user = KeycloakUtils.getUserFromAuthRequest(linkedDataUtil, authRequest, userService, keycloakDeployment);
-      if (user == null) {
-        throw new CedarUserNotFoundException(new FailedToLoadUserByTokenException(null));
-      } else {
-        user.setAuthSource(CedarUserAuthSource.TOKEN);
-        return user;
+    switch (authRequest) {
+      case CedarBearerAuthRequest ignored -> {
+        user = KeycloakUtils.getUserFromAuthRequest(linkedDataUtil, authRequest, userService, keycloakDeployment);
+        if (user == null) {
+          throw new CedarUserNotFoundException(new FailedToLoadUserByTokenException(null));
+        } else {
+          user.setAuthSource(CedarUserAuthSource.TOKEN);
+          return user;
+        }
       }
-    } else if (authRequest instanceof CedarApiKeyAuthRequest) {
-      try {
-        user = userService.findUserByApiKey(authRequest.getAuthString());
-      } catch (IOException e) {
-        throw new CedarUserNotFoundException(new FailedToLoadUserByApiKeyException(e));
+      case CedarApiKeyAuthRequest ignored -> {
+        try {
+          user = userService.findUserByApiKey(authRequest.getAuthString());
+        } catch (IOException e) {
+          throw new CedarUserNotFoundException(new FailedToLoadUserByApiKeyException(e));
+        }
+        if (user == null) {
+          throw new CedarUserNotFoundException(new ApiKeyNotFoundException(authRequest.getAuthString()));
+        } else {
+          user.setAuthSource(CedarUserAuthSource.API_KEY);
+          return user;
+        }
       }
-      if (user == null) {
-        throw new CedarUserNotFoundException(new ApiKeyNotFoundException(authRequest.getAuthString()));
-      } else {
-        user.setAuthSource(CedarUserAuthSource.API_KEY);
-        return user;
-      }
-    } else if (authRequest instanceof CedarUnknownAuthRequest) {
-      throw new UnknownAuthorizationTypeException(authRequest.getAuthHeader());
-    } else {
-      throw new AuthorizationNotFoundException();
+      case CedarUnknownAuthRequest ignored -> throw new UnknownAuthorizationTypeException(authRequest.getAuthHeader());
+      case null, default -> throw new AuthorizationNotFoundException();
     }
   }
 

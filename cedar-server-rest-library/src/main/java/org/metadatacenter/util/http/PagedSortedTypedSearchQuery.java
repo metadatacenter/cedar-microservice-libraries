@@ -18,12 +18,10 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
   private Optional<String> qInput;
   private Optional<String> isBasedOnInput;
   private Optional<String> idInput;
-  private Optional<String> categoryIdInput;
   private Optional<String> modeInput;
   private Optional<String> sharingInput;
   private @Nullable String q;
   private @Nullable String isBasedOn;
-  private @Nullable String categoryId;
   private @Nullable String mode;
   private @Nullable String id;
 
@@ -32,7 +30,6 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
     this.qInput = Optional.empty();
     this.isBasedOnInput = Optional.empty();
     this.idInput = Optional.empty();
-    this.categoryIdInput = Optional.empty();
     this.modeInput = Optional.empty();
     this.sharingInput = Optional.empty();
   }
@@ -52,8 +49,9 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
     return this;
   }
 
+  @Override
   public PagedSortedTypedSearchQuery categoryId(Optional<String> categoryIdInput) {
-    this.categoryIdInput = categoryIdInput;
+    super.categoryId(categoryIdInput);
     return this;
   }
 
@@ -109,7 +107,6 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
     super.validate();
     validateQ();
     validateId();
-    validateCategoryId();
     validateMode();
     validateResourceTypesWithTemplateId();
   }
@@ -150,10 +147,6 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
   public @Nullable String getIsBasedOn() {
     return isBasedOn;
-  }
-
-  public @Nullable String getCategoryId() {
-    return categoryId;
   }
 
   public @Nullable String getQ() {
@@ -259,20 +252,6 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
       }
     } else {
       id = null;
-    }
-  }
-
-  public void validateCategoryId() throws CedarException {
-    if (categoryIdInput.isPresent()) {
-      if (categoryIdInput.get().trim().isEmpty()) {
-        throw new CedarAssertionException("You must pass in a valid 'category_id'!")
-            .badRequest()
-            .parameter("category_id", categoryIdInput.get());
-      } else {
-        categoryId = categoryIdInput.get();
-      }
-    } else {
-      categoryId = null;
     }
   }
 

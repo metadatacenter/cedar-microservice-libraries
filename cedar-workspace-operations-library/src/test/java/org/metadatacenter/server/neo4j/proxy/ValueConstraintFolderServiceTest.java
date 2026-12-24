@@ -1,5 +1,6 @@
 package org.metadatacenter.server.neo4j.proxy;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +16,7 @@ import org.metadatacenter.model.folderserver.basic.*;
 import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServerResourceCurrentUserReport;
 import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServerValueConstraintCurrentUserReport;
 import org.metadatacenter.model.folderserver.extract.*;
+import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.NodeListRequest;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
@@ -279,6 +281,42 @@ class ValueConstraintFolderServiceTest {
     CurrentUserResourcePermissions outsider = currentUserPermissions(OUTSIDER, resource);
     assertFalse(outsider.isCanRead());
     assertFalse(outsider.isCanWrite());
+  }
+
+  /**
+   * The count, the typed page and the page of chosen fields are three queries. Each takes the category and the
+   * dates it is asked for, together and apart, and each lists the whole folder when it is asked for neither.
+   */
+  @Test
+  void everyReadOfAFolderTakesTheCategoryAndTheModifiedDates() {
+    seedMixedFolder();
+    run("""
+        MATCH (field {_id:$field}), (template {_id:$template}), (constraint {_id:$constraint})
+        SET field.lastUpdatedOnTS = 100, template.lastUpdatedOnTS = 100, constraint.lastUpdatedOnTS = 300
+        CREATE (top:Category {_id:$category})-[:CONTAINSCATEGORY]->(leaf:Category {_id:'vc-leaf'}),
+          (top)-[:CONTAINSARTIFACT]->(template), (leaf)-[:CONTAINSARTIFACT]->(constraint)
+        """, Map.of("field", FIELD, "template", TEMPLATE, "constraint", CONSTRAINT, "category", "vc-top"));
+    var early = new ModifiedDateRange(null, 200_000L);
+
+    assertFolder(null, ModifiedDateRange.ALL, List.of(FIELD, TEMPLATE, CONSTRAINT));
+    assertFolder("vc-top", ModifiedDateRange.ALL, List.of(TEMPLATE, CONSTRAINT));
+    assertFolder("vc-leaf", ModifiedDateRange.ALL, List.of(CONSTRAINT));
+    assertFolder(null, early, List.of(FIELD, TEMPLATE));
+    assertFolder("vc-top", early, List.of(TEMPLATE));
+  }
+
+  private void assertFolder(@Nullable String category, ModifiedDateRange modified, List<String> expected) {
+    FolderServiceSession folders = folders(OWNER);
+    NodeListRequest request = request(List.of(CedarResourceType.FIELD, CedarResourceType.TEMPLATE,
+        CedarResourceType.VALUE_CONSTRAINT));
+    request.setCategoryId(category);
+    request.setModified(modified);
+    String asked = category + " " + modified;
+    assertEquals(expected.size(), folders.findFolderContentsCount(PARENT, request), asked);
+    assertEquals(expected, folders.findFolderContentsExtract(PARENT, request).stream()
+        .map(FolderServerResourceExtract::getId).toList(), asked);
+    assertEquals(expected, folders.findFolderContentsExtractMap(PARENT, request, List.of("schema:name")).stream()
+        .map(row -> row.get("@id")).toList(), asked);
   }
 
   /**

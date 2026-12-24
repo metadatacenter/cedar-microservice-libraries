@@ -116,16 +116,12 @@ public class ApplicationRequestLogDAO extends AbstractDAO<ApplicationRequestLog>
   }
 
   private static boolean truth(Object value) {
-    if (value instanceof Boolean flag) {
-      return flag;
-    }
-    if (value instanceof Number number) {
-      return number.intValue() != 0;
-    }
-    if (value instanceof byte[] bits) {
-      return bits.length > 0 && bits[0] != 0;
-    }
-    throw new IllegalStateException("A receipt's processed flag reads as " + value);
+    return switch (value) {
+      case Boolean flag -> flag;
+      case Number number -> number.intValue() != 0;
+      case byte[] bits -> bits.length > 0 && bits[0] != 0;
+      case null, default -> throw new IllegalStateException("A receipt's processed flag reads as " + value);
+    };
   }
 
   public Long createOrUpdate(ApplicationRequestLog log) {

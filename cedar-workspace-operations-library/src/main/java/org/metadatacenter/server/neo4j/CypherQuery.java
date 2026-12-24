@@ -1,6 +1,6 @@
 package org.metadatacenter.server.neo4j;
 
-public interface CypherQuery {
+public sealed interface CypherQuery permits AbstractCypherQuery {
 
   String getOriginalQuery();
 

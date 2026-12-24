@@ -2,6 +2,7 @@ package org.metadatacenter.server.neo4j.cypher.query;
 
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 
+import java.util.List;
 import java.util.Map;
 
 public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
@@ -66,6 +67,21 @@ public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
         " MATCH (group:<LABEL.GROUP>)" +
         " RETURN group" +
         " ORDER BY group.<PROP.NAME_LOWER>";
+  }
+
+  /** The properties a group listing shows. */
+  private static final List<NodeProperty> LISTED_PROPERTIES = List.of(
+      NodeProperty.ID, NodeProperty.RESOURCE_TYPE, NodeProperty.NAME, NodeProperty.DESCRIPTION,
+      NodeProperty.IDENTIFIER, NodeProperty.SOURCE_HASH, NodeProperty.SPECIAL_GROUP, NodeProperty.CREATED_BY,
+      NodeProperty.CREATED_ON, NodeProperty.CREATED_ON_TS, NodeProperty.LAST_UPDATED_BY,
+      NodeProperty.LAST_UPDATED_ON, NodeProperty.LAST_UPDATED_ON_TS);
+
+  /** One page of every group, ordered by identifier. */
+  public static String findGroupPage() {
+    return """
+        MATCH (group:<LABEL.GROUP>)
+        WITH group ORDER BY group.<PROP.ID> SKIP $offset LIMIT $limit
+        """ + " RETURN " + buildProjection("group", LISTED_PROPERTIES) + " ORDER BY group.<PROP.ID>";
   }
 
   public static String updateGroupById(Map<NodeProperty, String> updateFields) {
@@ -204,7 +220,7 @@ public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
         " RETURN group";
   }
 
-  public static String updateCategoryById(Map<NodeProperty, String> updateFields) {
+  public static String updateCategoryById(Map<NodeProperty, ?> updateFields) {
     StringBuilder sb = new StringBuilder();
     sb.append(" MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:{<PH.ID>}})");
     sb.append(buildSetter("category", NodeProperty.LAST_UPDATED_BY));

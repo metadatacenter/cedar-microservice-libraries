@@ -22,6 +22,7 @@ public class UserServiceNeo4j implements UserService {
 
   private Neo4JProxyUser userProxy;
   private final ApiKeyLookupCache apiKeyCache;
+  private volatile Runnable invalidationBroadcaster = () -> {};
 
   public UserServiceNeo4j(Neo4JProxyUser userProxy) {
     this(userProxy, new ApiKeyLookupCache());
@@ -111,15 +112,23 @@ public class UserServiceNeo4j implements UserService {
   }
 
   /**
-   * Clears the API key cache after a write, on the way back out.
-   * <p>
-   * Every mutation here can change what a key resolves to or what the resolved user carries - a key
-   * added, regenerated or deleted, and roles, permissions, home folder or preferences that travel on
-   * the cached record. Clearing on all of them rather than reasoning about which ones matter keeps
-   * this from rotting the first time a field moves.
-   * <p>
-   * <strong>Only this JVM's cache.</strong> A key revoked through the user server is refused there
-   * immediately and by every other service once its entry expires. See {@link ApiKeyLookupCache}.
+   * Registers an optional cross-service invalidation broadcaster (e.g. Redis pub/sub) invoked
+   * whenever this JVM mutates a user record. Passing null resets to a no-op.
+   */
+  public void setInvalidationBroadcaster(@Nullable Runnable broadcaster) {
+    this.invalidationBroadcaster = broadcaster == null ? () -> {} : broadcaster;
+  }
+
+  /**
+   * Clears this JVM's API key cache in response to a remote invalidation notification without
+   * re-broadcasting (preventing echo loops).
+   */
+  public void invalidateApiKeyCache() {
+    apiKeyCache.invalidateAll();
+  }
+
+  /**
+   * Clears the API key cache after a write, on the way back out, and notifies sibling services.
    */
   private <T> T invalidatingCache(Supplier<T> mutation) {
     try {
@@ -127,6 +136,11 @@ public class UserServiceNeo4j implements UserService {
     } finally {
       // A failed completion does not establish that the graph write rolled back.
       apiKeyCache.invalidateAll();
+      try {
+        invalidationBroadcaster.run();
+      } catch (RuntimeException ignored) {
+        // Cross-service broadcast is best-effort; the local TTL remains the fallback.
+      }
     }
   }
 

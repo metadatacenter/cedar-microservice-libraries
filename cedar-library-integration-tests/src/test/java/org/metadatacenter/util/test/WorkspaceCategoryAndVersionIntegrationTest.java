@@ -647,6 +647,80 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
         CedarTemplateId.build(unshared.getId()), ResourceRole.VIEWER), "a draft made without sharing starts unshared");
   }
 
+  /** A draft is the next version of the same artifact, so it starts in its source's categories, shared or not. */
+  @Test
+  public void aDraftStaysInTheCategoriesOfItsSource() {
+    FolderServiceSession folders = foldersOf(user1Context);
+    CategoryServiceSession categories = categoriesOf(user1Context);
+    FolderServerCategory first = createCategoryAsUser1(rootCategoryId, "Draft Tags First");
+    FolderServerCategory second = createCategoryAsUser1(rootCategoryId, "Draft Tags Second");
+    FolderServerArtifact source = createTemplateUnderUser1Home(newTemplate("Tagged Draft Source", "1.0.0"));
+    CedarTemplateId sourceId = CedarTemplateId.build(source.getId());
+    Assertions.assertTrue(categories.attachCategoriesToArtifact(
+        List.of(first.getResourceId(), second.getResourceId()), sourceId));
+    Assertions.assertNotNull(folders.updateArtifactById(sourceId, CedarResourceType.TEMPLATE, publication("1.0.0")));
+
+    FolderServerArtifact draft = folders.createDraftWithCleanup(draftOf(source, "2.0.0"), user1HomeId, false, null);
+
+    CedarTemplateId draftId = CedarTemplateId.build(draft.getId());
+    Assertions.assertEquals(Set.of(first.getId(), second.getId()), attachedIds(categories, draftId));
+    Assertions.assertTrue(categories.detachCategoryFromArtifact(second.getResourceId(), draftId));
+    Assertions.assertEquals(Set.of(first.getId(), second.getId()), attachedIds(categories, sourceId),
+        "untagging the draft must leave the published version as it was");
+  }
+
+  @Test
+  public void aDraftOfAnUntaggedVersionStartsUntagged() {
+    FolderServiceSession folders = foldersOf(user1Context);
+    FolderServerArtifact source = createTemplateUnderUser1Home(newTemplate("Untagged Draft Source", "1.0.0"));
+    Assertions.assertNotNull(folders.updateArtifactById(CedarTemplateId.build(source.getId()),
+        CedarResourceType.TEMPLATE, publication("1.0.0")));
+
+    FolderServerArtifact draft = folders.createDraftWithCleanup(draftOf(source, "2.0.0"), user1HomeId, true, null);
+
+    Assertions.assertNotNull(draft);
+    Assertions.assertEquals(Set.of(), attachedIds(categoriesOf(user1Context), CedarTemplateId.build(draft.getId())));
+  }
+
+  private static Set<String> attachedIds(CategoryServiceSession categories, CedarTemplateId id) {
+    return categories.getAttachedCategoryIds(id).stream().map(CedarCategoryId::getId).collect(Collectors.toSet());
+  }
+
+  /**
+   * The tree states what its reader may do with each category, which is what each category's own report
+   * states. A role reaches the categories beneath it and no others.
+   */
+  @Test
+  public void theTreeStatesTheReadersRightsOnEachCategoryAsItsOwnReportDoes() {
+    FolderServerCategory open = createCategoryAsUser1(rootCategoryId, "Rights Open");
+    FolderServerCategory beneath = createCategoryAsUser1(open.getResourceId(), "Rights Beneath");
+    FolderServerCategory closed = createCategoryAsUser1(rootCategoryId, "Rights Closed");
+    grantUser2OnCategory(open.getResourceId(), CategoryRole.CLASSIFIER);
+
+    for (CedarRequestContext reader : List.of(user1Context, user2Context, adminContext)) {
+      FolderServerCategoryExtractWithChildren root = categoriesOf(reader).getCategoryTree();
+      CategoryPermissionServiceSession rights = categoryPermissionsOf(reader);
+      Map<FolderServerCategory, FolderServerCategoryExtractWithChildren> nodes = Map.of(
+          open, childOf(root, open), beneath, childOf(childOf(root, open), beneath), closed, childOf(root, closed));
+      nodes.forEach((category, node) -> {
+        var stated = node.getCurrentUserPermissions();
+        var authority = rights.getCategoryAuthority(category.getResourceId());
+        Assertions.assertEquals(rights.getCategoryCapabilities(category.getResourceId()), stated.getCapabilities(),
+            category.getName());
+        Assertions.assertEquals(authority.role(), stated.getRole(), category.getName());
+        Assertions.assertEquals(authority.owner(), stated.isOwner(), category.getName());
+      });
+      Assertions.assertEquals(rights.getCategoryCapabilities(rootCategoryId),
+          root.getCurrentUserPermissions().getCapabilities(), "the root");
+    }
+
+    FolderServerCategoryExtractWithChildren seen = categoriesOf(user2Context).getCategoryTree();
+    Assertions.assertTrue(childOf(childOf(seen, open), beneath).getCurrentUserPermissions().getCapabilities()
+        .contains(CategoryCapability.ATTACH_CATEGORY), "Classifier reaches the category beneath");
+    Assertions.assertEquals(Set.of(CategoryCapability.READ_CATEGORY),
+        childOf(seen, closed).getCurrentUserPermissions().getCapabilities());
+  }
+
   private static FolderServerCategoryExtractWithChildren childOf(FolderServerCategoryExtractWithChildren parent,
                                                                   FolderServerCategory child) {
     return parent.getChildren().stream()
@@ -701,6 +775,70 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
     CedarTemplateId missing = CedarTemplateId.build(cedarConfig.getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.TEMPLATE));
     Assertions.assertEquals(List.of(), categories.getAttachedCategoryPaths(missing));
     Assertions.assertNull(categories.getArtifactMaterializedCategories(missing));
+  }
+
+  @Test
+  public void groupingAndRetiredCategoriesRefuseAttachWhilePreservingExistingAndDetach() {
+    CategoryServiceSession adminCategories = categoriesOf(adminContext);
+    FolderServerCategory grouping = adminCategories.createCategory(
+        rootCategoryId, "Grouping Root", "Only groups children", null, false);
+    Assertions.assertFalse(grouping.isAttachable());
+    Assertions.assertFalse(categoryPermissionsOf(adminContext).userHasCapability(
+        grouping.getResourceId(), CategoryCapability.ATTACH_CATEGORY));
+    Assertions.assertTrue(categoryPermissionsOf(adminContext).userHasCapability(
+        grouping.getResourceId(), CategoryCapability.DETACH_CATEGORY));
+
+    FolderServerCategory leaf = adminCategories.createCategory(
+        grouping.getResourceId(), "Grouping Leaf", "Attachable child", null, true);
+    Assertions.assertTrue(leaf.isAttachable());
+
+    CedarTemplateId templateId = CedarTemplateId.build(
+        createTemplateUnderUser1Home(newTemplate("Grouping Policy Template", "0.0.1")).getId());
+
+    var groupingErr = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> adminCategories.attachCategoryToArtifact(grouping.getResourceId(), templateId));
+    Assertions.assertEquals(
+        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.NOT_ATTACHABLE,
+        groupingErr.getReason());
+
+    Assertions.assertTrue(adminCategories.attachCategoryToArtifact(leaf.getResourceId(), templateId));
+    adminCategories.updateCategoryById(leaf.getResourceId(), Map.of(NodeProperty.ATTACHABLE, false));
+    Assertions.assertFalse(adminCategories.getCategoryById(leaf.getResourceId()).isAttachable());
+    Assertions.assertEquals(List.of(leaf.getResourceId()), adminCategories.getAttachedCategoryIds(templateId));
+
+    CedarTemplateId secondId = CedarTemplateId.build(
+        createTemplateUnderUser1Home(newTemplate("Retired Target Template", "0.0.1")).getId());
+    Assertions.assertThrows(org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> adminCategories.attachCategoryToArtifact(leaf.getResourceId(), secondId));
+    Assertions.assertTrue(adminCategories.detachCategoryFromArtifact(leaf.getResourceId(), templateId));
+  }
+
+  @Test
+  public void attachingChildReplacesParentAndRejectsAncestorOrDuplicate() {
+    FolderServerCategory parent = createCategoryAsUser1(rootCategoryId, "NonOverlap Parent");
+    FolderServerCategory child = createCategoryAsUser1(parent.getResourceId(), "NonOverlap Child");
+    CedarTemplateId templateId = CedarTemplateId.build(
+        createTemplateUnderUser1Home(newTemplate("NonOverlap Template", "0.0.1")).getId());
+    CategoryServiceSession categories = categoriesOf(user1Context);
+
+    Assertions.assertTrue(categories.attachCategoryToArtifact(parent.getResourceId(), templateId));
+    Assertions.assertTrue(categories.attachCategoryToArtifact(child.getResourceId(), templateId));
+    Assertions.assertEquals(List.of(child.getResourceId()), categories.getAttachedCategoryIds(templateId));
+
+    var dupErr = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> categories.attachCategoryToArtifact(child.getResourceId(), templateId));
+    Assertions.assertEquals(
+        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ALREADY_ATTACHED,
+        dupErr.getReason());
+
+    var ancErr = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> categories.attachCategoryToArtifact(parent.getResourceId(), templateId));
+    Assertions.assertEquals(
+        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ANCESTOR_OF_ATTACHED,
+        ancErr.getReason());
   }
 
 }

@@ -121,8 +121,8 @@ public class ApplicationCypherLog {
 
   public static ApplicationCypherLog fromAppCypherLog(AppLogMessage appLog) {
     ApplicationCypherLog l = new ApplicationCypherLog();
-    l.globalRequestId = appLog.getGlobalRequestId();
-    l.localRequestId = appLog.getLocalRequestId();
+    l.globalRequestId = ApplicationRequestLog.truncate(appLog.getGlobalRequestId(), 36);
+    l.localRequestId = ApplicationRequestLog.truncate(appLog.getLocalRequestId(), 36);
     l.systemComponentName = appLog.requireSystemComponent().getStringValue();
     l.original = appLog.getParamAsString(AppLogParam.ORIGINAL_QUERY);
     l.runnable = appLog.getParamAsString(AppLogParam.RUNNABLE_QUERY);

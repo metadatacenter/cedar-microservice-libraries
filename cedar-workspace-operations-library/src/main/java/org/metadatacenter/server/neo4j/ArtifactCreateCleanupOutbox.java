@@ -286,33 +286,37 @@ public final class ArtifactCreateCleanupOutbox implements AutoCloseable {
         // The graph registered the identity, so its document is never deleted. A write this job still
         // awaits is refused while that document is there.
         retireOrRecheck(tx, jobId, id, windowOver);
-      } else if (stored instanceof Stored.Nothing) {
-        retireOrRecheck(tx, jobId, id, windowOver);
-      } else if (stored instanceof Stored.Unversioned) {
-        park(tx, jobId, "A document is stored at " + id + " without an exact revision; inspect before cleanup");
-      } else if (stored instanceof Stored.Unknown unknown) {
-        long attempts = ((Number)values.getOrDefault("attempts",0L)).longValue() + 1;
-        tx.run("MATCH (j:CedarArtifactCreateCleanup {jobId:$job}) "
-            + "SET j.attempts=$attempts, j.lastStatus=$status, j.nextAttemptAt=timestamp()+5000",
-            Map.of("job",jobId,"attempts",attempts,"status",unknown.status())).consume();
-        if (windowOver && attempts >= MAX_ATTEMPTS) {
-          park(tx, jobId, "The identity " + id + " could not be read; last HTTP status " + unknown.status());
-        }
-      } else if (stored instanceof Stored.Revision revision) {
-        if (tx.run("MATCH (j:CedarArtifactCreateCleanup {resourceId:$id, etag:$etag}) WHERE j.jobId<>$job "
-            + "RETURN j LIMIT 1", Map.of("id", id, "etag", revision.etag(), "job", jobId)).hasNext()) {
-          // Another create recorded this revision as its own, and registers or removes it itself.
-          retireOrRecheck(tx, jobId, id, windowOver);
-        } else {
-          // A job already started may be locked by a DELETE in flight. It needs no write, and writing
-          // it would hold the lifecycle lock until that call returned.
-          tx.run("MATCH (j:CedarArtifactCreateCleanup {resourceId:$id}) WHERE coalesce(j.cleanupStarted,false)=false "
-              + "SET j.cleanupStarted=true", Map.of("id", id)).consume();
-          tx.run("MATCH (j:CedarArtifactCreateCleanup {jobId:$job}) SET j.etag=$etag, j.attempts=0 "
-              + "REMOVE j.lastStatus", Map.of("job", jobId, "etag", revision.etag())).consume();
-          log.warn("Create cleanup {} found an unregistered document at {}, revision {}; removing it",
-              jobId, id, revision.etag());
-          recorded = true;
+      } else {
+        switch (stored) {
+          case Stored.Nothing ignored -> retireOrRecheck(tx, jobId, id, windowOver);
+          case Stored.Unversioned ignored ->
+              park(tx, jobId, "A document is stored at " + id + " without an exact revision; inspect before cleanup");
+          case Stored.Unknown unknown -> {
+            long attempts = ((Number)values.getOrDefault("attempts",0L)).longValue() + 1;
+            tx.run("MATCH (j:CedarArtifactCreateCleanup {jobId:$job}) "
+                + "SET j.attempts=$attempts, j.lastStatus=$status, j.nextAttemptAt=timestamp()+5000",
+                Map.of("job",jobId,"attempts",attempts,"status",unknown.status())).consume();
+            if (windowOver && attempts >= MAX_ATTEMPTS) {
+              park(tx, jobId, "The identity " + id + " could not be read; last HTTP status " + unknown.status());
+            }
+          }
+          case Stored.Revision revision -> {
+            if (tx.run("MATCH (j:CedarArtifactCreateCleanup {resourceId:$id, etag:$etag}) WHERE j.jobId<>$job "
+                + "RETURN j LIMIT 1", Map.of("id", id, "etag", revision.etag(), "job", jobId)).hasNext()) {
+              // Another create recorded this revision as its own, and registers or removes it itself.
+              retireOrRecheck(tx, jobId, id, windowOver);
+            } else {
+              // A job already started may be locked by a DELETE in flight. It needs no write, and writing
+              // it would hold the lifecycle lock until that call returned.
+              tx.run("MATCH (j:CedarArtifactCreateCleanup {resourceId:$id}) WHERE coalesce(j.cleanupStarted,false)=false "
+                  + "SET j.cleanupStarted=true", Map.of("id", id)).consume();
+              tx.run("MATCH (j:CedarArtifactCreateCleanup {jobId:$job}) SET j.etag=$etag, j.attempts=0 "
+                  + "REMOVE j.lastStatus", Map.of("job", jobId, "etag", revision.etag())).consume();
+              log.warn("Create cleanup {} found an unregistered document at {}, revision {}; removing it",
+                  jobId, id, revision.etag());
+              recorded = true;
+            }
+          }
         }
       }
       tx.commit();

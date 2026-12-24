@@ -60,8 +60,8 @@ public class TrustedByUtil {
     if (pathInfo == null || pathInfo.isEmpty()) {
       return null;
     }
-    if (pathInfo.get(pathInfo.size() - 1).getType().equals(CedarResourceType.FOLDER)) {
-      return pathInfo.get(pathInfo.size() - 1).getId();
+    if (pathInfo.getLast().getType().equals(CedarResourceType.FOLDER)) {
+      return pathInfo.getLast().getId();
     } else if (pathInfo.size() > 1) {
       return pathInfo.get(pathInfo.size() - 2).getId();
     }

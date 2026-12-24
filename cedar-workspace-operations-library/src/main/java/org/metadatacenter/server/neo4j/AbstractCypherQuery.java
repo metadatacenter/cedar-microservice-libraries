@@ -7,7 +7,8 @@ import org.metadatacenter.server.neo4j.util.Neo4JUtil;
 
 import java.util.*;
 
-public class AbstractCypherQuery implements CypherQuery {
+public abstract sealed class AbstractCypherQuery implements CypherQuery
+    permits CypherQueryLiteral, CypherQueryWithParameters {
 
   protected final String query;
   protected String runnableQuery;

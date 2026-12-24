@@ -19,6 +19,9 @@ public interface CategoryServiceSession {
 
   FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier);
 
+  FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier,
+                                      boolean attachable);
+
   FolderServerCategory getCategoryById(CedarCategoryId categoryId);
 
   VersionedResource<FolderServerCategory> getVersionedCategoryById(CedarCategoryId categoryId);
@@ -29,10 +32,10 @@ public interface CategoryServiceSession {
 
   long getCategoryCount();
 
-  FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields);
+  FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, ?> updateFields);
 
   VersionedResource<FolderServerCategory> updateCategoryById(CedarCategoryId categoryId,
-                                                               Map<NodeProperty, String> updateFields,
+                                                               Map<NodeProperty, ?> updateFields,
                                                                RevisionPrecondition precondition);
 
   boolean deleteCategoryById(CedarCategoryId categoryId);
@@ -46,6 +49,12 @@ public interface CategoryServiceSession {
   boolean attachCategoryToArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId);
 
   boolean attachCategoriesToArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId);
+
+  /**
+   * Restores historical category assignments during archive import without applying live
+   * attachability or hierarchy-replacement checks.
+   */
+  boolean restoreCategoriesOnArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId);
 
   boolean detachCategoryFromArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId);
 

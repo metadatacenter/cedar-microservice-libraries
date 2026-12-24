@@ -103,6 +103,15 @@ class NodeListUtilTest {
   }
 
   @Test
+  void theCategoryOfTheQueryIsCarriedIntoTheRequest() {
+    assertNull(NodeListUtil.buildNodeListRequest(query).getCategoryId());
+
+    when(query.getCategoryId()).thenReturn("https://repo.example/categories/1");
+
+    assertEquals("https://repo.example/categories/1", NodeListUtil.buildNodeListRequest(query).getCategoryId());
+  }
+
+  @Test
   void folderListingUsesTheSameRequestForFetchAndCountAndReturnsServiceData() {
     FolderServerFolderExtract parent = folder("folder-current", false);
     List<FolderServerResourceExtract> path = List.of(folder("root", false), parent);

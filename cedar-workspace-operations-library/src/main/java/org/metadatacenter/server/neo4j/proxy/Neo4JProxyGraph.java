@@ -64,9 +64,10 @@ public class Neo4JProxyGraph extends AbstractNeo4JProxy {
     String parentId = node.path(NodeProperty.Label.PARENT_CATEGORY_ID).textValue();
     CedarCategoryId parent = parentId == null ? null : CedarCategoryId.build(parentId);
     CedarCategoryId id = CedarCategoryId.build(node.path(NodeProperty.Label.ID).textValue());
+    boolean attachable = parent != null && node.path(NodeProperty.Label.ATTACHABLE).asBoolean(true);
     CypherParameters params = CypherParamBuilderCategory.createCategory(parent, id,
         node.path(NodeProperty.Label.NAME).textValue(), node.path(NodeProperty.Label.DESCRIPTION).textValue(),
-        node.path(NodeProperty.Label.IDENTIFIER).textValue(), owner);
+        node.path(NodeProperty.Label.IDENTIFIER).textValue(), owner, attachable);
     for (NodeProperty property : List.of(NodeProperty.CREATED_ON, NodeProperty.LAST_UPDATED_ON,
         NodeProperty.CREATED_BY, NodeProperty.LAST_UPDATED_BY)) {
       JsonNode value = node.path(property.getValue());

@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-public class CypherQueryWithParameters extends AbstractCypherQuery {
+public final class CypherQueryWithParameters extends AbstractCypherQuery {
 
   private final CypherParameters parameters;
 
@@ -37,21 +37,23 @@ public class CypherQueryWithParameters extends AbstractCypherQuery {
 
   private String getVariableRepresentation(Object o) {
     StringBuilder sb = new StringBuilder();
-    if (o == null) {
-      sb.append("null");
-    } else if (o instanceof String) {
-      sb.append("\"").append(((String) o).replace("\"", "\\\"")).append("\"");
-    } else if (o instanceof Boolean || o instanceof Integer || o instanceof Long) {
-      sb.append(String.valueOf(o));
-    } else if (o instanceof List l) {
-      sb.append("[");
-      String separator = "";
-      for (Object li : l) {
-        sb.append(separator);
-        sb.append(getVariableRepresentation(li));
-        separator = ", ";
+    switch (o) {
+      case null -> sb.append("null");
+      case String text -> sb.append("\"").append(text.replace("\"", "\\\"")).append("\"");
+      case Boolean flag -> sb.append(flag);
+      case Integer number -> sb.append(number);
+      case Long number -> sb.append(number);
+      case List<?> list -> {
+        sb.append("[");
+        String separator = "";
+        for (Object li : list) {
+          sb.append(separator);
+          sb.append(getVariableRepresentation(li));
+          separator = ", ";
+        }
+        sb.append("]");
       }
-      sb.append("]");
+      default -> { }
     }
     return sb.toString();
   }

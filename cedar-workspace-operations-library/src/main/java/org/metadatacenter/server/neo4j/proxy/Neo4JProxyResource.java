@@ -37,14 +37,16 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
 
   long findFolderContentsCount(CedarFolderId folderId, List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                                ResourcePublicationStatusFilter publicationStatus) {
-    return findFolderContentsCount(folderId, resourceTypeList, version, publicationStatus, ModifiedDateRange.ALL);
+    return findFolderContentsCount(folderId, resourceTypeList, version, publicationStatus, ModifiedDateRange.ALL, null);
   }
 
   long findFolderContentsCount(CedarFolderId folderId, List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
-                               ResourcePublicationStatusFilter publicationStatus, ModifiedDateRange modified) {
-    String cypher = CypherQueryBuilderFolderContent.getFolderContentsFilteredCountQuery(version, publicationStatus, modified);
+                               ResourcePublicationStatusFilter publicationStatus, ModifiedDateRange modified,
+                               @Nullable String categoryId) {
+    String cypher = CypherQueryBuilderFolderContent.getFolderContentsFilteredCountQuery(version, publicationStatus, modified, categoryId);
     CypherParameters params = CypherParamBuilderFolderContent.getFolderContentsFilteredCountParameters(folderId, resourceTypeList, publicationStatus);
     ModifiedDateConditions.parameters(params, modified);
+    if (categoryId != null) params.put(ParameterPlaceholder.CATEGORY_ID, categoryId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetLong(q);
   }
@@ -93,16 +95,18 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
   List<FolderServerResourceExtract> findFolderContentsExtract(CedarFolderId folderId, Collection<CedarResourceType> resourceTypes,
                                                               ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                                               long limit, long offset, List<String> sortList) {
-    return findFolderContentsExtract(folderId, resourceTypes, version, publicationStatus, limit, offset, sortList, ModifiedDateRange.ALL);
+    return findFolderContentsExtract(folderId, resourceTypes, version, publicationStatus, limit, offset, sortList, ModifiedDateRange.ALL, null);
   }
 
   List<FolderServerResourceExtract> findFolderContentsExtract(CedarFolderId folderId, Collection<CedarResourceType> resourceTypes,
                                                               ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
-                                                              long limit, long offset, List<String> sortList, ModifiedDateRange modified) {
-    String cypher = CypherQueryBuilderFolderContent.getFolderContentsFilteredLookupQuery(sortList, version, publicationStatus, modified);
+                                                              long limit, long offset, List<String> sortList, ModifiedDateRange modified,
+                                                              @Nullable String categoryId) {
+    String cypher = CypherQueryBuilderFolderContent.getFolderContentsFilteredLookupQuery(sortList, version, publicationStatus, modified, categoryId);
     CypherParameters params = CypherParamBuilderFolderContent.getFolderContentsFilteredLookupParameters(folderId, resourceTypes, publicationStatus,
         limit, offset);
     ModifiedDateConditions.parameters(params, modified);
+    if (categoryId != null) params.put(ParameterPlaceholder.CATEGORY_ID, categoryId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetList(q, FolderServerResourceExtract.class);
   }
@@ -111,17 +115,19 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
                                                          ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                                          long limit, long offset, List<String> sortList, CedarUserId ownerId,
                                                          List<String> fieldNameList) {
-    return findFolderContentsExtractMap(folderId, resourceTypes, version, publicationStatus, limit, offset, sortList, ownerId, fieldNameList, ModifiedDateRange.ALL);
+    return findFolderContentsExtractMap(folderId, resourceTypes, version, publicationStatus, limit, offset, sortList, ownerId, fieldNameList, ModifiedDateRange.ALL, null);
   }
 
   List<Map<String, Object>> findFolderContentsExtractMap(CedarFolderId folderId, Collection<CedarResourceType> resourceTypes,
                                                          ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                                          long limit, long offset, List<String> sortList, CedarUserId ownerId,
-                                                         List<String> fieldNameList, ModifiedDateRange modified) {
-    String cypher = CypherQueryBuilderFolderContent.getFolderContentsFilteredLookupQuery(sortList, version, publicationStatus, modified);
+                                                         List<String> fieldNameList, ModifiedDateRange modified,
+                                                         @Nullable String categoryId) {
+    String cypher = CypherQueryBuilderFolderContent.getFolderContentsFilteredLookupQuery(sortList, version, publicationStatus, modified, categoryId);
     CypherParameters params = CypherParamBuilderFolderContent.getFolderContentsFilteredLookupParameters(folderId, resourceTypes, publicationStatus,
         limit, offset);
     ModifiedDateConditions.parameters(params, modified);
+    if (categoryId != null) params.put(ParameterPlaceholder.CATEGORY_ID, categoryId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetMapList(q, fieldNameList);
   }

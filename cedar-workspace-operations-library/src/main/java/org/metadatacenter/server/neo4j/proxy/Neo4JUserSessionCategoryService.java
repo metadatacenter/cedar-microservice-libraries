@@ -15,6 +15,11 @@ import org.metadatacenter.server.VersionedResource;
 import org.metadatacenter.server.neo4j.AbstractNeo4JUserSession;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
+import org.metadatacenter.server.security.model.permission.category.CategoryAccessContext;
+import org.metadatacenter.server.security.model.permission.category.CategoryAuthority;
+import org.metadatacenter.server.security.model.permission.category.CategoryCapability;
+import org.metadatacenter.server.security.model.permission.category.CategoryCapabilityPolicy;
+import org.metadatacenter.server.security.model.permission.category.CategoryRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
 
 import java.util.*;
@@ -35,9 +40,15 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
 
   @Override
   public @Nullable FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier) {
+    return createCategory(parentId, name, description, identifier, true);
+  }
+
+  @Override
+  public @Nullable FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier,
+                                                       boolean attachable) {
     String cid = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
     CedarCategoryId categoryId = CedarCategoryId.build(cid);
-    return proxies.category().createCategory(parentId, categoryId, name, description, identifier, cu.getResourceId());
+    return proxies.category().createCategory(parentId, categoryId, name, description, identifier, cu.getResourceId(), attachable);
   }
 
   @Override
@@ -56,13 +67,13 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
   }
 
   @Override
-  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields) {
+  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, ?> updateFields) {
     return proxies.category().updateCategoryById(categoryId, updateFields, cu.getResourceId());
   }
 
   @Override
   public VersionedResource<FolderServerCategory> updateCategoryById(CedarCategoryId categoryId,
-                                                                     Map<NodeProperty, String> updateFields,
+                                                                     Map<NodeProperty, ?> updateFields,
                                                                      RevisionPrecondition precondition) {
     return proxies.category().updateCategoryById(categoryId, updateFields, cu.getResourceId(), precondition);
   }
@@ -113,6 +124,7 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
         FolderServerCategoryExtractWithChildren.fromCategory(rootCategory);
 
     injectChildrenRecursively(rootExtract, categoryChildMap);
+    applyCurrentUserPermissions(rootExtract, null, proxies.categoryPermission().getDirectCategoryAuthorities(cu.getResourceId()));
 
     return rootExtract;
   }
@@ -144,14 +156,45 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
     }
   }
 
+  /**
+   * States what the current user may do with each category in the tree. A role reaches every category
+   * beneath the one it was granted on, and an owner is a Manager beneath it, so the tree is walked from
+   * the root with what each branch has inherited so far. One graph read answers for the whole tree.
+   */
+  private void applyCurrentUserPermissions(FolderServerCategoryExtractWithChildren extract, @Nullable CategoryRole inherited,
+                                           Map<String, CategoryAuthority> direct) {
+    CategoryAuthority own = direct.getOrDefault(extract.getId(), new CategoryAuthority(null, false));
+    CategoryAuthority effective = new CategoryAuthority(CategoryRole.strongest(inherited, own.role()), own.owner());
+    CategoryAccessContext context = new CategoryAccessContext(extract.getParentCategoryId() == null, extract.isAttachable());
+    extract.getCurrentUserPermissions().applyAccess(effective, CategoryCapabilityPolicy.evaluate(effective, context, cu));
+    for (FolderServerCategoryExtractWithChildren child : extract.getChildren()) {
+      applyCurrentUserPermissions(child, effective.highestSatisfiedRole(), direct);
+    }
+  }
+
+  private boolean canCurrentUserDetach(CedarCategoryId categoryId) {
+    FolderServerCategory category = proxies.category().getCategoryById(categoryId);
+    if (category == null) {
+      return false;
+    }
+    CategoryAccessContext context = new CategoryAccessContext(category.getParentCategoryId() == null, category.isAttachable());
+    CategoryAuthority authority = proxies.categoryPermission().getCategoryAuthority(cu.getResourceId(), categoryId);
+    return CategoryCapabilityPolicy.provides(authority, context, cu, CategoryCapability.DETACH_CATEGORY);
+  }
+
   @Override
   public boolean attachCategoryToArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId) {
-    return proxies.category().attachCategoryToArtifact(categoryId, artifactId);
+    return proxies.category().attachCategoryToArtifact(categoryId, artifactId, this::canCurrentUserDetach);
   }
 
   @Override
   public boolean attachCategoriesToArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId) {
-    return proxies.category().attachCategoriesToArtifact(categoryIds, artifactId);
+    return proxies.category().attachCategoriesToArtifact(categoryIds, artifactId, this::canCurrentUserDetach);
+  }
+
+  @Override
+  public boolean restoreCategoriesOnArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId) {
+    return proxies.category().restoreCategoriesOnArtifact(categoryIds, artifactId);
   }
 
   @Override

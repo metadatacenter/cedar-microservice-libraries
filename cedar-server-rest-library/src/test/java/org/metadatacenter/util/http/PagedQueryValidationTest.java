@@ -260,15 +260,19 @@ class PagedQueryValidationTest {
   @ParameterizedTest
   @ValueSource(strings = {"category-1", "https://repo.example/categories/1", "  category id  "})
   void acceptsNonBlankCategorySelector(String value) throws Exception {
-    PagedSortedTypedSearchQuery query = searchQuery().categoryId(Optional.of(value));
-    query.validate();
-    assertEquals(value, query.getCategoryId());
+    for (PagedSortedTypedQuery query : List.of(searchQuery().categoryId(Optional.of(value)),
+        typedQuery().categoryId(Optional.of(value)))) {
+      query.validate();
+      assertEquals(value, query.getCategoryId());
+    }
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"", " ", "\n"})
   void rejectsBlankCategorySelector(String value) {
     assertSearchBadRequest(q -> q.categoryId(Optional.of(value)), "category_id", value);
+    assertBadRequest(assertThrows(CedarAssertionException.class,
+        () -> typedQuery().categoryId(Optional.of(value)).validate()));
   }
 
   @ParameterizedTest

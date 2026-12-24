@@ -17,6 +17,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.result.ResultTuple;
 import org.metadatacenter.server.logging.AppLogger;
+import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.SiblingNameConflictException;
 import org.metadatacenter.server.logging.filter.LoggingContext;
 import org.metadatacenter.server.logging.filter.ThreadLocalRequestIdHolder;
@@ -46,6 +47,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -119,21 +121,24 @@ public abstract class AbstractNeo4JProxy {
     boolean result = false;
     CypherQueryLog queryLog = null;
     try (Session session = driver.session()) {
-      if (q instanceof CypherQueryWithParameters qp) {
-        final String runnableQuery = qp.getRunnableQuery();
-        final Map<String, Object> parameterMap = qp.getParameterMap();
-        queryLog = prepareQueryLog("write", qp);
-        result = session.writeTransaction(tx -> {
-          tx.run(runnableQuery, parameterMap);
-          return true;
-        }, GraphTransactionTimeouts.request());
-      } else if (q instanceof CypherQueryLiteral) {
-        final String runnableQuery = q.getRunnableQuery();
-        queryLog = prepareQueryLog("write", q);
-        result = session.writeTransaction(tx -> {
-          tx.run(runnableQuery);
-          return true;
-        }, GraphTransactionTimeouts.request());
+      switch (q) {
+        case CypherQueryWithParameters qp -> {
+          final String runnableQuery = qp.getRunnableQuery();
+          final Map<String, Object> parameterMap = qp.getParameterMap();
+          queryLog = prepareQueryLog("write", qp);
+          result = session.writeTransaction(tx -> {
+            tx.run(runnableQuery, parameterMap);
+            return true;
+          }, GraphTransactionTimeouts.request());
+        }
+        case CypherQueryLiteral literal -> {
+          final String runnableQuery = literal.getRunnableQuery();
+          queryLog = prepareQueryLog("write", literal);
+          result = session.writeTransaction(tx -> {
+            tx.run(runnableQuery);
+            return true;
+          }, GraphTransactionTimeouts.request());
+        }
       }
     } catch (ClientException ex) {
       log.error("Error while " + eventDescription, ex);
@@ -323,21 +328,24 @@ public abstract class AbstractNeo4JProxy {
     org.neo4j.driver.Record record = null;
     CypherQueryLog queryLog = null;
     try (Session session = driver.session()) {
-      if (q instanceof CypherQueryWithParameters qp) {
-        final String runnableQuery = qp.getRunnableQuery();
-        final Map<String, Object> parameterMap = qp.getParameterMap();
-        queryLog = prepareQueryLog("writeGetOne", qp);
-        record = session.writeTransaction(tx -> {
-          Result result = tx.run(runnableQuery, parameterMap);
-          return result.hasNext() ? result.next() : null;
-        }, GraphTransactionTimeouts.request());
-      } else if (q instanceof CypherQueryLiteral) {
-        final String runnableQuery = q.getRunnableQuery();
-        queryLog = prepareQueryLog("writeGetOne", q);
-        record = session.writeTransaction(tx -> {
-          Result result = tx.run(runnableQuery);
-          return result.hasNext() ? result.next() : null;
-        }, GraphTransactionTimeouts.request());
+      switch (q) {
+        case CypherQueryWithParameters qp -> {
+          final String runnableQuery = qp.getRunnableQuery();
+          final Map<String, Object> parameterMap = qp.getParameterMap();
+          queryLog = prepareQueryLog("writeGetOne", qp);
+          record = session.writeTransaction(tx -> {
+            Result result = tx.run(runnableQuery, parameterMap);
+            return result.hasNext() ? result.next() : null;
+          }, GraphTransactionTimeouts.request());
+        }
+        case CypherQueryLiteral literal -> {
+          final String runnableQuery = literal.getRunnableQuery();
+          queryLog = prepareQueryLog("writeGetOne", literal);
+          record = session.writeTransaction(tx -> {
+            Result result = tx.run(runnableQuery);
+            return result.hasNext() ? result.next() : null;
+          }, GraphTransactionTimeouts.request());
+        }
       }
     } catch (ClientException ex) {
       reportQueryError(ex, q);
@@ -364,21 +372,24 @@ public abstract class AbstractNeo4JProxy {
   private org.neo4j.driver.@Nullable Record executeQueryGetRecord(Session session, CypherQuery q) {
     org.neo4j.driver.Record record = null;
     CypherQueryLog queryLog = null;
-    if (q instanceof CypherQueryWithParameters qp) {
-      final String runnableQuery = qp.getRunnableQuery();
-      final Map<String, Object> parameterMap = qp.getParameterMap();
-      queryLog = prepareQueryLog("getRecord", qp);
-      record = session.readTransaction(tx -> {
-        Result result = tx.run(runnableQuery, parameterMap);
-        return result.hasNext() ? result.next() : null;
-      }, GraphTransactionTimeouts.request());
-    } else if (q instanceof CypherQueryLiteral) {
-      final String runnableQuery = q.getRunnableQuery();
-      queryLog = prepareQueryLog("getRecord", q);
-      record = session.readTransaction(tx -> {
-        Result result = tx.run(runnableQuery);
-        return result.hasNext() ? result.next() : null;
-      }, GraphTransactionTimeouts.request());
+    switch (q) {
+      case CypherQueryWithParameters qp -> {
+        final String runnableQuery = qp.getRunnableQuery();
+        final Map<String, Object> parameterMap = qp.getParameterMap();
+        queryLog = prepareQueryLog("getRecord", qp);
+        record = session.readTransaction(tx -> {
+          Result result = tx.run(runnableQuery, parameterMap);
+          return result.hasNext() ? result.next() : null;
+        }, GraphTransactionTimeouts.request());
+      }
+      case CypherQueryLiteral literal -> {
+        final String runnableQuery = literal.getRunnableQuery();
+        queryLog = prepareQueryLog("getRecord", literal);
+        record = session.readTransaction(tx -> {
+          Result result = tx.run(runnableQuery);
+          return result.hasNext() ? result.next() : null;
+        }, GraphTransactionTimeouts.request());
+      }
     }
     if (queryLog != null) {
       commitQueryLog(queryLog);
@@ -455,29 +466,32 @@ public abstract class AbstractNeo4JProxy {
                                                                 TransactionConfig txConfig) {
     List<org.neo4j.driver.Record> records = null;
     CypherQueryLog queryLog = null;
-    if (q instanceof CypherQueryWithParameters qp) {
-      final String runnableQuery = qp.getRunnableQuery();
-      final Map<String, Object> parameterMap = qp.getParameterMap();
-      queryLog = prepareQueryLog("getRecordList", qp);
-      records = session.readTransaction(tx -> {
-        Result result = tx.run(runnableQuery, parameterMap);
-        List<org.neo4j.driver.Record> nodes = new ArrayList<>();
-        while (result.hasNext()) {
-          nodes.add(result.next());
-        }
-        return nodes;
-      }, txConfig);
-    } else if (q instanceof CypherQueryLiteral) {
-      final String runnableQuery = q.getRunnableQuery();
-      queryLog = prepareQueryLog("getRecordList", q);
-      records = session.readTransaction(tx -> {
-        Result result = tx.run(runnableQuery);
-        List<org.neo4j.driver.Record> nodes = new ArrayList<>();
-        while (result.hasNext()) {
-          nodes.add(result.next());
-        }
-        return nodes;
-      }, txConfig);
+    switch (q) {
+      case CypherQueryWithParameters qp -> {
+        final String runnableQuery = qp.getRunnableQuery();
+        final Map<String, Object> parameterMap = qp.getParameterMap();
+        queryLog = prepareQueryLog("getRecordList", qp);
+        records = session.readTransaction(tx -> {
+          Result result = tx.run(runnableQuery, parameterMap);
+          List<org.neo4j.driver.Record> nodes = new ArrayList<>();
+          while (result.hasNext()) {
+            nodes.add(result.next());
+          }
+          return nodes;
+        }, txConfig);
+      }
+      case CypherQueryLiteral literal -> {
+        final String runnableQuery = literal.getRunnableQuery();
+        queryLog = prepareQueryLog("getRecordList", literal);
+        records = session.readTransaction(tx -> {
+          Result result = tx.run(runnableQuery);
+          List<org.neo4j.driver.Record> nodes = new ArrayList<>();
+          while (result.hasNext()) {
+            nodes.add(result.next());
+          }
+          return nodes;
+        }, txConfig);
+      }
     }
     if (queryLog != null) {
       commitQueryLog(queryLog);
@@ -547,6 +561,26 @@ public abstract class AbstractNeo4JProxy {
     }
 
     return folderServerNodeList;
+  }
+
+  /**
+   * Reads one page of a listing and the listing's size in one transaction, so that both describe the
+   * same state. Each row of {@code rows} holds a map projection of a node, and {@code total} yields
+   * one count. A failed read throws rather than answering an empty page.
+   */
+  protected <T extends CedarResource> ResourcePage<T> executeReadGetPage(CypherQueryWithParameters rows,
+                                                                         CypherQueryWithParameters total,
+                                                                         Class<T> type, String eventDescription) {
+    return executeInReadTransaction(tx -> {
+      long totalCount = tx.run(total.getRunnableQuery(), total.getParameterMap()).single().get(0).asLong();
+      List<T> resources = tx.run(rows.getRunnableQuery(), rows.getParameterMap()).list(row -> {
+        // A projection answers null for a property the node lacks. The resource then keeps its default.
+        Map<String, Object> properties = new HashMap<>(row.get(0).asMap());
+        properties.values().removeIf(Objects::isNull);
+        return requireClass(JsonMapper.STRICT_MAPPER.valueToTree(properties), type);
+      });
+      return new ResourcePage<>(resources, totalCount);
+    }, eventDescription);
   }
 
   protected <T extends CedarResourceId> List<T> executeReadGetIdList(CypherQuery q, Class<T> type) {
