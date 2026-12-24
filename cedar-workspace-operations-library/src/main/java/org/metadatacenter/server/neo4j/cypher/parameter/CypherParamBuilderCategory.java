@@ -20,12 +20,6 @@ public class CypherParamBuilderCategory extends AbstractCypherParamBuilder {
 
   public static CypherParameters createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName, String categoryDescription, String categoryIdentifier,
                                                 CedarUserId userId) {
-    return createCategory(parentCategoryId, newCategoryId, categoryName, categoryDescription, categoryIdentifier, userId,
-        parentCategoryId != null);
-  }
-
-  public static CypherParameters createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName, String categoryDescription, String categoryIdentifier,
-                                                CedarUserId userId, boolean attachable) {
     Instant now = Instant.now();
     String nowString = CedarConstants.xsdDateTimeFormatter.format(now);
     long nowTS = now.getEpochSecond();
@@ -48,7 +42,6 @@ public class CypherParamBuilderCategory extends AbstractCypherParamBuilder {
     params.put(NodeProperty.LAST_UPDATED_BY, userId);
     params.put(NodeProperty.OWNED_BY, userId);
     params.put(NodeProperty.PARENT_CATEGORY_ID, parentCategoryId);
-    params.put(NodeProperty.ATTACHABLE, parentCategoryId != null && attachable);
     params.put(ParameterPlaceholder.USER_ID, userId);
     return params;
   }
@@ -135,7 +128,7 @@ public class CypherParamBuilderCategory extends AbstractCypherParamBuilder {
     return params;
   }
 
-  public static CypherParameters updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, ?> updateFields, CedarUserId updatedBy) {
+  public static CypherParameters updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields, CedarUserId updatedBy) {
     return updateResourceById(categoryId, updateFields, updatedBy);
   }
 

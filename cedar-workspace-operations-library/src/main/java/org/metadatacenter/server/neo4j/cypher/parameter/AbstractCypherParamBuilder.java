@@ -118,7 +118,7 @@ public abstract class AbstractCypherParamBuilder {
     return params;
   }
 
-  protected static CypherParameters updateResourceById(CedarResourceId resourceId, Map<? extends CypherQueryParameter, ?> updateFields, CedarUserId updatedBy) {
+  protected static CypherParameters updateResourceById(CedarResourceId resourceId, Map<? extends CypherQueryParameter, String> updateFields, CedarUserId updatedBy) {
     Instant now = Instant.now();
     String nowString = CedarConstants.xsdDateTimeFormatter.format(now);
     long nowTS = now.getEpochSecond();
@@ -128,12 +128,7 @@ public abstract class AbstractCypherParamBuilder {
     params.put(NodeProperty.LAST_UPDATED_ON_TS, nowTS);
     params.put(ParameterPlaceholder.ID, resourceId);
     for (CypherQueryParameter parameter : updateFields.keySet()) {
-      Object value = updateFields.get(parameter);
-      if (value instanceof Boolean boolValue) {
-        params.put(parameter, boolValue);
-      } else {
-        params.put(parameter, (String) value);
-      }
+      params.put(parameter, updateFields.get(parameter));
     }
     return params;
   }

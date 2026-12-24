@@ -3,13 +3,13 @@ package org.metadatacenter.server;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Raised when attaching categories to an artifact violates the attachability, uniqueness or
- * non-overlap hierarchy rules, or lacks detach authority over an attached ancestor to replace.
+ * Raised when attaching categories to an artifact would attach the root category, violates the
+ * uniqueness or non-overlap hierarchy rules, or lacks detach authority over an attached ancestor to replace.
  */
 public class CategoryHierarchyConflictException extends RuntimeException {
 
   public enum Reason {
-    NOT_ATTACHABLE,
+    ROOT_CATEGORY,
     DUPLICATE_IN_REQUEST,
     HIERARCHY_CONFLICT_IN_REQUEST,
     ALREADY_ATTACHED,

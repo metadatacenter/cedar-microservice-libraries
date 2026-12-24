@@ -1,8 +1,6 @@
 package org.metadatacenter.model.folderserver.basic;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.id.CedarCategoryId;
 import org.metadatacenter.model.AbstractCedarResourceWithDates;
 import org.metadatacenter.model.CedarResourceType;
@@ -18,7 +16,6 @@ public class FolderServerCategory extends AbstractCedarResourceWithDates<CedarCa
   protected UsersDataGroup usersData;
   protected UserNamesDataGroup userNamesData;
   protected @Nullable String parentCategoryId;
-  protected boolean attachable = true;
 
   private static final Logger log = LoggerFactory.getLogger(FolderServerCategory.class);
 
@@ -97,16 +94,6 @@ public class FolderServerCategory extends AbstractCedarResourceWithDates<CedarCa
 
   public void setParentCategoryId(@Nullable String parentCategoryId) {
     this.parentCategoryId = parentCategoryId;
-  }
-
-  @JsonProperty(NodeProperty.Label.ATTACHABLE)
-  public boolean isAttachable() {
-    return parentCategoryId != null && attachable;
-  }
-
-  @JsonProperty(NodeProperty.Label.ATTACHABLE)
-  public void setAttachable(boolean attachable) {
-    this.attachable = attachable;
   }
 
   @Override

@@ -134,7 +134,7 @@ public class Neo4JUserSessionCategoryPermissionService extends AbstractNeo4JUser
     if (category == null) {
       return Collections.emptySet();
     }
-    CategoryAccessContext context = new CategoryAccessContext(category.getParentCategoryId() == null, category.isAttachable());
+    CategoryAccessContext context = new CategoryAccessContext(category.getParentCategoryId() == null);
     return CategoryCapabilityPolicy.evaluate(getCategoryAuthority(categoryId), context, cu);
   }
 

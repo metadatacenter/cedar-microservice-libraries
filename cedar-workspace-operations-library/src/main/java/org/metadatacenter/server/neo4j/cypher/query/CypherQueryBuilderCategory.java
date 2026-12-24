@@ -34,7 +34,6 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
     sb.append(buildCreateAssignment(NodeProperty.LAST_UPDATED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.OWNED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.PARENT_CATEGORY_ID)).append(",");
-    sb.append(buildCreateAssignment(NodeProperty.ATTACHABLE)).append(",");
     sb.append("_cedarRevision:1");
     sb.append("})");
 
@@ -219,8 +218,7 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
         + " UNWIND {<PH.CATEGORY_ID_LIST>} AS reqId"
         + " MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:reqId})"
         + " RETURN category.<PROP.ID> AS id, category.<PROP.NAME> AS name,"
-        + " category.<PROP.PARENT_CATEGORY_ID> AS parentCategoryId,"
-        + " coalesce(category.<PROP.ATTACHABLE>, true) AS attachable";
+        + " category.<PROP.PARENT_CATEGORY_ID> AS parentCategoryId";
   }
 
   public static String findHierarchyConflictInCategoryList() {

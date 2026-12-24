@@ -141,7 +141,7 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       CedarCategoryId ccRootId = CedarCategoryId.build(rootCategoryId);
       log.info("Root Category URL just generated:" + ccRootId.getId());
       rootCategory = proxies.category().createCategory(null, ccRootId, config.getRootCategoryName(),
-          config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId, false);
+          config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId);
       if (rootCategory == null) {
         throw new IllegalStateException("The root category could not be created");
       }
@@ -164,13 +164,11 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       String cdeCategoryId = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
       CedarCategoryId ccCdeId = CedarCategoryId.build(cdeCategoryId);
       cdeCategory = proxies.category().createCategory(rootCategory.getResourceId(), ccCdeId, cdeConfig.getName(),
-          cdeConfig.getDescription(), cdeConfig.getIdentifier(), userId, false);
+          cdeConfig.getDescription(), cdeConfig.getIdentifier(), userId);
       if (cdeCategory == null) {
         throw new IllegalStateException("The CDE root category could not be created");
       }
       log.info("CDE root category created, returned:" + cdeCategory);
-    } else if (cdeCategory.isAttachable()) {
-      proxies.category().updateCategoryById(cdeCategory.getResourceId(), java.util.Map.of(NodeProperty.ATTACHABLE, false), userId);
     }
     return cdeCategory;
   }
@@ -212,7 +210,7 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       log.info("caDSR root Category URL just generated:" + ccRootId.getId());
       caDSRRootCategory = proxies.category().createCategory(cdeRootCategory.getResourceId(), ccRootId,
           config.getCaDSRRootCategory().getName(), config.getCaDSRRootCategory().getDescription(),
-          config.getCaDSRRootCategory().getIdentifier(), cu.getResourceId(), true);
+          config.getCaDSRRootCategory().getIdentifier(), cu.getResourceId());
       if (caDSRRootCategory == null) {
         throw new IllegalStateException("The caDSR root category could not be created");
       }

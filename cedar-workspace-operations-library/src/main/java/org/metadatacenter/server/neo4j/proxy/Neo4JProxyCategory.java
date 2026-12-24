@@ -77,16 +77,9 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
 
   public @Nullable FolderServerCategory createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName,
                                              String categoryDescription, String categoryIdentifier, CedarUserId userId) {
-    return createCategory(parentCategoryId, newCategoryId, categoryName, categoryDescription, categoryIdentifier, userId,
-        parentCategoryId != null);
-  }
-
-  public @Nullable FolderServerCategory createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName,
-                                             String categoryDescription, String categoryIdentifier, CedarUserId userId,
-                                             boolean attachable) {
     String cypher = CypherQueryBuilderCategory.createCategory(parentCategoryId, userId);
     CypherParameters params = CypherParamBuilderCategory.createCategory(parentCategoryId, newCategoryId, categoryName, categoryDescription,
-        categoryIdentifier, userId, attachable);
+        categoryIdentifier, userId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeWriteGetOne(q, FolderServerCategory.class);
   }
@@ -139,7 +132,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     return executeReadGetLong(q);
   }
 
-  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, ?> updateFields, CedarUserId updatedBy) {
+  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields, CedarUserId updatedBy) {
     String cypher = CypherQueryBuilderGroup.updateCategoryById(updateFields);
     CypherParameters params = CypherParamBuilderCategory.updateCategoryById(categoryId, updateFields, updatedBy);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -147,7 +140,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
   }
 
   public VersionedResource<FolderServerCategory> updateCategoryById(CedarCategoryId categoryId,
-                                                                     Map<NodeProperty, ?> updateFields,
+                                                                     Map<NodeProperty, String> updateFields,
                                                                      CedarUserId updatedBy,
                                                                      RevisionPrecondition precondition) {
     return executeInWriteTransaction(tx -> {
@@ -280,15 +273,11 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
         return false;
       }
       for (Record row : metadataRows) {
-        boolean isRoot = row.get("parentCategoryId").isNull();
-        boolean attachable = !isRoot && row.get("attachable").asBoolean(true);
-        if (!attachable) {
-          String id = row.get("id").asString();
-          String name = row.get("name").asString("");
+        if (row.get("parentCategoryId").isNull()) {
           throw new CategoryHierarchyConflictException(
-              CategoryHierarchyConflictException.Reason.NOT_ATTACHABLE,
-              id, name, null, null,
-              "Category \"" + name + "\" only groups others and cannot be attached to artifacts");
+              CategoryHierarchyConflictException.Reason.ROOT_CATEGORY,
+              row.get("id").asString(), row.get("name").asString(""), null, null,
+              "The root category cannot be attached to artifacts");
         }
       }
 

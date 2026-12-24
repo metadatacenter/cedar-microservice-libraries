@@ -40,15 +40,9 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
 
   @Override
   public @Nullable FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier) {
-    return createCategory(parentId, name, description, identifier, true);
-  }
-
-  @Override
-  public @Nullable FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier,
-                                                       boolean attachable) {
     String cid = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
     CedarCategoryId categoryId = CedarCategoryId.build(cid);
-    return proxies.category().createCategory(parentId, categoryId, name, description, identifier, cu.getResourceId(), attachable);
+    return proxies.category().createCategory(parentId, categoryId, name, description, identifier, cu.getResourceId());
   }
 
   @Override
@@ -67,13 +61,13 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
   }
 
   @Override
-  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, ?> updateFields) {
+  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields) {
     return proxies.category().updateCategoryById(categoryId, updateFields, cu.getResourceId());
   }
 
   @Override
   public VersionedResource<FolderServerCategory> updateCategoryById(CedarCategoryId categoryId,
-                                                                     Map<NodeProperty, ?> updateFields,
+                                                                     Map<NodeProperty, String> updateFields,
                                                                      RevisionPrecondition precondition) {
     return proxies.category().updateCategoryById(categoryId, updateFields, cu.getResourceId(), precondition);
   }
@@ -165,7 +159,7 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
                                            Map<String, CategoryAuthority> direct) {
     CategoryAuthority own = direct.getOrDefault(extract.getId(), new CategoryAuthority(null, false));
     CategoryAuthority effective = new CategoryAuthority(CategoryRole.strongest(inherited, own.role()), own.owner());
-    CategoryAccessContext context = new CategoryAccessContext(extract.getParentCategoryId() == null, extract.isAttachable());
+    CategoryAccessContext context = new CategoryAccessContext(extract.getParentCategoryId() == null);
     extract.getCurrentUserPermissions().applyAccess(effective, CategoryCapabilityPolicy.evaluate(effective, context, cu));
     for (FolderServerCategoryExtractWithChildren child : extract.getChildren()) {
       applyCurrentUserPermissions(child, effective.highestSatisfiedRole(), direct);
@@ -177,7 +171,7 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
     if (category == null) {
       return false;
     }
-    CategoryAccessContext context = new CategoryAccessContext(category.getParentCategoryId() == null, category.isAttachable());
+    CategoryAccessContext context = new CategoryAccessContext(category.getParentCategoryId() == null);
     CategoryAuthority authority = proxies.categoryPermission().getCategoryAuthority(cu.getResourceId(), categoryId);
     return CategoryCapabilityPolicy.provides(authority, context, cu, CategoryCapability.DETACH_CATEGORY);
   }

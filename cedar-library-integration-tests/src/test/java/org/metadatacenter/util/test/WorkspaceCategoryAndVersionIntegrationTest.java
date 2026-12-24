@@ -778,40 +778,17 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
   }
 
   @Test
-  public void groupingAndRetiredCategoriesRefuseAttachWhilePreservingExistingAndDetach() {
-    CategoryServiceSession adminCategories = categoriesOf(adminContext);
-    FolderServerCategory grouping = adminCategories.createCategory(
-        rootCategoryId, "Grouping Root", "Only groups children", null, false);
-    Assertions.assertFalse(grouping.isAttachable());
-    Assertions.assertFalse(categoryPermissionsOf(adminContext).userHasCapability(
-        grouping.getResourceId(), CategoryCapability.ATTACH_CATEGORY));
-    Assertions.assertTrue(categoryPermissionsOf(adminContext).userHasCapability(
-        grouping.getResourceId(), CategoryCapability.DETACH_CATEGORY));
-
-    FolderServerCategory leaf = adminCategories.createCategory(
-        grouping.getResourceId(), "Grouping Leaf", "Attachable child", null, true);
-    Assertions.assertTrue(leaf.isAttachable());
-
+  public void theRootCategoryCannotBeAttached() {
+    CategoryServiceSession categories = categoriesOf(adminContext);
     CedarTemplateId templateId = CedarTemplateId.build(
-        createTemplateUnderUser1Home(newTemplate("Grouping Policy Template", "0.0.1")).getId());
+        createTemplateUnderUser1Home(newTemplate("Root Category Template", "0.0.1")).getId());
 
-    var groupingErr = Assertions.assertThrows(
+    var refusal = Assertions.assertThrows(
         org.metadatacenter.server.CategoryHierarchyConflictException.class,
-        () -> adminCategories.attachCategoryToArtifact(grouping.getResourceId(), templateId));
+        () -> categories.attachCategoryToArtifact(rootCategoryId, templateId));
     Assertions.assertEquals(
-        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.NOT_ATTACHABLE,
-        groupingErr.getReason());
-
-    Assertions.assertTrue(adminCategories.attachCategoryToArtifact(leaf.getResourceId(), templateId));
-    adminCategories.updateCategoryById(leaf.getResourceId(), Map.of(NodeProperty.ATTACHABLE, false));
-    Assertions.assertFalse(adminCategories.getCategoryById(leaf.getResourceId()).isAttachable());
-    Assertions.assertEquals(List.of(leaf.getResourceId()), adminCategories.getAttachedCategoryIds(templateId));
-
-    CedarTemplateId secondId = CedarTemplateId.build(
-        createTemplateUnderUser1Home(newTemplate("Retired Target Template", "0.0.1")).getId());
-    Assertions.assertThrows(org.metadatacenter.server.CategoryHierarchyConflictException.class,
-        () -> adminCategories.attachCategoryToArtifact(leaf.getResourceId(), secondId));
-    Assertions.assertTrue(adminCategories.detachCategoryFromArtifact(leaf.getResourceId(), templateId));
+        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ROOT_CATEGORY, refusal.getReason());
+    Assertions.assertEquals(List.of(), categories.getAttachedCategoryIds(templateId));
   }
 
   @Test
