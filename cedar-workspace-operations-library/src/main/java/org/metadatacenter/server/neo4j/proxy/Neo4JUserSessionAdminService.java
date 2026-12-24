@@ -127,16 +127,21 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       proxies.folder().createFolderAsChildOfId(newUsersFolder, rootFolderId, newUsersFolderId);
     }
 
+    FolderServerCategory rootCategory = ensureRootCategoryExists(userId, everybody);
+    ensureCdeRootCategoryExists(rootCategory, userId);
+  }
+
+  private FolderServerCategory ensureRootCategoryExists(CedarUserId userId, FolderServerGroup everybody) {
+    Neo4jConfig config = proxies.config;
     log.info("Looking for Root Category in Neo4j");
     FolderServerCategory rootCategory = proxies.category().getRootCategory();
     if (rootCategory == null) {
       log.info("Root Category not found, trying to create it");
       String rootCategoryId = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
-      CedarCategoryId ccRootId;
-      ccRootId = CedarCategoryId.build(rootCategoryId);
+      CedarCategoryId ccRootId = CedarCategoryId.build(rootCategoryId);
       log.info("Root Category URL just generated:" + ccRootId.getId());
       rootCategory = proxies.category().createCategory(null, ccRootId, config.getRootCategoryName(),
-          config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId);
+          config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId, false);
       if (rootCategory == null) {
         throw new IllegalStateException("The root category could not be created");
       }
@@ -146,6 +151,28 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
     }
     proxies.categoryPermission().ensureViewerRoleForGroup(
         rootCategory.getResourceId(), everybody.getResourceId());
+    return rootCategory;
+  }
+
+  private FolderServerCategory ensureCdeRootCategoryExists(FolderServerCategory rootCategory, CedarUserId userId) {
+    var cdeConfig = cedarConfig.getFolderStructureConfig().getCdeRootCategory();
+    FolderServerCategory cdeCategory = proxies.category().getCategoryByIdentifier(cdeConfig.getIdentifier());
+    if (cdeCategory == null) {
+      cdeCategory = proxies.category().getCategoryByParentAndName(rootCategory.getResourceId(), cdeConfig.getName());
+    }
+    if (cdeCategory == null) {
+      String cdeCategoryId = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
+      CedarCategoryId ccCdeId = CedarCategoryId.build(cdeCategoryId);
+      cdeCategory = proxies.category().createCategory(rootCategory.getResourceId(), ccCdeId, cdeConfig.getName(),
+          cdeConfig.getDescription(), cdeConfig.getIdentifier(), userId, false);
+      if (cdeCategory == null) {
+        throw new IllegalStateException("The CDE root category could not be created");
+      }
+      log.info("CDE root category created, returned:" + cdeCategory);
+    } else if (cdeCategory.isAttachable()) {
+      proxies.category().updateCategoryById(cdeCategory.getResourceId(), java.util.Map.of(NodeProperty.ATTACHABLE, false), userId);
+    }
+    return cdeCategory;
   }
 
   @Override
@@ -173,45 +200,30 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
     proxies.user().setHomeFolderId(caDSRAdmin.getResourceId(), currentUserHomeFolder.getId());
     proxies.folder().setOwner(currentUserHomeFolder.getResourceId(), caDSRAdmin.getResourceId());
 
-    // TODO: refactor this, present above as well
-    log.info("Looking for Root Category in Neo4j");
-    FolderServerCategory rootCategory = proxies.category().getRootCategory();
-    if (rootCategory == null) {
-      log.info("Root Category not found, trying to create it");
-      String rootCategoryId = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
-      CedarCategoryId ccRootId;
-      ccRootId = CedarCategoryId.build(rootCategoryId);
-      log.info("Root Category URL just generated:" + ccRootId.getId());
-      Neo4jConfig config = proxies.config;
-      CedarUserId userId = cu.getResourceId();
-      rootCategory = proxies.category().createCategory(null, ccRootId, config.getRootCategoryName(),
-          config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId);
-      if (rootCategory == null) {
-        throw new IllegalStateException("The root category could not be created");
-      }
-      log.info("Root Category created, returned:" + rootCategory);
-    } else {
-      log.info("Root Category found");
-    }
-    proxies.categoryPermission().ensureViewerRoleForGroup(
-        rootCategory.getResourceId(), everybody.getResourceId());
+    FolderServerCategory rootCategory = ensureRootCategoryExists(cu.getResourceId(), everybody);
+    FolderServerCategory cdeRootCategory = ensureCdeRootCategoryExists(rootCategory, cu.getResourceId());
 
     FolderStructureConfig config = cedarConfig.getFolderStructureConfig();
     FolderServerCategory caDSRRootCategory = proxies.category().getCategoryByIdentifier(config.getCaDSRRootCategory().getIdentifier());
     if (caDSRRootCategory == null) {
-      log.info("caDSR root Category not found, trying to create it");
+      log.info("caDSR root Category not found, trying to create it under CDE");
       String cadsrRootCategoryId = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
-      CedarCategoryId ccRootId;
-      ccRootId = CedarCategoryId.build(cadsrRootCategoryId);
+      CedarCategoryId ccRootId = CedarCategoryId.build(cadsrRootCategoryId);
       log.info("caDSR root Category URL just generated:" + ccRootId.getId());
-      caDSRRootCategory = proxies.category().createCategory(rootCategory.getResourceId(), ccRootId, config.getCaDSRRootCategory().getName(),
-          config.getCaDSRRootCategory().getDescription(), config.getCaDSRRootCategory().getIdentifier(), cu.getResourceId());
+      caDSRRootCategory = proxies.category().createCategory(cdeRootCategory.getResourceId(), ccRootId,
+          config.getCaDSRRootCategory().getName(), config.getCaDSRRootCategory().getDescription(),
+          config.getCaDSRRootCategory().getIdentifier(), cu.getResourceId(), true);
       if (caDSRRootCategory == null) {
         throw new IllegalStateException("The caDSR root category could not be created");
       }
-      log.info("caDSR root Category created, returned:" + rootCategory);
+      log.info("caDSR root Category created under CDE, returned:" + caDSRRootCategory);
     } else {
       log.info("caDSR root Category found");
+      if (rootCategory.getId().equals(caDSRRootCategory.getParentCategoryId())) {
+        log.info("Moving existing caDSR root category under CDE");
+        caDSRRootCategory = proxies.category().reparentCategory(
+            caDSRRootCategory.getResourceId(), cdeRootCategory.getResourceId());
+      }
     }
 
     proxies.categoryPermission().addCategoryRoleToUser(

@@ -29,6 +29,7 @@ public class FolderServerCategoryCurrentUserReport extends FolderServerCategory 
       FolderServerCategoryCurrentUserReport report =
           JsonMapper.TOLERANT_MAPPER.readValue(s, FolderServerCategoryCurrentUserReport.class);
       report.setRoot(category.getParentCategoryId() == null);
+      report.setAttachable(category.isAttachable());
       return report;
     } catch (IOException e) {
       throw new IllegalStateException("Error while converting the category to a current-user report", e);

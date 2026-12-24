@@ -220,7 +220,7 @@ public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
         " RETURN group";
   }
 
-  public static String updateCategoryById(Map<NodeProperty, String> updateFields) {
+  public static String updateCategoryById(Map<NodeProperty, ?> updateFields) {
     StringBuilder sb = new StringBuilder();
     sb.append(" MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:{<PH.ID>}})");
     sb.append(buildSetter("category", NodeProperty.LAST_UPDATED_BY));

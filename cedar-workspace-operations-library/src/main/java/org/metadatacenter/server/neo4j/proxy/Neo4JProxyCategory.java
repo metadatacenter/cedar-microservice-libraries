@@ -26,7 +26,12 @@ import org.metadatacenter.server.neo4j.parameter.CypherParameters;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedResource;
+import org.metadatacenter.server.CategoryHierarchyConflictException;
 import org.metadatacenter.server.CategoryNotEmptyException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.function.Predicate;
 import org.metadatacenter.util.json.JsonMapper;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Result;
@@ -72,9 +77,23 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
 
   public @Nullable FolderServerCategory createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName,
                                              String categoryDescription, String categoryIdentifier, CedarUserId userId) {
+    return createCategory(parentCategoryId, newCategoryId, categoryName, categoryDescription, categoryIdentifier, userId,
+        parentCategoryId != null);
+  }
+
+  public @Nullable FolderServerCategory createCategory(@Nullable CedarCategoryId parentCategoryId, CedarCategoryId newCategoryId, String categoryName,
+                                             String categoryDescription, String categoryIdentifier, CedarUserId userId,
+                                             boolean attachable) {
     String cypher = CypherQueryBuilderCategory.createCategory(parentCategoryId, userId);
     CypherParameters params = CypherParamBuilderCategory.createCategory(parentCategoryId, newCategoryId, categoryName, categoryDescription,
-        categoryIdentifier, userId);
+        categoryIdentifier, userId, attachable);
+    CypherQuery q = new CypherQueryWithParameters(cypher, params);
+    return executeWriteGetOne(q, FolderServerCategory.class);
+  }
+
+  public @Nullable FolderServerCategory reparentCategory(CedarCategoryId categoryId, CedarCategoryId newParentId) {
+    String cypher = CypherQueryBuilderCategory.reparentCategory();
+    CypherParameters params = CypherParamBuilderCategory.reparentCategory(categoryId, newParentId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeWriteGetOne(q, FolderServerCategory.class);
   }
@@ -120,7 +139,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     return executeReadGetLong(q);
   }
 
-  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields, CedarUserId updatedBy) {
+  public @Nullable FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, ?> updateFields, CedarUserId updatedBy) {
     String cypher = CypherQueryBuilderGroup.updateCategoryById(updateFields);
     CypherParameters params = CypherParamBuilderCategory.updateCategoryById(categoryId, updateFields, updatedBy);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
@@ -128,7 +147,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
   }
 
   public VersionedResource<FolderServerCategory> updateCategoryById(CedarCategoryId categoryId,
-                                                                     Map<NodeProperty, String> updateFields,
+                                                                     Map<NodeProperty, ?> updateFields,
                                                                      CedarUserId updatedBy,
                                                                      RevisionPrecondition precondition) {
     return executeInWriteTransaction(tx -> {
@@ -210,19 +229,135 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
   }
 
   public boolean attachCategoryToArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId) {
-    String cypher = CypherQueryBuilderCategory.attachCategoryToArtifact();
-    CypherParameters params = CypherParamBuilderCategory.categoryIdAndArtifactId(categoryId, artifactId);
-    CypherQuery q = new CypherQueryWithParameters(cypher, params);
-    initializeProjections();
-    return executeInWriteTransaction(tx -> {
-      VersionChainTransaction.lock(tx);
-      var category = runInTransactionGetOne(tx, q, FolderServerCategory.class);
-      if (category != null) VersionChainTransaction.enqueue(tx, artifactId.getId(), false);
-      return category != null;
-    }, "changing artifact categories and recording reindex work");
+    return attachCategoriesToArtifact(List.of(categoryId), artifactId, ignored -> true);
+  }
+
+  public boolean attachCategoryToArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId,
+                                          Predicate<CedarCategoryId> canDetachAncestor) {
+    return attachCategoriesToArtifact(List.of(categoryId), artifactId, canDetachAncestor);
   }
 
   public boolean attachCategoriesToArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId) {
+    return attachCategoriesToArtifact(categoryIds, artifactId, ignored -> true);
+  }
+
+  public boolean attachCategoriesToArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId,
+                                            Predicate<CedarCategoryId> canDetachAncestor) {
+    if (categoryIds == null || categoryIds.isEmpty()) {
+      return false;
+    }
+    Set<String> seen = new LinkedHashSet<>();
+    for (CedarCategoryId categoryId : categoryIds) {
+      String id = categoryId.getId();
+      if (!seen.add(id)) {
+        throw new CategoryHierarchyConflictException(
+            CategoryHierarchyConflictException.Reason.DUPLICATE_IN_REQUEST,
+            id, null, id, null,
+            "A category cannot be attached more than once to the same artifact");
+      }
+    }
+    List<String> requestedIds = new ArrayList<>(seen);
+    CypherParameters batchParams = CypherParamBuilderCategory.categoryIdsAndArtifactId(requestedIds, artifactId);
+    CypherQueryWithParameters metadataQuery = new CypherQueryWithParameters(
+        CypherQueryBuilderCategory.getCategoriesMetadataByIdsForArtifact(), batchParams);
+    CypherQueryWithParameters internalConflictQuery = new CypherQueryWithParameters(
+        CypherQueryBuilderCategory.findHierarchyConflictInCategoryList(), batchParams);
+    CypherQueryWithParameters alreadyAttachedQuery = new CypherQueryWithParameters(
+        CypherQueryBuilderCategory.findAlreadyAttachedCategories(), batchParams);
+    CypherQueryWithParameters attachedDescendantQuery = new CypherQueryWithParameters(
+        CypherQueryBuilderCategory.findAttachedDescendantsOfRequested(), batchParams);
+    CypherQueryWithParameters attachedAncestorsQuery = new CypherQueryWithParameters(
+        CypherQueryBuilderCategory.findAttachedAncestorsOfRequested(), batchParams);
+    CypherQueryWithParameters attachQuery = new CypherQueryWithParameters(
+        CypherQueryBuilderCategory.attachCategoriesToArtifact(), batchParams);
+
+    initializeProjections();
+    return executeInWriteTransaction(tx -> {
+      VersionChainTransaction.lock(tx);
+
+      List<Record> metadataRows = run(tx, metadataQuery).list();
+      if (metadataRows.size() != requestedIds.size()) {
+        return false;
+      }
+      for (Record row : metadataRows) {
+        boolean isRoot = row.get("parentCategoryId").isNull();
+        boolean attachable = !isRoot && row.get("attachable").asBoolean(true);
+        if (!attachable) {
+          String id = row.get("id").asString();
+          String name = row.get("name").asString("");
+          throw new CategoryHierarchyConflictException(
+              CategoryHierarchyConflictException.Reason.NOT_ATTACHABLE,
+              id, name, null, null,
+              "Category \"" + name + "\" only groups others and cannot be attached to artifacts");
+        }
+      }
+
+      Result internalConflict = run(tx, internalConflictQuery);
+      if (internalConflict.hasNext()) {
+        Record row = internalConflict.next();
+        String ancId = row.get("ancestorId").asString();
+        String ancName = row.get("ancestorName").asString("");
+        String descId = row.get("descendantId").asString();
+        String descName = row.get("descendantName").asString("");
+        throw new CategoryHierarchyConflictException(
+            CategoryHierarchyConflictException.Reason.HIERARCHY_CONFLICT_IN_REQUEST,
+            ancId, ancName, descId, descName,
+            "Cannot attach both \"" + ancName + "\" and its subcategory \"" + descName + "\" to the same artifact");
+      }
+
+      Result alreadyAttached = run(tx, alreadyAttachedQuery);
+      if (alreadyAttached.hasNext()) {
+        Record row = alreadyAttached.next();
+        String id = row.get("id").asString();
+        String name = row.get("name").asString("");
+        throw new CategoryHierarchyConflictException(
+            CategoryHierarchyConflictException.Reason.ALREADY_ATTACHED,
+            id, name, id, name,
+            "Category \"" + name + "\" is already attached to this artifact");
+      }
+
+      Result attachedDescendant = run(tx, attachedDescendantQuery);
+      if (attachedDescendant.hasNext()) {
+        Record row = attachedDescendant.next();
+        String reqId = row.get("reqId").asString();
+        String reqName = row.get("reqName").asString("");
+        String existingId = row.get("existingId").asString();
+        String existingName = row.get("existingName").asString("");
+        throw new CategoryHierarchyConflictException(
+            CategoryHierarchyConflictException.Reason.ANCESTOR_OF_ATTACHED,
+            reqId, reqName, existingId, existingName,
+            "Cannot attach \"" + reqName + "\" because its subcategory \"" + existingName + "\" is already attached to this artifact");
+      }
+
+      List<Record> attachedAncestors = run(tx, attachedAncestorsQuery).list();
+      if (!attachedAncestors.isEmpty()) {
+        List<String> ancestorIdsToDetach = new ArrayList<>();
+        for (Record row : attachedAncestors) {
+          String ancId = row.get("ancestorId").asString();
+          String ancName = row.get("ancestorName").asString("");
+          if (!canDetachAncestor.test(CedarCategoryId.build(ancId))) {
+            throw new CategoryHierarchyConflictException(
+                CategoryHierarchyConflictException.Reason.DETACH_PERMISSION_REQUIRED,
+                ancId, ancName, ancId, ancName,
+                "Cannot replace \"" + ancName + "\" without permission to remove it from this artifact");
+          }
+          ancestorIdsToDetach.add(ancId);
+        }
+        CypherParameters detachParams = CypherParamBuilderCategory.categoryIdsAndArtifactId(ancestorIdsToDetach, artifactId);
+        run(tx, new CypherQueryWithParameters(CypherQueryBuilderCategory.detachCategoriesFromArtifactByIds(), detachParams)).consume();
+      }
+
+      Result result = run(tx, attachQuery);
+      if (!result.hasNext()) {
+        return false;
+      }
+      boolean attached = result.next().get("attachedCount").asLong() == requestedIds.size();
+      if (attached) VersionChainTransaction.enqueue(tx, artifactId.getId(), false);
+      return attached;
+    }, "attaching categories to artifact");
+  }
+
+  public boolean restoreCategoriesOnArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId) {
     List<String> distinctCategoryIds = categoryIds.stream()
         .map(CedarCategoryId::getId)
         .distinct()
@@ -243,7 +378,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
       boolean attached = result.next().get("attachedCount").asLong() == distinctCategoryIds.size();
       if (attached) VersionChainTransaction.enqueue(tx, artifactId.getId(), false);
       return attached;
-    }, "attaching categories to artifact");
+    }, "restoring categories on artifact");
   }
 
   public boolean detachCategoryFromArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId) {

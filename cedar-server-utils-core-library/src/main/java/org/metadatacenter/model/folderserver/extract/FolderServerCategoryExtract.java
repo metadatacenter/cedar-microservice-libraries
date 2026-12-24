@@ -13,6 +13,7 @@ public class FolderServerCategoryExtract {
   protected CedarResourceType resourceType;
   protected NameDescriptionIdentifierGroup nameDescriptionIdentifierGroup;
   protected @Nullable String parentCategoryId;
+  protected boolean attachable = true;
 
   @SuppressWarnings("NullAway.Init")
   public FolderServerCategoryExtract() {
@@ -27,6 +28,7 @@ public class FolderServerCategoryExtract {
     c.setDescription(category.getDescription());
     c.setIdentifier(category.getIdentifier());
     c.setParentCategoryId(category.getParentCategoryId());
+    c.setAttachable(category.isAttachable());
     return c;
   }
 
@@ -36,6 +38,16 @@ public class FolderServerCategoryExtract {
 
   public void setParentCategoryId(@Nullable String parentCategoryId) {
     this.parentCategoryId = parentCategoryId;
+  }
+
+  @JsonProperty(NodeProperty.Label.ATTACHABLE)
+  public boolean isAttachable() {
+    return parentCategoryId != null && attachable;
+  }
+
+  @JsonProperty(NodeProperty.Label.ATTACHABLE)
+  public void setAttachable(boolean attachable) {
+    this.attachable = attachable;
   }
 
   @JsonProperty(NodeProperty.Label.ID)

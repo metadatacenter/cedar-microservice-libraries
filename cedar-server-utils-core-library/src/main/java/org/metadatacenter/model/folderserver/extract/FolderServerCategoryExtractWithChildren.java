@@ -27,6 +27,7 @@ public class FolderServerCategoryExtractWithChildren extends FolderServerCategor
     c.setDescription(category.getDescription());
     c.setIdentifier(category.getIdentifier());
     c.setParentCategoryId(category.getParentCategoryId());
+    c.setAttachable(category.isAttachable());
     return c;
   }
 

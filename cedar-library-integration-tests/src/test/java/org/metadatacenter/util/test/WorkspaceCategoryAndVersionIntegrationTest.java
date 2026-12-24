@@ -652,20 +652,20 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
   public void aDraftStaysInTheCategoriesOfItsSource() {
     FolderServiceSession folders = foldersOf(user1Context);
     CategoryServiceSession categories = categoriesOf(user1Context);
-    FolderServerCategory parent = createCategoryAsUser1(rootCategoryId, "Draft Tags Parent");
-    FolderServerCategory child = createCategoryAsUser1(parent.getResourceId(), "Draft Tags Child");
+    FolderServerCategory first = createCategoryAsUser1(rootCategoryId, "Draft Tags First");
+    FolderServerCategory second = createCategoryAsUser1(rootCategoryId, "Draft Tags Second");
     FolderServerArtifact source = createTemplateUnderUser1Home(newTemplate("Tagged Draft Source", "1.0.0"));
     CedarTemplateId sourceId = CedarTemplateId.build(source.getId());
     Assertions.assertTrue(categories.attachCategoriesToArtifact(
-        List.of(parent.getResourceId(), child.getResourceId()), sourceId));
+        List.of(first.getResourceId(), second.getResourceId()), sourceId));
     Assertions.assertNotNull(folders.updateArtifactById(sourceId, CedarResourceType.TEMPLATE, publication("1.0.0")));
 
     FolderServerArtifact draft = folders.createDraftWithCleanup(draftOf(source, "2.0.0"), user1HomeId, false, null);
 
     CedarTemplateId draftId = CedarTemplateId.build(draft.getId());
-    Assertions.assertEquals(Set.of(parent.getId(), child.getId()), attachedIds(categories, draftId));
-    Assertions.assertTrue(categories.detachCategoryFromArtifact(child.getResourceId(), draftId));
-    Assertions.assertEquals(Set.of(parent.getId(), child.getId()), attachedIds(categories, sourceId),
+    Assertions.assertEquals(Set.of(first.getId(), second.getId()), attachedIds(categories, draftId));
+    Assertions.assertTrue(categories.detachCategoryFromArtifact(second.getResourceId(), draftId));
+    Assertions.assertEquals(Set.of(first.getId(), second.getId()), attachedIds(categories, sourceId),
         "untagging the draft must leave the published version as it was");
   }
 
@@ -775,6 +775,70 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
     CedarTemplateId missing = CedarTemplateId.build(cedarConfig.getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.TEMPLATE));
     Assertions.assertEquals(List.of(), categories.getAttachedCategoryPaths(missing));
     Assertions.assertNull(categories.getArtifactMaterializedCategories(missing));
+  }
+
+  @Test
+  public void groupingAndRetiredCategoriesRefuseAttachWhilePreservingExistingAndDetach() {
+    CategoryServiceSession adminCategories = categoriesOf(adminContext);
+    FolderServerCategory grouping = adminCategories.createCategory(
+        rootCategoryId, "Grouping Root", "Only groups children", null, false);
+    Assertions.assertFalse(grouping.isAttachable());
+    Assertions.assertFalse(categoryPermissionsOf(adminContext).userHasCapability(
+        grouping.getResourceId(), CategoryCapability.ATTACH_CATEGORY));
+    Assertions.assertTrue(categoryPermissionsOf(adminContext).userHasCapability(
+        grouping.getResourceId(), CategoryCapability.DETACH_CATEGORY));
+
+    FolderServerCategory leaf = adminCategories.createCategory(
+        grouping.getResourceId(), "Grouping Leaf", "Attachable child", null, true);
+    Assertions.assertTrue(leaf.isAttachable());
+
+    CedarTemplateId templateId = CedarTemplateId.build(
+        createTemplateUnderUser1Home(newTemplate("Grouping Policy Template", "0.0.1")).getId());
+
+    var groupingErr = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> adminCategories.attachCategoryToArtifact(grouping.getResourceId(), templateId));
+    Assertions.assertEquals(
+        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.NOT_ATTACHABLE,
+        groupingErr.getReason());
+
+    Assertions.assertTrue(adminCategories.attachCategoryToArtifact(leaf.getResourceId(), templateId));
+    adminCategories.updateCategoryById(leaf.getResourceId(), Map.of(NodeProperty.ATTACHABLE, false));
+    Assertions.assertFalse(adminCategories.getCategoryById(leaf.getResourceId()).isAttachable());
+    Assertions.assertEquals(List.of(leaf.getResourceId()), adminCategories.getAttachedCategoryIds(templateId));
+
+    CedarTemplateId secondId = CedarTemplateId.build(
+        createTemplateUnderUser1Home(newTemplate("Retired Target Template", "0.0.1")).getId());
+    Assertions.assertThrows(org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> adminCategories.attachCategoryToArtifact(leaf.getResourceId(), secondId));
+    Assertions.assertTrue(adminCategories.detachCategoryFromArtifact(leaf.getResourceId(), templateId));
+  }
+
+  @Test
+  public void attachingChildReplacesParentAndRejectsAncestorOrDuplicate() {
+    FolderServerCategory parent = createCategoryAsUser1(rootCategoryId, "NonOverlap Parent");
+    FolderServerCategory child = createCategoryAsUser1(parent.getResourceId(), "NonOverlap Child");
+    CedarTemplateId templateId = CedarTemplateId.build(
+        createTemplateUnderUser1Home(newTemplate("NonOverlap Template", "0.0.1")).getId());
+    CategoryServiceSession categories = categoriesOf(user1Context);
+
+    Assertions.assertTrue(categories.attachCategoryToArtifact(parent.getResourceId(), templateId));
+    Assertions.assertTrue(categories.attachCategoryToArtifact(child.getResourceId(), templateId));
+    Assertions.assertEquals(List.of(child.getResourceId()), categories.getAttachedCategoryIds(templateId));
+
+    var dupErr = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> categories.attachCategoryToArtifact(child.getResourceId(), templateId));
+    Assertions.assertEquals(
+        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ALREADY_ATTACHED,
+        dupErr.getReason());
+
+    var ancErr = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        () -> categories.attachCategoryToArtifact(parent.getResourceId(), templateId));
+    Assertions.assertEquals(
+        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ANCESTOR_OF_ATTACHED,
+        ancErr.getReason());
   }
 
 }
