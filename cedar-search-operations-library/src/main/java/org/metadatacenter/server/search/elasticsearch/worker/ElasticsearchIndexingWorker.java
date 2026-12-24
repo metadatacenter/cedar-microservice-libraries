@@ -43,6 +43,13 @@ public class ElasticsearchIndexingWorker {
 
   private static final Logger log = LoggerFactory.getLogger(ElasticsearchIndexingWorker.class);
 
+  /**
+   * About the most one bulk request carries, unless one document is larger. OpenSearch holds a whole request
+   * in its heap, and refuses one that would take it past its limit. A thousand large documents came to 45 MB,
+   * which a 512 MB heap could not take.
+   */
+  static final long MAX_BULK_BYTES = 5L * 1024 * 1024;
+
   private final RestHighLevelClient client;
   private final String indexName;
   private final String documentType;
@@ -326,12 +333,20 @@ public class ElasticsearchIndexingWorker {
         if (ir.getCid() != null) {
           indexRequest.id(ir.getCid());
         }
+        if (bulkRequest.numberOfActions() > 0
+            && bulkRequest.estimatedSizeInBytes() + indexRequest.source().length() > MAX_BULK_BYTES) {
+          sendBatch(bulkRequest, createOnly);
+          bulkRequest = new BulkRequest();
+        }
         bulkRequest.add(indexRequest);
       } catch (JsonProcessingException e) {
         throw new CedarProcessingException("Error while serializing indexing document", e);
       }
     }
+    sendBatch(bulkRequest, createOnly);
+  }
 
+  private void sendBatch(BulkRequest bulkRequest, boolean createOnly) throws CedarProcessingException {
     try {
       BulkResponse bulkResponse = client.bulk(bulkRequest, RequestOptions.DEFAULT);
       if (bulkResponse.hasFailures()) {

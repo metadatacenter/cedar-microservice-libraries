@@ -24,6 +24,7 @@ import org.opensearch.index.reindex.DeleteByQueryRequest;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -68,6 +70,58 @@ class ElasticsearchIndexingWorkerTest {
     ArgumentCaptor<BulkRequest> request = ArgumentCaptor.forClass(BulkRequest.class);
     verify(client).bulk(request.capture(), any(RequestOptions.class));
     assertEquals(2, request.getValue().numberOfActions());
+  }
+
+  @Test
+  void aBatchOfLargeDocumentsIsSentInOrderAsSeveralBoundedRequests() throws Exception {
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(mock(BulkResponse.class));
+    var documents = IntStream.range(0, 10).mapToObj(i -> documentOfBytes("resource-" + i, 2 * 1024 * 1024)).toList();
+
+    worker.addRebuildBatch(documents);
+
+    var sent = sentBulkRequests(5);
+    for (BulkRequest request : sent) {
+      assertTrue(request.estimatedSizeInBytes() <= ElasticsearchIndexingWorker.MAX_BULK_BYTES);
+      assertTrue(request.requests().stream().allMatch(item -> item.opType() == DocWriteRequest.OpType.CREATE));
+    }
+    assertEquals(documents.stream().map(IndexingDocumentDocument::getCid).toList(),
+        sent.stream().flatMap(request -> request.requests().stream()).map(DocWriteRequest::id).toList());
+  }
+
+  @Test
+  void aDocumentLargerThanTheLimitIsSentOnItsOwn() throws Exception {
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(mock(BulkResponse.class));
+
+    worker.addBatch(List.of(new IndexingDocumentDocument("before"),
+        documentOfBytes("large", (int) ElasticsearchIndexingWorker.MAX_BULK_BYTES + 1),
+        new IndexingDocumentDocument("after")));
+
+    assertEquals(List.of(List.of("before"), List.of("large"), List.of("after")), sentBulkRequests(3).stream()
+        .map(request -> request.requests().stream().map(DocWriteRequest::id).toList()).toList());
+  }
+
+  @Test
+  void aFailedRequestStopsTheRestOfTheBatch() throws Exception {
+    BulkResponse refused = mock(BulkResponse.class);
+    when(refused.hasFailures()).thenReturn(true);
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(refused);
+
+    assertThrows(CedarProcessingException.class, () -> worker.addBatch(IntStream.range(0, 4)
+        .mapToObj(i -> documentOfBytes("resource-" + i, 3 * 1024 * 1024)).toList()));
+
+    sentBulkRequests(1);
+  }
+
+  private static IndexingDocumentDocument documentOfBytes(String id, int bytes) {
+    var document = new IndexingDocumentDocument(id);
+    document.setSummaryText("x".repeat(bytes));
+    return document;
+  }
+
+  private List<BulkRequest> sentBulkRequests(int count) throws IOException {
+    ArgumentCaptor<BulkRequest> request = ArgumentCaptor.forClass(BulkRequest.class);
+    verify(client, times(count)).bulk(request.capture(), any(RequestOptions.class));
+    return request.getAllValues();
   }
 
   @Test
