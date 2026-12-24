@@ -26,12 +26,11 @@ import org.metadatacenter.server.neo4j.parameter.CypherParameters;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedResource;
-import org.metadatacenter.server.CategoryHierarchyConflictException;
+import org.metadatacenter.server.CategoryAttachmentException;
 import org.metadatacenter.server.CategoryNotEmptyException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.function.Predicate;
 import org.metadatacenter.util.json.JsonMapper;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Result;
@@ -222,20 +221,10 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
   }
 
   public boolean attachCategoryToArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId) {
-    return attachCategoriesToArtifact(List.of(categoryId), artifactId, ignored -> true);
-  }
-
-  public boolean attachCategoryToArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId,
-                                          Predicate<CedarCategoryId> canDetachAncestor) {
-    return attachCategoriesToArtifact(List.of(categoryId), artifactId, canDetachAncestor);
+    return attachCategoriesToArtifact(List.of(categoryId), artifactId);
   }
 
   public boolean attachCategoriesToArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId) {
-    return attachCategoriesToArtifact(categoryIds, artifactId, ignored -> true);
-  }
-
-  public boolean attachCategoriesToArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId,
-                                            Predicate<CedarCategoryId> canDetachAncestor) {
     if (categoryIds == null || categoryIds.isEmpty()) {
       return false;
     }
@@ -243,9 +232,7 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     for (CedarCategoryId categoryId : categoryIds) {
       String id = categoryId.getId();
       if (!seen.add(id)) {
-        throw new CategoryHierarchyConflictException(
-            CategoryHierarchyConflictException.Reason.DUPLICATE_IN_REQUEST,
-            id, null, id, null,
+        throw new CategoryAttachmentException(CategoryAttachmentException.Reason.DUPLICATE_IN_REQUEST, id,
             "A category cannot be attached more than once to the same artifact");
       }
     }
@@ -253,14 +240,8 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
     CypherParameters batchParams = CypherParamBuilderCategory.categoryIdsAndArtifactId(requestedIds, artifactId);
     CypherQueryWithParameters metadataQuery = new CypherQueryWithParameters(
         CypherQueryBuilderCategory.getCategoriesMetadataByIdsForArtifact(), batchParams);
-    CypherQueryWithParameters internalConflictQuery = new CypherQueryWithParameters(
-        CypherQueryBuilderCategory.findHierarchyConflictInCategoryList(), batchParams);
     CypherQueryWithParameters alreadyAttachedQuery = new CypherQueryWithParameters(
         CypherQueryBuilderCategory.findAlreadyAttachedCategories(), batchParams);
-    CypherQueryWithParameters attachedDescendantQuery = new CypherQueryWithParameters(
-        CypherQueryBuilderCategory.findAttachedDescendantsOfRequested(), batchParams);
-    CypherQueryWithParameters attachedAncestorsQuery = new CypherQueryWithParameters(
-        CypherQueryBuilderCategory.findAttachedAncestorsOfRequested(), batchParams);
     CypherQueryWithParameters attachQuery = new CypherQueryWithParameters(
         CypherQueryBuilderCategory.attachCategoriesToArtifact(), batchParams);
 
@@ -274,66 +255,17 @@ public class Neo4JProxyCategory extends AbstractNeo4JProxy {
       }
       for (Record row : metadataRows) {
         if (row.get("parentCategoryId").isNull()) {
-          throw new CategoryHierarchyConflictException(
-              CategoryHierarchyConflictException.Reason.ROOT_CATEGORY,
-              row.get("id").asString(), row.get("name").asString(""), null, null,
-              "The root category cannot be attached to artifacts");
+          throw new CategoryAttachmentException(CategoryAttachmentException.Reason.ROOT_CATEGORY,
+              row.get("id").asString(), "The root category cannot be attached to artifacts");
         }
-      }
-
-      Result internalConflict = run(tx, internalConflictQuery);
-      if (internalConflict.hasNext()) {
-        Record row = internalConflict.next();
-        String ancId = row.get("ancestorId").asString();
-        String ancName = row.get("ancestorName").asString("");
-        String descId = row.get("descendantId").asString();
-        String descName = row.get("descendantName").asString("");
-        throw new CategoryHierarchyConflictException(
-            CategoryHierarchyConflictException.Reason.HIERARCHY_CONFLICT_IN_REQUEST,
-            ancId, ancName, descId, descName,
-            "Cannot attach both \"" + ancName + "\" and its subcategory \"" + descName + "\" to the same artifact");
       }
 
       Result alreadyAttached = run(tx, alreadyAttachedQuery);
       if (alreadyAttached.hasNext()) {
         Record row = alreadyAttached.next();
-        String id = row.get("id").asString();
-        String name = row.get("name").asString("");
-        throw new CategoryHierarchyConflictException(
-            CategoryHierarchyConflictException.Reason.ALREADY_ATTACHED,
-            id, name, id, name,
-            "Category \"" + name + "\" is already attached to this artifact");
-      }
-
-      Result attachedDescendant = run(tx, attachedDescendantQuery);
-      if (attachedDescendant.hasNext()) {
-        Record row = attachedDescendant.next();
-        String reqId = row.get("reqId").asString();
-        String reqName = row.get("reqName").asString("");
-        String existingId = row.get("existingId").asString();
-        String existingName = row.get("existingName").asString("");
-        throw new CategoryHierarchyConflictException(
-            CategoryHierarchyConflictException.Reason.ANCESTOR_OF_ATTACHED,
-            reqId, reqName, existingId, existingName,
-            "Cannot attach \"" + reqName + "\" because its subcategory \"" + existingName + "\" is already attached to this artifact");
-      }
-
-      List<Record> attachedAncestors = run(tx, attachedAncestorsQuery).list();
-      if (!attachedAncestors.isEmpty()) {
-        List<String> ancestorIdsToDetach = new ArrayList<>();
-        for (Record row : attachedAncestors) {
-          String ancId = row.get("ancestorId").asString();
-          String ancName = row.get("ancestorName").asString("");
-          if (!canDetachAncestor.test(CedarCategoryId.build(ancId))) {
-            throw new CategoryHierarchyConflictException(
-                CategoryHierarchyConflictException.Reason.DETACH_PERMISSION_REQUIRED,
-                ancId, ancName, ancId, ancName,
-                "Cannot replace \"" + ancName + "\" without permission to remove it from this artifact");
-          }
-          ancestorIdsToDetach.add(ancId);
-        }
-        CypherParameters detachParams = CypherParamBuilderCategory.categoryIdsAndArtifactId(ancestorIdsToDetach, artifactId);
-        run(tx, new CypherQueryWithParameters(CypherQueryBuilderCategory.detachCategoriesFromArtifactByIds(), detachParams)).consume();
+        throw new CategoryAttachmentException(CategoryAttachmentException.Reason.ALREADY_ATTACHED,
+            row.get("id").asString(),
+            "Category \"" + row.get("name").asString("") + "\" is already attached to this artifact");
       }
 
       Result result = run(tx, attachQuery);

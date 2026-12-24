@@ -784,38 +784,74 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
         createTemplateUnderUser1Home(newTemplate("Root Category Template", "0.0.1")).getId());
 
     var refusal = Assertions.assertThrows(
-        org.metadatacenter.server.CategoryHierarchyConflictException.class,
+        org.metadatacenter.server.CategoryAttachmentException.class,
         () -> categories.attachCategoryToArtifact(rootCategoryId, templateId));
     Assertions.assertEquals(
-        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ROOT_CATEGORY, refusal.getReason());
+        org.metadatacenter.server.CategoryAttachmentException.Reason.ROOT_CATEGORY, refusal.getReason());
     Assertions.assertEquals(List.of(), categories.getAttachedCategoryIds(templateId));
   }
 
+  /** A category and one beneath it are separate choices, whichever is attached first. */
   @Test
-  public void attachingChildReplacesParentAndRejectsAncestorOrDuplicate() {
-    FolderServerCategory parent = createCategoryAsUser1(rootCategoryId, "NonOverlap Parent");
-    FolderServerCategory child = createCategoryAsUser1(parent.getResourceId(), "NonOverlap Child");
+  public void aCategoryAndItsSubcategoryCanBothBeAttached() {
+    FolderServerCategory parent = createCategoryAsUser1(rootCategoryId, "Nested Parent");
+    FolderServerCategory child = createCategoryAsUser1(parent.getResourceId(), "Nested Child");
     CedarTemplateId templateId = CedarTemplateId.build(
-        createTemplateUnderUser1Home(newTemplate("NonOverlap Template", "0.0.1")).getId());
+        createTemplateUnderUser1Home(newTemplate("Nested Categories Template", "0.0.1")).getId());
     CategoryServiceSession categories = categoriesOf(user1Context);
+    Set<CedarCategoryId> both = Set.of(parent.getResourceId(), child.getResourceId());
 
     Assertions.assertTrue(categories.attachCategoryToArtifact(parent.getResourceId(), templateId));
     Assertions.assertTrue(categories.attachCategoryToArtifact(child.getResourceId(), templateId));
+    Assertions.assertEquals(both, Set.copyOf(categories.getAttachedCategoryIds(templateId)));
+
+    // Each is reported by its own path, though one path contains the other.
+    List<List<String>> paths = categories.getAttachedCategoryPaths(templateId).stream()
+        .map(path -> path.stream().map(FolderServerCategoryExtract::getId).toList())
+        .toList();
+    Assertions.assertEquals(2, paths.size());
+    Assertions.assertEquals(Set.of(List.of(rootCategoryId.getId(), parent.getId()),
+        List.of(rootCategoryId.getId(), parent.getId(), child.getId())), Set.copyOf(paths));
+    Assertions.assertEquals(Set.of(rootCategoryId.getId(), parent.getId(), child.getId()),
+        categories.getArtifactMaterializedCategories(templateId).getCategoryIds());
+
+    // Removing one leaves the other, and the parent can be attached above the child.
+    Assertions.assertTrue(categories.detachCategoryFromArtifact(parent.getResourceId(), templateId));
     Assertions.assertEquals(List.of(child.getResourceId()), categories.getAttachedCategoryIds(templateId));
+    Assertions.assertTrue(categories.attachCategoryToArtifact(parent.getResourceId(), templateId));
+    Assertions.assertEquals(both, Set.copyOf(categories.getAttachedCategoryIds(templateId)));
 
-    var dupErr = Assertions.assertThrows(
-        org.metadatacenter.server.CategoryHierarchyConflictException.class,
-        () -> categories.attachCategoryToArtifact(child.getResourceId(), templateId));
-    Assertions.assertEquals(
-        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ALREADY_ATTACHED,
-        dupErr.getReason());
+    // One request can attach both.
+    Assertions.assertTrue(categories.detachCategoryFromArtifact(parent.getResourceId(), templateId));
+    Assertions.assertTrue(categories.detachCategoryFromArtifact(child.getResourceId(), templateId));
+    Assertions.assertTrue(categories.attachCategoriesToArtifact(
+        List.of(parent.getResourceId(), child.getResourceId()), templateId));
+    Assertions.assertEquals(both, Set.copyOf(categories.getAttachedCategoryIds(templateId)));
+  }
 
-    var ancErr = Assertions.assertThrows(
-        org.metadatacenter.server.CategoryHierarchyConflictException.class,
-        () -> categories.attachCategoryToArtifact(parent.getResourceId(), templateId));
+  @Test
+  public void attachingACategoryTwiceIsRefused() {
+    FolderServerCategory category = createCategoryAsUser1(rootCategoryId, "Attached Twice");
+    CedarTemplateId templateId = CedarTemplateId.build(
+        createTemplateUnderUser1Home(newTemplate("Attached Twice Template", "0.0.1")).getId());
+    CategoryServiceSession categories = categoriesOf(user1Context);
+
+    var repeated = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryAttachmentException.class,
+        () -> categories.attachCategoriesToArtifact(
+            List.of(category.getResourceId(), category.getResourceId()), templateId));
     Assertions.assertEquals(
-        org.metadatacenter.server.CategoryHierarchyConflictException.Reason.ANCESTOR_OF_ATTACHED,
-        ancErr.getReason());
+        org.metadatacenter.server.CategoryAttachmentException.Reason.DUPLICATE_IN_REQUEST, repeated.getReason());
+    Assertions.assertEquals(List.of(), categories.getAttachedCategoryIds(templateId));
+
+    Assertions.assertTrue(categories.attachCategoryToArtifact(category.getResourceId(), templateId));
+    var again = Assertions.assertThrows(
+        org.metadatacenter.server.CategoryAttachmentException.class,
+        () -> categories.attachCategoryToArtifact(category.getResourceId(), templateId));
+    Assertions.assertEquals(
+        org.metadatacenter.server.CategoryAttachmentException.Reason.ALREADY_ATTACHED, again.getReason());
+    Assertions.assertEquals(category.getId(), again.getCategoryId());
+    Assertions.assertEquals(List.of(category.getResourceId()), categories.getAttachedCategoryIds(templateId));
   }
 
 }

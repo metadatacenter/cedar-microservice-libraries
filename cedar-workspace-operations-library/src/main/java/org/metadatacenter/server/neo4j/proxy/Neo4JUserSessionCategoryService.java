@@ -17,7 +17,6 @@ import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.permission.category.CategoryAccessContext;
 import org.metadatacenter.server.security.model.permission.category.CategoryAuthority;
-import org.metadatacenter.server.security.model.permission.category.CategoryCapability;
 import org.metadatacenter.server.security.model.permission.category.CategoryCapabilityPolicy;
 import org.metadatacenter.server.security.model.permission.category.CategoryRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
@@ -166,24 +165,14 @@ public class Neo4JUserSessionCategoryService extends AbstractNeo4JUserSession im
     }
   }
 
-  private boolean canCurrentUserDetach(CedarCategoryId categoryId) {
-    FolderServerCategory category = proxies.category().getCategoryById(categoryId);
-    if (category == null) {
-      return false;
-    }
-    CategoryAccessContext context = new CategoryAccessContext(category.getParentCategoryId() == null);
-    CategoryAuthority authority = proxies.categoryPermission().getCategoryAuthority(cu.getResourceId(), categoryId);
-    return CategoryCapabilityPolicy.provides(authority, context, cu, CategoryCapability.DETACH_CATEGORY);
-  }
-
   @Override
   public boolean attachCategoryToArtifact(CedarCategoryId categoryId, CedarArtifactId artifactId) {
-    return proxies.category().attachCategoryToArtifact(categoryId, artifactId, this::canCurrentUserDetach);
+    return proxies.category().attachCategoryToArtifact(categoryId, artifactId);
   }
 
   @Override
   public boolean attachCategoriesToArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId) {
-    return proxies.category().attachCategoriesToArtifact(categoryIds, artifactId, this::canCurrentUserDetach);
+    return proxies.category().attachCategoriesToArtifact(categoryIds, artifactId);
   }
 
   @Override
