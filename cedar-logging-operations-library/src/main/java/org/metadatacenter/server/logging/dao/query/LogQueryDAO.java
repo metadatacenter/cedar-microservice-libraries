@@ -110,7 +110,7 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
     boolean truncated = rows.size() >= built.limit();
     String nextCursor = null;
     if (built.keysetPageable() && truncated && !rows.isEmpty()) {
-      Map<String, Object> last = rows.get(rows.size() - 1);
+      Map<String, Object> last = rows.getLast();
       Object ts = last.get(built.table().timeColumn());
       Object id = last.get("_id");
       if (ts instanceof String iso && id instanceof Number n) {
@@ -493,19 +493,13 @@ public class LogQueryDAO extends AbstractDAO<ApplicationRequestLog> {
     if (o == null) {
       return null;
     }
-    if (o instanceof java.sql.Date d) {
-      return d.toString();
-    }
-    if (o instanceof BigInteger b) {
-      return b.longValue();
-    }
-    if (o instanceof BigDecimal b) {
-      return b.stripTrailingZeros().scale() <= 0 ? (Object) b.longValue() : (Object) b.doubleValue();
-    }
-    if (o instanceof byte[] b) {
-      return new String(b, StandardCharsets.UTF_8);
-    }
-    return o;
+    return switch (o) {
+      case java.sql.Date d -> d.toString();
+      case BigInteger b -> b.longValue();
+      case BigDecimal b -> b.stripTrailingZeros().scale() <= 0 ? (Object) b.longValue() : (Object) b.doubleValue();
+      case byte[] b -> new String(b, StandardCharsets.UTF_8);
+      default -> o;
+    };
   }
 
   private static long num(Object o) {

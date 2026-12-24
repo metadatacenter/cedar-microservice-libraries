@@ -54,7 +54,7 @@ public abstract class NodeListUtil {
     }
 
     boolean isOpenImplicitly = pathInfo != null && !pathInfo.isEmpty()
-        && Boolean.TRUE.equals(pathInfo.get(pathInfo.size() - 1).getIsOpenImplicitly());
+        && Boolean.TRUE.equals(pathInfo.getLast().getIsOpenImplicitly());
 
     for (FolderServerResourceExtract resourceExtract : resources) {
       TrustedByUtil.decorateWithTrustedBy(resourceExtract, pathInfo, cedarConfig.getTrustedFolders().getFoldersMap());

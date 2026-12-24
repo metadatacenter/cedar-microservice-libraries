@@ -361,7 +361,7 @@ public class TemplateInstanceContentExtractor {
 
   private FieldValue generateFieldValue(JsonNode fieldNode, List<String> fieldPath) {
     FieldValue fieldValue = new FieldValue();
-    fieldValue.setFieldKey(fieldPath.get(fieldPath.size() - 1));
+    fieldValue.setFieldKey(fieldPath.getLast());
     fieldValue.setFieldPath(fieldPath);
 
     // Regular value

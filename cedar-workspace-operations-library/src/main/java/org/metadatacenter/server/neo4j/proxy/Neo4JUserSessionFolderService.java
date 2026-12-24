@@ -171,7 +171,7 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   private @Nullable String getParentPathString(List<? extends FileSystemResource> path) {
     List<FileSystemResource> p = new ArrayList<>(path);
     if (path.size() > 0) {
-      p.remove(p.size() - 1);
+      p.removeLast();
     } else {
       return null;
     }

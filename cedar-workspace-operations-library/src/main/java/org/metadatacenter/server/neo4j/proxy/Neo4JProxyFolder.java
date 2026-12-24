@@ -193,7 +193,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
   @Nullable FolderServerFolder findFolderByPath(String path) {
     List<FolderServerFolder> folderPath = findFolderPathByPath(path);
     if (folderPath != null && folderPath.size() > 0) {
-      return folderPath.get(folderPath.size() - 1);
+      return folderPath.getLast();
     }
     return null;
   }
