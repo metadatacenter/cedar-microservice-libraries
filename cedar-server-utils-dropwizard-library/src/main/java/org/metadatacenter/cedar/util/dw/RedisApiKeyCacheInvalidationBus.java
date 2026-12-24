@@ -1,5 +1,6 @@
 package org.metadatacenter.cedar.util.dw;
 
+import org.jspecify.annotations.Nullable;
 import org.metadatacenter.config.CacheServerConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,9 +36,9 @@ public final class RedisApiKeyCacheInvalidationBus implements AutoCloseable {
   private final String instanceId = UUID.randomUUID().toString();
   private final JedisPool publishPool;
   private final AtomicBoolean closed = new AtomicBoolean(false);
-  private volatile JedisPubSub activePubSub;
-  private volatile Jedis subscriberJedis;
-  private Thread subscriberThread;
+  private volatile @Nullable JedisPubSub activePubSub;
+  private volatile @Nullable Jedis subscriberJedis;
+  private @Nullable Thread subscriberThread;
 
   public RedisApiKeyCacheInvalidationBus(CacheServerConnection connection, Runnable onRemoteInvalidation) {
     this(connection.getHost(), connection.getPort(), onRemoteInvalidation);
@@ -58,9 +59,10 @@ public final class RedisApiKeyCacheInvalidationBus implements AutoCloseable {
     if (closed.get() || subscriberThread != null) {
       return;
     }
-    subscriberThread = new Thread(this::subscribeLoop, "cedar-apikey-cache-invalidation");
-    subscriberThread.setDaemon(true);
-    subscriberThread.start();
+    Thread thread = new Thread(this::subscribeLoop, "cedar-apikey-cache-invalidation");
+    thread.setDaemon(true);
+    subscriberThread = thread;
+    thread.start();
   }
 
   public void publishInvalidation() {
@@ -121,14 +123,16 @@ public final class RedisApiKeyCacheInvalidationBus implements AutoCloseable {
     if (pubSub != null && pubSub.isSubscribed()) {
       try {
         pubSub.unsubscribe();
-      } catch (Exception ignored) {
+      } catch (Exception e) {
+        log.debug("Could not unsubscribe while closing the invalidation bus: {}", e.getMessage());
       }
     }
     Jedis sub = subscriberJedis;
     if (sub != null) {
       try {
         sub.close();
-      } catch (Exception ignored) {
+      } catch (Exception e) {
+        log.debug("Could not close the subscriber connection while closing the invalidation bus: {}", e.getMessage());
       }
     }
     Thread t = subscriberThread;
@@ -137,7 +141,8 @@ public final class RedisApiKeyCacheInvalidationBus implements AutoCloseable {
     }
     try {
       publishPool.close();
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      log.debug("Could not close the publisher pool while closing the invalidation bus: {}", e.getMessage());
     }
   }
 }

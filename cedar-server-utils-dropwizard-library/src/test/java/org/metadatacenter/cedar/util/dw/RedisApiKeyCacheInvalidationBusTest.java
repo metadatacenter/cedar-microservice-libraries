@@ -1,8 +1,10 @@
 package org.metadatacenter.cedar.util.dw;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import redis.clients.jedis.Jedis;
 
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -12,12 +14,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+@Tag("integration")
 class RedisApiKeyCacheInvalidationBusTest {
 
   @Test
   void failsOpenWhenRedisIsUnavailable() throws Exception {
     int unusedPort;
-    try (ServerSocket socket = new ServerSocket(0)) {
+    try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       unusedPort = socket.getLocalPort();
     }
     AtomicInteger received = new AtomicInteger();
