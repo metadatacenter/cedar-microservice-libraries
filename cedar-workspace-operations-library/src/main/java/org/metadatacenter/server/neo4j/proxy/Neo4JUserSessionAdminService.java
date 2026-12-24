@@ -223,6 +223,9 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
         log.info("Moving existing caDSR root category under CDE");
         caDSRRootCategory = proxies.category().reparentCategory(
             caDSRRootCategory.getResourceId(), cdeRootCategory.getResourceId());
+        if (caDSRRootCategory == null) {
+          throw new IllegalStateException("The caDSR root category could not be moved under CDE");
+        }
       }
     }
 
