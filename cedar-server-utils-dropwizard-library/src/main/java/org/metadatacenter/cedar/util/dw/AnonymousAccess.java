@@ -17,7 +17,8 @@ import java.lang.annotation.Target;
  *
  * <p>Apply it to the method that asks for the anonymous context, which may be a resource method or a helper
  * shared by several of them. Whatever a caller can reach through it must expose only what the deployment is
- * willing to publish, and must not spend a credential the deployment holds.
+ * willing to publish. A method that spends a credential the deployment holds first calls
+ * {@link CedarMicroserviceResource#chargeAnonymousAllowance(String)}, which bounds what all callers together spend.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

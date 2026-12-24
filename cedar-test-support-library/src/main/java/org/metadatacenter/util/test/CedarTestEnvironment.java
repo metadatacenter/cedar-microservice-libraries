@@ -39,6 +39,7 @@ public final class CedarTestEnvironment {
 
     // Quota integration tests supply their own isolated Redis; ordinary suites stay backend-free.
     put(env, CEDAR_RATE_LIMIT_MODE, "off");
+    put(env, CEDAR_RATE_LIMIT_ANONYMOUS_MODE, "off");
     put(env, CEDAR_HOST, "metadatacenter.orgx");
     put(env, CEDAR_KEYCLOAK_ALLOW_INSECURE_TLS, "false");
 

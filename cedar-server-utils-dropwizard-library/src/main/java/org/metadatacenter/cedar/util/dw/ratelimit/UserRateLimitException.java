@@ -11,8 +11,9 @@ public final class UserRateLimitException extends WebApplicationException {
         .header("Retry-After", retryAfterSeconds)
         .header("Cache-Control", "no-store")
         .errorKey(status == 429 ? CedarErrorKey.RATE_LIMIT_EXCEEDED : CedarErrorKey.RATE_LIMIT_UNAVAILABLE)
-        .message(status == 429 ? "User request allowance exceeded. Retry later."
-            : "Request admission is temporarily unavailable. Retry later.")
+        .message(status != 429 ? "Request admission is temporarily unavailable. Retry later."
+            : policy.equals("anonymous") ? "The allowance all anonymous callers share is used up. Retry later."
+            : "User request allowance exceeded. Retry later.")
         .parameter("policy", policy)
         .parameter("retryAfterSeconds", retryAfterSeconds).build());
   }

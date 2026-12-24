@@ -236,7 +236,8 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     // artifact rather than the shared library every service loads.
     environment.jersey().register(new CedarServerReportResource(cedarConfig, getServerName(), getClass()));
     environment.jersey().register(new CedarHealthCheckResource(cedarConfig, environment.healthChecks()));
-    if (!cedarConfig.getRateLimits().getMode().equals("off")) {
+    if (!cedarConfig.getRateLimits().getMode().equals("off")
+        || !cedarConfig.getRateLimits().getAnonymous().getMode().equals("off")) {
       var quotaStore = new org.metadatacenter.cedar.util.dw.ratelimit.RedisUserQuotaStore(
           cedarConfig.getRateLimits(), cedarConfig.getCacheConfig().getPersistent().getConnection());
       environment.lifecycle().manage(new io.dropwizard.lifecycle.Managed() {
