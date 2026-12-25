@@ -13,6 +13,8 @@ import org.metadatacenter.server.FolderServiceSession;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -123,6 +125,27 @@ class ArtifactCopyOperationsTest {
     assertEquals(Boolean.TRUE, constraint.isLatestDraftVersion());
     assertEquals(Boolean.FALSE, constraint.isLatestPublishedVersion());
     assertEquals(oldId.getId(), constraint.getDerivedFrom().getId());
+  }
+
+  /** The elements a copied template includes are read from the document its registration commits. */
+  @Test
+  void aCopyIsRegisteredWithTheDocumentItWasGiven() throws Exception {
+    FolderServiceSession folderSession = mock(FolderServiceSession.class);
+    CedarTemplateId oldId = CedarTemplateId.build("template-old");
+    CedarTemplateId newId = CedarTemplateId.build("template-new");
+    CedarFolderId folderId = CedarFolderId.build("target-folder");
+    var source = new org.metadatacenter.model.folderserver.basic.FolderServerTemplate();
+    source.setId(oldId.getId());
+    when(folderSession.findFolderById(folderId)).thenReturn(folder(folderId));
+    when(folderSession.findArtifactById(oldId)).thenReturn(source);
+    when(folderSession.createResourceWithCleanup(any(FolderServerArtifact.class), eq(folderId), eq("job"), isNull(),
+        eq("{\"a\":1}"))).thenAnswer(invocation -> invocation.getArgument(0));
+
+    FolderServerArtifact copy = ArtifactCopyOperations.registerCopy(folderSession, oldId, newId, folderId,
+        CedarResourceType.TEMPLATE, "copy", "description", null, null, null, "job", null, "{\"a\":1}");
+
+    assertEquals(newId.getId(), copy.getId());
+    verify(folderSession).setDerivedFrom(newId, oldId);
   }
 
   private static FolderServerFolder folder(CedarFolderId folderId) {

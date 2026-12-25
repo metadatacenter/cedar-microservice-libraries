@@ -146,6 +146,12 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
 
   FolderServerArtifact createDraftAsChildOfId(FolderServerArtifact draft, CedarFolderId parentId,
       boolean propagateSharing, String jobId, @Nullable ArtifactCreationProvenance stated) {
+    return createDraftAsChildOfId(draft, parentId, propagateSharing, jobId, stated, null);
+  }
+
+  FolderServerArtifact createDraftAsChildOfId(FolderServerArtifact draft, CedarFolderId parentId,
+      boolean propagateSharing, String jobId, @Nullable ArtifactCreationProvenance stated,
+      @Nullable String projectionContent) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       VersionChainTransaction.lock(tx);
@@ -171,6 +177,7 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
               + "SET d.everybodyPermission=s.everybodyPermission",args).consume();
         }
         VersionChainTransaction.reconcile(tx,created.getId());
+        if (projectionContent != null) VersionChainTransaction.enqueueContent(tx, created.getId(), projectionContent);
         ArtifactCreateCleanupOutbox.registered(tx, jobId);
       }
       return created;

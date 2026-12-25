@@ -113,8 +113,17 @@ public interface FolderServiceSession {
     return createDraftWithCleanup(draft, parentId, propagateSharing, jobId, null);
   }
 
+  default FolderServerArtifact createDraftWithCleanup(FolderServerArtifact draft, CedarFolderId parentId,
+                                                      boolean propagateSharing, String jobId,
+                                                      @Nullable ArtifactCreationProvenance stated) {
+    return createDraftWithCleanup(draft, parentId, propagateSharing, jobId, stated, null);
+  }
+
+  /** As above, with the draft's document given for the projection the registration commits. */
   FolderServerArtifact createDraftWithCleanup(FolderServerArtifact draft, CedarFolderId parentId,
-                                               boolean propagateSharing, String jobId, ArtifactCreationProvenance stated);
+                                              boolean propagateSharing, String jobId,
+                                              @Nullable ArtifactCreationProvenance stated,
+                                              @Nullable String projectionContent);
 
   default FolderServerArtifact createInstanceCloneWithCleanup(FolderServerArtifact clone, CedarArtifactId sourceId,
                                                               CedarFolderId parentId, CedarUserId owner, String jobId) {

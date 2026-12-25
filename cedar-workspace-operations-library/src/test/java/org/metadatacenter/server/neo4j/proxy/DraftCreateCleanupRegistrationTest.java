@@ -102,6 +102,24 @@ class DraftCreateCleanupRegistrationTest {
     }
   }
 
+  /** What the draft includes is read from its document, which has to survive a failure after the commit. */
+  @Test
+  void aDraftCommitsItsDocumentWithItsProjection() {
+    try (var outbox = outbox()) {
+      String job = outbox.prepare(CedarResourceType.TEMPLATE, "create-draft");
+      outbox.created(job, "draft", "\"3\"");
+
+      assertNotNull(new Repository().createDraftAsChildOfId(draft(), FOLDER, false, job, null, "{\"a\":1}"));
+
+      try (var session = database.session()) {
+        assertEquals(Map.of("draft", "{\"a\":1}", "published", "none"), session.run(
+            "MATCH (j:CedarVersionProjection) RETURN j.resourceId AS id, coalesce(j.content, 'none') AS content")
+            .stream().collect(java.util.stream.Collectors.toMap(r -> r.get("id").asString(), r -> r.get("content").asString())),
+            "only the draft has a new document");
+      }
+    }
+  }
+
   /**
    * A draft's document whose compensating delete has begun, or whose job was parked for inspection,
    * may no longer register: a registered node would point at a document that is being removed, or at

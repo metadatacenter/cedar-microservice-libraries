@@ -78,6 +78,19 @@ public final class ArtifactCopyOperations {
       CedarArtifactId newId, CedarFolderId targetFolderId, CedarResourceType resourceType, String name,
       @Nullable String description, @Nullable String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
       @Nullable CedarUserId ownerOverride, @Nullable String cleanupJobId, @Nullable ArtifactCreationProvenance stated) throws CedarException {
+    return registerCopy(folderSession, oldId, newId, targetFolderId, resourceType, name, description, identifier,
+        instanceTemplateOverride, ownerOverride, cleanupJobId, stated, null);
+  }
+
+  /**
+   * As above, with the stored copy given for the projection its registration commits. It is not used for
+   * an instance clone, which includes nothing.
+   */
+  public static FolderServerArtifact registerCopy(FolderServiceSession folderSession, CedarArtifactId oldId,
+      CedarArtifactId newId, CedarFolderId targetFolderId, CedarResourceType resourceType, String name,
+      @Nullable String description, @Nullable String identifier, @Nullable CedarTemplateId instanceTemplateOverride,
+      @Nullable CedarUserId ownerOverride, @Nullable String cleanupJobId, @Nullable ArtifactCreationProvenance stated,
+      @Nullable String projectionContent) throws CedarException {
     if (CedarResourceTypeUtil.isNotValidForRestCall(resourceType)) {
       throw new CedarProcessingException("You passed an illegal resourceType:'" + resourceType.getValue() +
           "'. The allowed values are:" + CedarResourceTypeUtil.getValidResourceTypesForRestCalls()).badRequest()
@@ -119,7 +132,8 @@ public final class ArtifactCopyOperations {
     FolderServerArtifact createdResource = cleanupJobId == null
         ? (ownerOverride == null ? folderSession.createResourceAsChildOfId(newResource, targetFolderId)
             : folderSession.createInstanceCloneAsChildOfId(newResource, oldId, targetFolderId, ownerOverride))
-        : (ownerOverride == null ? folderSession.createResourceWithCleanup(newResource, targetFolderId, cleanupJobId, stated)
+        : (ownerOverride == null ? folderSession.createResourceWithCleanup(newResource, targetFolderId, cleanupJobId, stated,
+                projectionContent)
             : folderSession.createInstanceCloneWithCleanup(newResource, oldId, targetFolderId, ownerOverride, cleanupJobId,
                 stated));
     if (createdResource == null) {

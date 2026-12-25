@@ -114,6 +114,20 @@ public class SearchWorkCommittedWithGraphChangeIntegrationTest {
   }
 
   @Test
+  public void linkingACopyToItsSourceKeepsTheDocumentItWasRegisteredWith() {
+    CedarArtifactId source = registered("Copied from, with content");
+    FolderServerTemplate copy = template("Copied to, with content");
+    try (var cleanup = new ArtifactCreateCleanupOutbox(cedarConfig)) {
+      String cleanupJob = cleanup.prepare(CedarResourceType.TEMPLATE, "copy");
+      cleanup.created(cleanupJob, copy.getId(), "\"1\"");
+      Assertions.assertNotNull(folders.createResourceWithCleanup(copy, home, cleanupJob, null, "{\"a\":1}"));
+    }
+
+    Assertions.assertTrue(folders.setDerivedFrom(CedarArtifactId.build(copy.getId(), CedarResourceType.TEMPLATE), source));
+    Assertions.assertEquals("{\"a\":1}", onlyJob(copy.getId()).get("content").asString());
+  }
+
+  @Test
   public void everyFolderChangeCommitsTheWriteAddedToIt() {
     String marker = UUID.randomUUID().toString();
     CedarFolderId id = newFolderId();

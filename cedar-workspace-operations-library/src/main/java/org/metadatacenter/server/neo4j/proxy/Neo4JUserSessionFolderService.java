@@ -84,9 +84,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   @Override
   public FolderServerArtifact createDraftWithCleanup(FolderServerArtifact draft, CedarFolderId parentId,
-                                                     boolean sharing, String jobId, ArtifactCreationProvenance stated) {
+                                                     boolean sharing, String jobId,
+                                                     @Nullable ArtifactCreationProvenance stated,
+                                                     @Nullable String projectionContent) {
     draft.setCreatedByTotal(cu.getResourceId());
-    return proxies.artifact().createDraftAsChildOfId(draft, parentId, sharing, jobId, stated);
+    return proxies.artifact().createDraftAsChildOfId(draft, parentId, sharing, jobId, stated, projectionContent);
   }
 
   @Override
