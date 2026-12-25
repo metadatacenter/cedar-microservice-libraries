@@ -32,6 +32,7 @@ import org.metadatacenter.server.search.elasticsearch.service.ElasticsearchServi
 import org.metadatacenter.server.search.elasticsearch.service.NodeIndexingService;
 import org.metadatacenter.server.search.elasticsearch.service.NodeSearchingService;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
+import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker.PermissionPatch;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
@@ -176,10 +177,12 @@ class SearchIndexLifecycleTest {
 
     ObjectNode patch = JsonMapper.STRICT_MAPPER.createObjectNode();
     patch.putArray("groups").add("g-1|viewer");
-    assertTrue(worker.updatePermissionProjection(patch, T1));
+    assertTrue(worker.updatePermissionProjection(new PermissionPatch(patch, worker.versionOf(T1)), T1));
     assertEquals("g-1|viewer", openSearch.index("cedar-search-a").documents.get(T1).path("groups").get(0).asText());
-    assertFalse(worker.updatePermissionProjection(patch, T1 + "-missing"), "a missing document must be rebuilt whole");
-    assertEquals(Set.of(T1 + "-missing"), worker.updatePermissionProjections(Map.of(T2, patch, T1 + "-missing", patch)));
+    PermissionPatch removedMeanwhile = new PermissionPatch(patch, worker.versionOf(T1));
+    assertFalse(worker.updatePermissionProjection(removedMeanwhile, T1 + "-missing"), "a missing document must be rebuilt whole");
+    assertEquals(Set.of(T1 + "-missing"), worker.updatePermissionProjections(Map.of(
+        T2, new PermissionPatch(patch, worker.versionOf(T2)), T1 + "-missing", removedMeanwhile)));
     assertEquals(Set.of(), worker.updatePermissionProjections(Map.of()));
 
     assertEquals(2, worker.removeAllFromIndex(CedarTemplateId.build(T2)), "the document and its legacy copy");
@@ -259,7 +262,8 @@ class SearchIndexLifecycleTest {
     try (var data = mockStatic(CedarDataServices.class)) {
       data.when(CedarDataServices::getInstance).thenReturn(services);
       IndexRebuildRegistry.begin(rebuilding);
-      indexing.updatePermissionProjections(List.of(granted(T1), granted(T2), granted(T3)));
+      assertEquals(Set.of(), indexing.updatePermissionProjections(
+          List.of(granted(indexing, T1), granted(indexing, T2), granted(indexing, T3))));
       assertEquals(Set.of(T1, T2, T3), IndexRebuildRegistry.liveTouched(), "the rebuild must write none of them back");
       IndexRebuildRegistry.end(rebuilding);
     }
@@ -301,10 +305,10 @@ class SearchIndexLifecycleTest {
     try (var data = mockStatic(CedarDataServices.class)) {
       data.when(CedarDataServices::getInstance).thenReturn(services);
       IndexRebuildRegistry.begin(rebuilding);
-      indexing.updatePermissionProjections(List.of(granted(T1), granted(T2)));
+      indexing.updatePermissionProjections(List.of(granted(indexing, T1), granted(indexing, T2)));
       FolderServerTemplate single = new FolderServerTemplate();
       single.setId(T3);
-      indexing.updatePermissionProjection(single, grants(T3), null, null);
+      indexing.updatePermissionProjection(single, grants(T3), null, null, indexing.documentState(T3));
       IndexRebuildRegistry.end(rebuilding);
     }
 
@@ -338,10 +342,10 @@ class SearchIndexLifecycleTest {
     try (var data = mockStatic(CedarDataServices.class)) {
       data.when(CedarDataServices::getInstance).thenReturn(services);
       IndexRebuildRegistry.begin(rebuilding);
-      indexing.updatePermissionProjections(List.of(granted(T1), granted(T2)));
+      indexing.updatePermissionProjections(List.of(granted(indexing, T1), granted(indexing, T2)));
       FolderServerTemplate single = new FolderServerTemplate();
       single.setId(T3);
-      indexing.updatePermissionProjection(single, grants(T3), null, null);
+      indexing.updatePermissionProjection(single, grants(T3), null, null, indexing.documentState(T3));
       IndexRebuildRegistry.end(rebuilding);
     }
 
@@ -375,7 +379,7 @@ class SearchIndexLifecycleTest {
       for (String id : List.of(T1, T2)) {
         FolderServerTemplate template = new FolderServerTemplate();
         template.setId(id);
-        indexing.updatePermissionProjection(template, grants(id), null, null);
+        assertFalse(indexing.updatePermissionProjection(template, grants(id), null, null, indexing.documentState(id)));
       }
       assertEquals(Set.of(T1, T2), IndexRebuildRegistry.liveTouched(), "the rebuild must write neither back");
       IndexRebuildRegistry.end(rebuilding);
@@ -440,8 +444,7 @@ class SearchIndexLifecycleTest {
     IndexingProgress progress = spy(new IndexingProgress());
     // The save lands after the rebuild has created its index and before it writes anything there.
     doAnswer(call -> {
-      ElasticsearchServiceFactory.getInstance(config).nodeIndexingService()
-          .indexDocument(folder(F2, "Second, renamed"), grants(F2), null, null);
+      save(services, folder(F2, "Second, renamed"));
       return call.callRealMethod();
     }).when(progress).setTotalByType(any());
 
@@ -477,8 +480,7 @@ class SearchIndexLifecycleTest {
       if (after.isEmpty()) return List.of(folder(F1, "First"));
       if (after.equals(F1)) {
         assertTrue(IndexRebuildRegistry.inProgressIndex().isPresent(), "mirroring starts before enumeration");
-        ElasticsearchServiceFactory.getInstance(config).nodeIndexingService()
-            .indexDocument(folder(created, "Created during scan"), grants(created), null, null);
+        save(services, folder(created, "Created during scan"));
         return List.of(folder(F2, "Second"));
       }
       return List.of();
@@ -503,7 +505,7 @@ class SearchIndexLifecycleTest {
     doAnswer(call -> {
       if (changed.compareAndSet(false, true)) {
         var live = ElasticsearchServiceFactory.getInstance(config).nodeIndexingService();
-        live.indexDocument(folder(F1, "Renamed while batch was building"), grants(F1), null, null);
+        save(services, folder(F1, "Renamed while batch was building"));
         live.removeDocumentFromIndex(org.metadatacenter.id.CedarFolderId.build(F2));
       }
       return call.callRealMethod();
@@ -534,14 +536,13 @@ class SearchIndexLifecycleTest {
           FolderServerResourceExtract.fromNode(folder(F2, "New parent")),
           FolderServerResourceExtract.fromNode(moved)));
       var revoked = new CedarNodeMaterializedPermissions(moved.getResourceId(), NodeSharePermission.NONE);
-      ElasticsearchServiceFactory.getInstance(config).nodeIndexingService()
-          .updatePermissionProjection(moved, revoked, null, null);
+      var live = ElasticsearchServiceFactory.getInstance(config).nodeIndexingService();
+      live.updatePermissionProjection(moved, revoked, null, null, live.documentState(F1));
       return call.callRealMethod();
     }).when(progress).advance(CedarResourceType.FOLDER);
     try (var data = mockStatic(CedarDataServices.class)) {
       data.when(CedarDataServices::getInstance).thenReturn(services);
-      ElasticsearchServiceFactory.getInstance(config).nodeIndexingService()
-          .indexDocument(folder(F1, "First"), grants(F1), null, null);
+      save(services, folder(F1, "First"));
       new RegenerateSearchIndexTask(config).regenerateSearchIndex(true, null, progress);
     }
     var documents = openSearch.index(openSearch.indexNames().iterator().next()).documents;
@@ -704,12 +705,20 @@ class SearchIndexLifecycleTest {
     return document;
   }
 
-  private static NodeIndexingService.PermissionProjection granted(String id) {
+  /** Stores a folder in the graph and then indexes it, as a request that creates or renames one does. */
+  private void save(CedarDataServices services, FolderServerFolder folder) throws CedarProcessingException {
+    FolderServiceSession folders = services.getFolderServiceSession(null);
+    org.mockito.Mockito.doReturn(folder).when(folders).findResourceById(folder.getResourceId());
+    ElasticsearchServiceFactory.getInstance(config).nodeIndexingService().indexDocument(folder, null);
+  }
+
+  private static NodeIndexingService.PermissionProjection granted(NodeIndexingService indexing, String id)
+      throws CedarProcessingException {
     FolderServerTemplate template = new FolderServerTemplate();
     template.setId(id);
     ObjectNode patch = JsonMapper.STRICT_MAPPER.createObjectNode();
     patch.putArray("groups").add(VIEWER_GRANT);
-    return new NodeIndexingService.PermissionProjection(template, grants(id), null, null, patch);
+    return new NodeIndexingService.PermissionProjection(template, grants(id), null, null, patch, indexing.documentState(id));
   }
 
   private static CedarNodeMaterializedPermissions grants(String id) {
@@ -747,6 +756,8 @@ class SearchIndexLifecycleTest {
         .limit(call.<Integer>getArgument(1)).toList());
     when(folders.findAllNodesCount()).thenReturn((long) graph.size());
     ResourcePermissionServiceSession permissions = mock(ResourcePermissionServiceSession.class);
+    when(permissions.getResourceMaterializedPermission(any(CedarFilesystemResourceId.class)))
+        .thenAnswer(call -> grants(call.<CedarFilesystemResourceId>getArgument(0).getId()));
     when(permissions.getResourceMaterializedPermission(any(FileSystemResource.class)))
         .thenAnswer(call -> grants(call.<FileSystemResource>getArgument(0).getId()));
     when(permissions.getResourceMaterializedPermissions(any())).thenAnswer(call -> {

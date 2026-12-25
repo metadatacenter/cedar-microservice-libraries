@@ -23,6 +23,7 @@ import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.jsonld.LinkedDataUtil;
 import org.metadatacenter.server.neo4j.cypher.sort.QuerySortOptions;
 import org.metadatacenter.server.search.elasticsearch.service.NodeIndexingService;
+import org.metadatacenter.server.search.permission.SearchPermissionEnqueueService;
 import org.metadatacenter.server.service.UserService;
 import org.metadatacenter.server.url.MicroserviceUrlUtil;
 import org.metadatacenter.util.ModelUtil;
@@ -45,7 +46,6 @@ import java.util.Map;
 
 import static org.metadatacenter.model.ModelNodeNames.SCHEMA_IS_BASED_ON;
 import static org.metadatacenter.model.ModelNodeNames.SCHEMA_ORG_IDENTIFIER;
-import org.jspecify.annotations.Nullable;
 
 public class CloneInstancesExecutorService implements AutoCloseable {
 
@@ -132,7 +132,8 @@ public class CloneInstancesExecutorService implements AutoCloseable {
             newFolder.setDescription("Automatically created folder");
 
             FolderServerFolder newTargetFolder = folderSession.createFolderAsChildOfId(newFolder,
-                homeFolder.getResourceId(), newTargetFolderId, ownerUser);
+                homeFolder.getResourceId(), newTargetFolderId, ownerUser,
+                SearchPermissionEnqueueService.projectionEvent(newTargetFolderId));
             mutated = true;
             indexClonedInstancesFolder(newTargetFolder);
             for (FolderServerResourceExtract instanceExtract : entry.getValue()) {
@@ -177,15 +178,30 @@ public class CloneInstancesExecutorService implements AutoCloseable {
 
   /**
    * Every other folder is indexed when it is created. Without this one the cloned instances are
-   * searchable and the folder holding them is not. A failure leaves the folder out of search and
-   * does not abandon the clones still to be made: the graph holds the folder either way, and an
-   * index rebuild restores its document.
+   * searchable and the folder holding them is not. A failure does not abandon the clones still to be
+   * made: the folder was created with an event that indexes it once the index answers again.
    */
   protected void indexClonedInstancesFolder(FolderServerFolder folder) {
     try {
       nodeIndexingService.indexDocument(folder, cedarRequestContext);
-    } catch (CedarProcessingException e) {
-      log.error("The folder created for cloned instances could not be indexed:" + folder.getId(), e);
+    } catch (Exception e) {
+      log.warn("The folder created for cloned instances is not searchable yet: {}: {}", folder.getId(), e.toString());
+    }
+  }
+
+  /**
+   * Indexes a clone at once, and then retires the projection its registration committed. A clone that
+   * cannot be indexed now is still a complete clone: its projection stays, and the resource server
+   * writes it out.
+   */
+  private void indexClone(FolderServerArtifact clone) {
+    CedarArtifactId id = CedarUntypedArtifactId.build(clone.getId());
+    try {
+      nodeIndexingService.indexDocument(clone, cedarRequestContext);
+      nodeIndexingService.removeIfDeleted(clone, cedarRequestContext);
+      folderSession.retireRegistrationProjection(id);
+    } catch (Exception e) {
+      log.warn("The cloned instance is not searchable yet: {}: {}", id.getId(), e.toString());
     }
   }
 
@@ -305,7 +321,7 @@ public class CloneInstancesExecutorService implements AutoCloseable {
         }
         if (templateProxyResponse.getEntity() != null) {
           // index the artifact that has been created
-          ArtifactCopyOperations.indexCreatedArtifact(nodeIndexingService, folderServerCreatedResource, c);
+          indexClone(folderServerCreatedResource);
           URI location = CedarUrlUtil.getLocationURI(templateProxyResponse);
           return Response.created(location).entity(templateProxyResponse.getEntity().getContent()).build();
         } else {

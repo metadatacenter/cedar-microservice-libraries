@@ -41,8 +41,8 @@ class SearchPermissionExecutorServiceTest {
     FileSystemResource resource = mock(FileSystemResource.class);
     when(resource.getType()).thenReturn(CedarResourceType.TEMPLATE);
     when(folders.findResourceById(cedarResourceId)).thenReturn(resource);
-    doThrow(new CedarProcessingException("OpenSearch is unavailable")).doNothing()
-        .when(indexing).updatePermissionProjection(any(), any(), any(), any());
+    doThrow(new CedarProcessingException("OpenSearch is unavailable")).doReturn(false)
+        .when(indexing).updatePermissionProjection(any(), any(), any(), any(), any());
 
     SearchPermissionExecutorService service = new SearchPermissionExecutorService(
         mock(IndexUtils.class), searching, indexing, folders,
@@ -57,8 +57,8 @@ class SearchPermissionExecutorServiceTest {
     assertDoesNotThrow(() -> service.handleEvent(new SearchPermissionQueueEvent(
         resourceId, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED)));
     verify(indexing, never()).removeDocumentFromIndex(cedarResourceId);
-    verify(indexing, times(2)).updatePermissionProjection(any(), any(), any(), any());
-    verify(indexing, never()).indexDocument(any(), any(), any(), any());
+    verify(indexing, times(2)).updatePermissionProjection(any(), any(), any(), any(), any());
+    verify(indexing, never()).indexDocument(any(), any());
   }
 
   @Test
@@ -116,7 +116,7 @@ class SearchPermissionExecutorServiceTest {
     when(indexUtils.needsIndexing(folder)).thenReturn(true);
     when(indexUtils.needsIndexing(template)).thenReturn(true);
     when(indexUtils.needsIndexing(unindexed)).thenReturn(false);
-    when(indexing.preparePermissionProjection(any(), any(), any(), any()))
+    when(indexing.preparePermissionProjection(any(), any(), any(), any(), any()))
         .thenReturn(mock(NodeIndexingService.PermissionProjection.class));
 
     try (SearchPermissionExecutorService service = new SearchPermissionExecutorService(
@@ -127,7 +127,7 @@ class SearchPermissionExecutorServiceTest {
     }
 
     org.mockito.ArgumentCaptor<FileSystemResource> projected = org.mockito.ArgumentCaptor.forClass(FileSystemResource.class);
-    verify(indexing, times(2)).preparePermissionProjection(projected.capture(), any(), any(), any());
+    verify(indexing, times(2)).preparePermissionProjection(projected.capture(), any(), any(), any(), any());
     assertEquals(java.util.Set.of(folder.getId(), template.getId()),
         projected.getAllValues().stream().map(FileSystemResource::getId).collect(java.util.stream.Collectors.toSet()));
     verify(indexing).updatePermissionProjections(org.mockito.ArgumentMatchers.argThat(batch -> batch.size() == 2));
@@ -156,9 +156,9 @@ class SearchPermissionExecutorServiceTest {
           resourceId, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED));
     }
 
-    verify(indexing).updatePermissionProjection(org.mockito.ArgumentMatchers.eq(constraint), any(), any(), any());
+    verify(indexing).updatePermissionProjection(org.mockito.ArgumentMatchers.eq(constraint), any(), any(), any(), any());
     verify(indexing, never()).removeDocumentFromIndex(any());
-    verify(indexing, never()).indexDocument(any(), any(), any(), any());
+    verify(indexing, never()).indexDocument(any(), any());
   }
 
   /**
@@ -181,7 +181,7 @@ class SearchPermissionExecutorServiceTest {
     }
 
     verify(indexing, never()).removeDocumentFromIndex(any());
-    verify(indexing, never()).updatePermissionProjection(any(), any(), any(), any());
+    verify(indexing, never()).updatePermissionProjection(any(), any(), any(), any(), any());
   }
 
   private static FileSystemResource resource(String id, CedarResourceType type) {
@@ -210,7 +210,7 @@ class SearchPermissionExecutorServiceTest {
         "https://repo.metadatacenter.orgx/groups/deleted", SearchPermissionQueueEventType.GROUP_DELETED));
 
     verify(indexing).removeDocumentFromIndex(CedarUntypedFilesystemResourceId.build(resourceId));
-    verify(indexing, never()).indexDocument(any(), any(), any(), any());
+    verify(indexing, never()).indexDocument(any(), any());
   }
   @org.junit.jupiter.params.ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
@@ -336,15 +336,15 @@ class SearchPermissionExecutorServiceTest {
       when(folders.findResourceById(org.metadatacenter.id.CedarUntypedArtifactId.build(id))).thenReturn(node);
       events.add(new SearchPermissionQueueEvent(id, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED));
     }
-    org.mockito.Mockito.when(indexing.preparePermissionProjection(any(), any(), any(), any()))
+    org.mockito.Mockito.when(indexing.preparePermissionProjection(any(), any(), any(), any(), any()))
         .thenAnswer(call -> new NodeIndexingService.PermissionProjection(call.getArgument(0), null, null, null,
-            org.metadatacenter.util.json.JsonMapper.STRICT_MAPPER.createObjectNode()));
+            org.metadatacenter.util.json.JsonMapper.STRICT_MAPPER.createObjectNode(), null));
     try (var service = new SearchPermissionExecutorService(mock(IndexUtils.class), mock(NodeSearchingService.class),
         indexing, folders, mock(ResourcePermissionServiceSession.class), mock(CategoryServiceSession.class),
         mock(CedarRequestContext.class))) {
       service.handleEvents(events);
       verify(indexing).updatePermissionProjections(org.mockito.ArgumentMatchers.argThat(batch -> batch.size() == 3));
-      verify(indexing, never()).updatePermissionProjection(any(), any(), any(), any());
+      verify(indexing, never()).updatePermissionProjection(any(), any(), any(), any(), any());
     }
   }
 
@@ -362,9 +362,9 @@ class SearchPermissionExecutorServiceTest {
       when(folders.findResourceById(org.metadatacenter.id.CedarUntypedArtifactId.build(id))).thenReturn(node);
       events.add(new SearchPermissionQueueEvent(id, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED));
     }
-    when(indexing.preparePermissionProjection(any(), any(), any(), any()))
+    when(indexing.preparePermissionProjection(any(), any(), any(), any(), any()))
         .thenAnswer(call -> new NodeIndexingService.PermissionProjection(call.getArgument(0), null, null, null,
-            org.metadatacenter.util.json.JsonMapper.STRICT_MAPPER.createObjectNode()));
+            org.metadatacenter.util.json.JsonMapper.STRICT_MAPPER.createObjectNode(), null));
     var entered = new java.util.concurrent.CountDownLatch(4);
     var releaseFirst = new java.util.concurrent.CountDownLatch(1);
     var releaseOthers = new java.util.concurrent.CountDownLatch(1);
@@ -385,7 +385,7 @@ class SearchPermissionExecutorServiceTest {
           releaseFirst.await();
           if (fail) throw new CedarProcessingException("bulk failed");
         } else releaseOthers.await();
-        return null;
+        return java.util.Set.of();
       } finally {
         active.decrementAndGet();
         completed.incrementAndGet();

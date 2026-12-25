@@ -15,6 +15,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -28,9 +29,9 @@ import java.util.regex.Pattern;
 
 /**
  * An OpenSearch cluster in-process, answering the part of the REST API that CEDAR's client calls: creating, finding,
- * listing and deleting indices, moving aliases, writing, updating and deleting documents singly and in bulk, deleting
- * by query, counting, refreshing, reading an index whole through a scroll, and paging through a point in time with
- * search_after. Queries are evaluated for the forms the indexing, management and searching code sends — match, term,
+ * listing and deleting indices, moving aliases, writing, updating and deleting documents singly and in bulk, refusing
+ * a write that names a version its document no longer has, deleting by query, counting, refreshing, reading an index
+ * whole through a scroll, and paging through a point in time with search_after. Queries are evaluated for the forms the indexing, management and searching code sends — match, term,
  * terms, ids, exists, match_all, query_string, match_phrase and bool over them — and any other form is answered with a
  * 400, so a test learns at once that it reached past what this cluster can answer.
  *
@@ -52,6 +53,18 @@ public final class FakeOpenSearch implements AutoCloseable {
     public final JsonNode mappings;
     public final Set<String> aliases = new LinkedHashSet<>();
     public final Map<String, ObjectNode> documents = new LinkedHashMap<>();
+    /** The sequence number of each document's last write, which a conditional write has to name. */
+    private final Map<String, Long> writes = new HashMap<>();
+    private long lastWrite;
+
+    private void written(String id) {
+      writes.put(id, ++lastWrite);
+    }
+
+    /** A document a test put here without a request counts as written before any other. */
+    private long sequenceNumber(String id) {
+      return writes.getOrDefault(id, 0L);
+    }
 
     Index(String name, JsonNode settings, JsonNode mappings) {
       this.name = name;
@@ -200,7 +213,8 @@ public final class FakeOpenSearch implements AutoCloseable {
           ? createPointInTime(first) : search(first, body, query);
       case "_delete_by_query" -> deleteByQuery(first, body);
       case "_bulk" -> bulk(first, body);
-      case "_doc" -> document(method, first, parts.size() > 2 ? parts.get(2) : null, body);
+      case "_doc" -> document(method, first, parts.size() > 2 ? parts.get(2) : null, body, Expected.in(query));
+      case "_create" -> document("PUT", first, parts.get(2), body, Expected.NOTHING);
       case "_update" -> update(first, parts.get(2), body);
       default -> throw new UnsupportedOperationException(method + " " + path);
     };
@@ -293,8 +307,46 @@ public final class FakeOpenSearch implements AutoCloseable {
 
   // ---- documents ---------------------------------------------------------------------------------
 
-  private Response document(String method, String target, String id, String body) throws IOException {
+  /** What a write says about the document it expects to find. */
+  private record Expected(Long sequenceNumber, boolean absent) {
+    static final Expected ANYTHING = new Expected(null, false);
+    static final Expected NOTHING = new Expected(null, true);
+
+    static Expected in(String query) {
+      if (query == null) return ANYTHING;
+      for (String parameter : query.split("&")) {
+        if (parameter.equals("op_type=create")) return NOTHING;
+        if (parameter.startsWith("if_seq_no=")) {
+          return new Expected(Long.valueOf(parameter.substring("if_seq_no=".length())), false);
+        }
+      }
+      return ANYTHING;
+    }
+
+    static Expected in(JsonNode action) {
+      return action.has("if_seq_no") ? new Expected(action.get("if_seq_no").asLong(), false) : ANYTHING;
+    }
+  }
+
+  /** The refusal of a write whose document is not the one it expects, or null when it is. */
+  private Response conflict(Index index, String id, Expected expected) {
+    boolean exists = index != null && index.documents.containsKey(id);
+    if (expected.absent() && exists) {
+      return error(409, "version_conflict_engine_exception", "[" + id + "]: version conflict, document already exists");
+    }
+    if (expected.sequenceNumber() != null && (!exists || index.sequenceNumber(id) != expected.sequenceNumber())) {
+      return error(409, "version_conflict_engine_exception", "[" + id + "]: version conflict, required seqNo ["
+          + expected.sequenceNumber() + "]");
+    }
+    return null;
+  }
+
+  private Response document(String method, String target, String id, String body, Expected expected) throws IOException {
     Index index = writeTarget(target);
+    Response conflict = method.equals("GET") ? null : conflict(index, id, expected);
+    if (conflict != null) {
+      return conflict;
+    }
     switch (method) {
       case "PUT", "POST" -> {
         if (index == null) {
@@ -304,6 +356,7 @@ public final class FakeOpenSearch implements AutoCloseable {
         String documentId = id == null ? UUID.randomUUID().toString() : id;
         boolean created = !index.documents.containsKey(documentId);
         index.documents.put(documentId, (ObjectNode) JSON.readTree(body));
+        index.written(documentId);
         return new Response(created ? 201 : 200, writeResult(index.name, documentId, created ? "created" : "updated"));
       }
       case "DELETE" -> {
@@ -315,7 +368,7 @@ public final class FakeOpenSearch implements AutoCloseable {
         ObjectNode source = index == null ? null : index.documents.get(id);
         ObjectNode result = JSON.createObjectNode().put("_index", target).put("_id", id).put("found", source != null);
         if (source != null) {
-          result.put("_version", 1).put("_seq_no", 0).put("_primary_term", 1).set("_source", source);
+          result.put("_version", 1).put("_seq_no", index.sequenceNumber(id)).put("_primary_term", 1).set("_source", source);
         }
         return new Response(source == null ? 404 : 200, result);
       }
@@ -329,7 +382,12 @@ public final class FakeOpenSearch implements AutoCloseable {
     if (existing == null) {
       return error(404, "document_missing_exception", "[" + id + "]: document missing");
     }
+    // The client names an update's version in its body, alone and in bulk.
     JsonNode request = JSON.readTree(body);
+    Response conflict = conflict(index, id, Expected.in(request));
+    if (conflict != null) {
+      return conflict;
+    }
     if (request.has("script")) {
       // The one script CEDAR sends assigns each entry of its patch parameter to the source.
       JsonNode patch = request.path("script").path("params").path("patch");
@@ -340,6 +398,7 @@ public final class FakeOpenSearch implements AutoCloseable {
     } else {
       existing.setAll((ObjectNode) request.path("doc"));
     }
+    index.written(id);
     return new Response(200, writeResult(index.name, id, "updated"));
   }
 
@@ -354,15 +413,9 @@ public final class FakeOpenSearch implements AutoCloseable {
       String target = only.getValue().path("_index").asText(defaultIndex);
       String id = only.getValue().path("_id").asText(UUID.randomUUID().toString());
       Response result = switch (type) {
-        case "index" -> document("PUT", target, id, lines.next());
-        case "create" -> {
-          String source = lines.next();
-          if (resolve(target).stream().anyMatch(index -> index.documents.containsKey(id))) {
-            yield error(409, "version_conflict_engine_exception", "document already exists");
-          }
-          yield document("PUT", target, id, source);
-        }
-        case "delete" -> document("DELETE", target, id, "");
+        case "index" -> document("PUT", target, id, lines.next(), Expected.in(only.getValue()));
+        case "create" -> document("PUT", target, id, lines.next(), Expected.NOTHING);
+        case "delete" -> document("DELETE", target, id, "", Expected.ANYTHING);
         case "update" -> update(target, id, lines.next());
         default -> throw new UnsupportedOperationException("bulk action " + type);
       };

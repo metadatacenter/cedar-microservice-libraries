@@ -21,11 +21,10 @@ import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.IndexingDocumentDocument;
 import org.metadatacenter.search.PossibleValues;
-import org.metadatacenter.server.CategoryServiceSession;
 import org.metadatacenter.server.FolderServiceSession;
-import org.metadatacenter.server.ResourcePermissionServiceSession;
-import org.metadatacenter.server.search.IndexedDocumentId;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
+import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker.DocumentVersion;
+import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker.PermissionPatch;
 import org.metadatacenter.server.search.extraction.TemplateInstanceContentExtractor;
 import org.metadatacenter.server.search.extraction.ValueSetsExtractor;
 import org.metadatacenter.server.search.util.IndexRebuildRegistry;
@@ -37,6 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 
@@ -47,6 +47,22 @@ public class NodeIndexingService extends AbstractIndexingService {
   private final ElasticsearchIndexingWorker indexWorker;
   public final TemplateInstanceContentExtractor instanceContentExtractor;
   private final @Nullable String nciCADSRValueSetsOntologyFilePath;
+
+  /**
+   * How often a document is assembled again because another writer changed it meanwhile. Each round
+   * lost is another writer's success, so running out means the resource is changing without pause.
+   */
+  public static final int MAX_ROUNDS = 5;
+
+  /**
+   * Where a resource's document stood before the facts for a new one were read, in the index that is
+   * served and in the one a rebuild is filling. Two processes write these documents, the resource
+   * server from an artifact's content and the worker from its permissions, and each writes only over
+   * the state it started from. Otherwise the slower of the two would put back what the other replaced.
+   */
+  public record DocumentState(DocumentVersion served, @Nullable MirrorState mirror) {}
+
+  record MirrorState(String indexName, DocumentVersion version) {}
 
   /** Kept so that a write can be mirrored into an index this service was not built for. */
   private final String indexName;
@@ -91,25 +107,35 @@ public class NodeIndexingService extends AbstractIndexingService {
     return Optional.of(worker);
   }
 
+  /** Read this before any fact the document is assembled from. */
+  public DocumentState documentState(String cedarId) throws CedarProcessingException {
+    ElasticsearchIndexingWorker mirror = mirror().orElse(null);
+    MirrorState mirrored = mirror == null ? null : new MirrorState(mirror.indexName(), mirror.versionOf(cedarId));
+    return new DocumentState(indexWorker.versionOf(cedarId), mirrored);
+  }
+
+  /** One conditional write, and whether the index still held the document the writer started from. */
+  @FunctionalInterface
+  private interface ConditionalWrite {
+    boolean to(ElasticsearchIndexingWorker index, DocumentVersion before) throws CedarProcessingException;
+  }
+
   /**
-   * Mirror one write, and record that the rebuild must not overwrite it.
+   * Repeats a write in the index being rebuilt, and records that the rebuild must not overwrite it.
    *
-   * <p>A failure here never fails the caller's own operation: the user's save has already succeeded
-   * against the live index, and refusing it because a rebuild's copy could not be updated would make
-   * a maintenance job able to break ordinary writing. It is logged at error with the identifier,
-   * because the consequence — that one document is stale in the index about to be promoted — is
-   * otherwise invisible and is repaired by re-indexing exactly that resource.
+   * <p>A rebuild that began or ended since the state was read moves the place the document belongs,
+   * so that also answers false and the writer starts over. A failure reaches the caller, whose
+   * durable record of the work brings it back: a document left stale here would be served once the
+   * index is promoted.
    */
-  private void mirrorWrite(JsonNode document, String cedarId) {
-    mirror().ifPresent(worker -> {
-      try {
-        worker.addToIndex(document, cedarId);
-        IndexRebuildRegistry.recordLiveWrite(cedarId);
-      } catch (Exception e) {
-        log.error("The resource could not be mirrored into the index being rebuilt, so it will be stale"
-            + " there once that index is promoted. Re-index it afterwards. Resource:" + cedarId, e);
-      }
-    });
+  private boolean mirrorWrite(String cedarId, DocumentState before, ConditionalWrite write)
+      throws CedarProcessingException {
+    ElasticsearchIndexingWorker mirror = mirror().orElse(null);
+    MirrorState expected = before.mirror();
+    if (mirror == null || expected == null) return mirror == null && expected == null;
+    if (!mirror.indexName().equals(expected.indexName()) || !write.to(mirror, expected.version())) return false;
+    IndexRebuildRegistry.recordLiveWrite(cedarId);
+    return true;
   }
 
   /** The same for a removal, so a resource deleted during a rebuild does not come back on promotion. */
@@ -209,111 +235,106 @@ public class NodeIndexingService extends AbstractIndexingService {
     return ir;
   }
 
-  public IndexedDocumentId indexDocument(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
-                                         @Nullable CedarNodeMaterializedCategories categories,
-                                         CedarRequestContext requestContext) throws CedarProcessingException {
-    return indexDocument(node, permissions, categories, requestContext, false);
-  }
-
-  public IndexedDocumentId indexDocument(FileSystemResource resource, CedarRequestContext requestContext) throws CedarProcessingException {
-    return indexDocument(resource, requestContext, false);
-  }
-
-  /** One network attempt per target; the durable graph job owns retries, including a rebuild mirror. */
-  public IndexedDocumentId indexDocumentForProjection(FileSystemResource resource, CedarRequestContext requestContext) throws CedarProcessingException {
-    return indexDocument(resource, requestContext, true);
-  }
-
-  private IndexedDocumentId indexDocument(FileSystemResource resource, CedarRequestContext requestContext,
-                                         boolean durableProjection) throws CedarProcessingException {
-    log.debug("Indexing resource (id = " + resource.getId() + ")");
-    ResourcePermissionServiceSession permissionSession =
-        CedarDataServices.getInstance().getResourcePermissionServiceSession(requestContext);
-    CedarNodeMaterializedPermissions permissions =
-        permissionSession.getResourceMaterializedPermission(resource.getResourceId());
-    CategoryServiceSession categorySession = CedarDataServices.getInstance().getCategoryServiceSession(requestContext);
-    CedarNodeMaterializedCategories categories = new CedarNodeMaterializedCategories(resource.getId());
-    if (resource.getType() != CedarResourceType.FOLDER) {
-      categories = categorySession.getArtifactMaterializedCategories(CedarArtifactId.build(resource.getId(),
-          resource.getType()));
-    }
-    return indexDocument(resource, permissions, categories, requestContext, false, durableProjection);
-  }
-
-  public IndexedDocumentId indexDocument(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
-                                         @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
-                                         boolean isIndexRegenerationTask) throws CedarProcessingException {
-    return indexDocument(resource, permissions, categories, requestContext, isIndexRegenerationTask, false);
-  }
-
-  IndexedDocumentId indexDocument(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
-                                  @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
-                                  boolean isIndexRegenerationTask, boolean durableProjection) throws CedarProcessingException {
+  /**
+   * Writes a resource's whole document, replacing any the index holds.
+   *
+   * <p>Every caller keeps a durable record of the work, so each index is tried once and a failure
+   * reaches the caller. An artifact is written as given, because each change to one queues a
+   * projection of its own. A change to a folder does not, so a folder is read from the graph here.
+   */
+  public void indexDocument(FileSystemResource resource, CedarRequestContext requestContext) throws CedarProcessingException {
     // A caller that could not find the resource has nothing to index. Say so, rather than
     // dereferencing null several frames deeper and reporting it as a NullPointerException.
     if (resource == null) {
       throw new CedarProcessingException("Unable to index a resource that does not exist");
     }
     log.debug("Indexing resource (id = " + resource.getId() + ")");
-    IndexingDocumentDocument ir = createIndexDocument(resource, permissions, categories, requestContext,
-        isIndexRegenerationTask);
-    JsonNode jsonResource = JsonMapper.STRICT_MAPPER.convertValue(ir, JsonNode.class);
-    // Index under the CEDAR id, so re-indexing replaces the resource's document in place
-    IndexedDocumentId indexed = indexWorker.addToIndex(jsonResource, resource.getId(), durableProjection ? 0 : 20);
-    if (durableProjection) {
-      indexWorker.removeLegacyFromIndex(resource.getResourceId());
-      var mirror = mirror();
-      if (mirror.isPresent()) {
-        mirror.get().addToIndex(jsonResource, resource.getId(), 0);
-        mirror.get().removeLegacyFromIndex(resource.getResourceId());
-        IndexRebuildRegistry.recordLiveWrite(resource.getId());
+    CedarDataServices services = CedarDataServices.getInstance();
+    for (int round = 0; round < MAX_ROUNDS; round++) {
+      DocumentState before = documentState(resource.getId());
+      FileSystemResource current = resource;
+      CedarNodeMaterializedCategories categories = new CedarNodeMaterializedCategories(resource.getId());
+      if (resource.getType() == CedarResourceType.FOLDER) {
+        current = services.getFolderServiceSession(requestContext).findResourceById(resource.getResourceId());
+        if (current == null) {
+          removeDocumentFromIndex(resource.getResourceId());
+          return;
+        }
+      } else {
+        categories = services.getCategoryServiceSession(requestContext).getArtifactMaterializedCategories(
+            CedarArtifactId.build(resource.getId(), resource.getType()));
       }
-    } else {
-      mirrorWrite(jsonResource, resource.getId());
+      CedarNodeMaterializedPermissions permissions = services.getResourcePermissionServiceSession(requestContext)
+          .getResourceMaterializedPermission(resource.getResourceId());
+      if (replaceDocument(current, permissions, categories, requestContext, before)) {
+        if (resource.getType() == CedarResourceType.FOLDER) removeIfDeleted(resource, requestContext);
+        return;
+      }
     }
-    return indexed;
+    throw new CedarProcessingException("The search document kept changing while it was written: " + resource.getId());
+  }
+
+  /** Writes a whole document into each index, and says whether both still held what the writer started from. */
+  boolean replaceDocument(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
+                          @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
+                          DocumentState before) throws CedarProcessingException {
+    JsonNode document = JsonMapper.STRICT_MAPPER.valueToTree(
+        createIndexDocument(resource, permissions, categories, requestContext, false));
+    ConditionalWrite write = (index, version) -> {
+      // Indexed under the CEDAR id, so re-indexing replaces the resource's document in place
+      if (!index.replaceIfUnchanged(document, resource.getId(), version)) return false;
+      index.removeLegacyFromIndex(resource.getResourceId());
+      return true;
+    };
+    return write.to(indexWorker, before.served()) && mirrorWrite(resource.getId(), before, write);
   }
 
   /**
    * Permission and move events change graph-derived fields, not artifact content. Keep the
    * existing content extraction in place; reconstruct it only if the canonical document is absent.
+   *
+   * @param before the state of the document read before the graph facts
+   * @return true if another writer changed the document meanwhile, so the facts have to be read again
    */
-  public void updatePermissionProjection(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
-                                        @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext)
+  public boolean updatePermissionProjection(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
+                                            @Nullable CedarNodeMaterializedCategories categories,
+                                            CedarRequestContext requestContext, DocumentState before)
       throws CedarProcessingException {
-    var prepared = preparePermissionProjection(resource, permissions, categories, requestContext);
-    ObjectNode patch = prepared.patch();
-    if (!indexWorker.updatePermissionProjection(patch, resource.getId())) {
-      indexDocument(resource, permissions, categories, requestContext);
-      removeIfDeleted(resource, requestContext);
+    var projection = preparePermissionProjection(resource, permissions, categories, requestContext, before);
+    if (before.served().exists()) {
+      if (!indexWorker.updatePermissionProjection(new PermissionPatch(projection.patch(), before.served()),
+          resource.getId())) return true;
+    } else {
+      if (!reconstruct(projection, indexWorker, before.served())) return true;
       indexWorker.refreshIndex();
-      return;
     }
-    // A rebuild's target may not have received this resource yet. In that case the mirror
-    // needs a complete document, and must register the live write just like an ordinary save.
-    mirror().ifPresent(worker -> {
-      try {
-        worker.removeLegacyFromIndex(resource.getResourceId());
-        if (!worker.updatePermissionProjection(patch, resource.getId())) {
-          worker.addToIndex(JsonMapper.STRICT_MAPPER.valueToTree(
-              createIndexDocument(resource, permissions, categories, requestContext, false)), resource.getId());
-          removeIfDeleted(resource, requestContext);
-        }
-        IndexRebuildRegistry.recordLiveWrite(resource.getId());
-      } catch (Exception e) {
-        log.error("The permission projection could not be mirrored into the index being rebuilt. Resource:"
-            + resource.getId(), e);
-      }
+    return !mirrorWrite(resource.getId(), before, (index, version) -> {
+      index.removeLegacyFromIndex(resource.getResourceId());
+      // A rebuild's target may not have received this resource yet, and then needs a complete document.
+      return version.exists()
+          ? index.updatePermissionProjection(new PermissionPatch(projection.patch(), version), resource.getId())
+          : reconstruct(projection, index, version);
     });
+  }
+
+  /** Gives an index that lacks a resource the whole of its document, unless one has arrived meanwhile. */
+  private boolean reconstruct(PermissionProjection projection, ElasticsearchIndexingWorker index,
+                              DocumentVersion before) throws CedarProcessingException {
+    FileSystemResource resource = projection.resource();
+    JsonNode document = JsonMapper.STRICT_MAPPER.valueToTree(createIndexDocument(resource,
+        projection.permissions(), projection.categories(), projection.context(), false));
+    if (!index.replaceIfUnchanged(document, resource.getId(), before)) return false;
+    removeIfDeleted(resource, projection.context());
+    return true;
   }
 
   public record PermissionProjection(FileSystemResource resource, CedarNodeMaterializedPermissions permissions,
                                      @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext context,
-                                     ObjectNode patch) {}
+                                     ObjectNode patch, DocumentState before) {}
 
   public PermissionProjection preparePermissionProjection(FileSystemResource resource,
       CedarNodeMaterializedPermissions permissions, @Nullable CedarNodeMaterializedCategories categories,
-      CedarRequestContext requestContext) throws CedarProcessingException {
+      CedarRequestContext requestContext, DocumentState before) throws CedarProcessingException {
     FolderServiceSession folderSession = CedarDataServices.getInstance().getFolderServiceSession(requestContext);
     resource.setPathInfo(PathInfoBuilder.getResourcePath(folderSession, resource));
     IndexingDocumentDocument projection = new IndexingDocumentDocument(resource.getId());
@@ -324,44 +345,58 @@ public class NodeIndexingService extends AbstractIndexingService {
     ObjectNode patch = permissionProjectionFields(projection);
 
     indexWorker.removeLegacyFromIndex(resource.getResourceId());
-    return new PermissionProjection(resource, permissions, categories, requestContext, patch);
+    return new PermissionProjection(resource, permissions, categories, requestContext, patch, before);
   }
 
-  /** Writes part of a durable batch; normal index refresh makes the accepted updates searchable. */
-  public void updatePermissionProjections(List<PermissionProjection> projections) throws CedarProcessingException {
-    java.util.Map<String, JsonNode> patches = new java.util.LinkedHashMap<>();
-    for (var projection : projections) patches.put(projection.resource().getId(), projection.patch());
-    var missing = indexWorker.updatePermissionProjections(patches);
+  /**
+   * Writes part of a durable batch; normal index refresh makes the accepted updates searchable.
+   *
+   * @return the resources whose documents another writer changed meanwhile, to be projected again
+   */
+  public Set<String> updatePermissionProjections(List<PermissionProjection> projections) throws CedarProcessingException {
+    Set<String> changed = new HashSet<>(writeBatch(indexWorker, projections, projection -> projection.before().served()));
+    ElasticsearchIndexingWorker mirror = mirror().orElse(null);
+    List<PermissionProjection> mirrored = new ArrayList<>();
     for (var projection : projections) {
-      if (missing.contains(projection.resource().getId())) {
-        indexDocument(projection.resource(), projection.permissions(), projection.categories(), projection.context());
-        removeIfDeleted(projection.resource(), projection.context());
+      String id = projection.resource().getId();
+      MirrorState expected = projection.before().mirror();
+      if (changed.contains(id) || (mirror == null && expected == null)) continue;
+      if (mirror == null || expected == null || !mirror.indexName().equals(expected.indexName())) {
+        changed.add(id); // A rebuild began or ended since this document's state was read.
+      } else {
+        mirror.removeLegacyFromIndex(projection.resource().getResourceId());
+        mirrored.add(projection);
       }
     }
-    mirror().ifPresent(worker -> {
-      try {
-        java.util.Map<String, JsonNode> mirrored = new java.util.LinkedHashMap<>(patches);
-        missing.forEach(mirrored::remove); // Full reconstruction above already mirrored these.
-        for (var projection : projections) {
-          if (mirrored.containsKey(projection.resource().getId())) {
-            worker.removeLegacyFromIndex(projection.resource().getResourceId());
-          }
-        }
-        var absent = worker.updatePermissionProjections(mirrored);
-        for (var projection : projections) {
-          String id = projection.resource().getId();
-          if (absent.contains(id)) {
-            worker.addToIndex(JsonMapper.STRICT_MAPPER.valueToTree(
-                createIndexDocument(projection.resource(), projection.permissions(), projection.categories(),
-                    projection.context(), false)), id);
-            removeIfDeleted(projection.resource(), projection.context());
-          }
-          if (mirrored.containsKey(id)) IndexRebuildRegistry.recordLiveWrite(id);
-        }
-      } catch (Exception e) {
-        log.error("The permission batch could not be mirrored into the index being rebuilt", e);
+    if (mirror != null) {
+      Set<String> changedThere = writeBatch(mirror, mirrored, projection -> mirroredVersion(projection.before()));
+      changed.addAll(changedThere);
+      for (var projection : mirrored) {
+        String id = projection.resource().getId();
+        if (!changedThere.contains(id)) IndexRebuildRegistry.recordLiveWrite(id);
       }
-    });
+    }
+    return changed;
+  }
+
+  private static DocumentVersion mirroredVersion(DocumentState state) {
+    return state.mirror() == null ? DocumentVersion.ABSENT : state.mirror().version();
+  }
+
+  /** Patches the documents an index holds and gives it the others whole, answering those that had changed. */
+  private Set<String> writeBatch(ElasticsearchIndexingWorker index, List<PermissionProjection> projections,
+                                 Function<PermissionProjection, DocumentVersion> before) throws CedarProcessingException {
+    Map<String, PermissionPatch> patches = new LinkedHashMap<>();
+    for (var projection : projections) {
+      DocumentVersion version = before.apply(projection);
+      if (version.exists()) patches.put(projection.resource().getId(), new PermissionPatch(projection.patch(), version));
+    }
+    Set<String> changed = new HashSet<>(index.updatePermissionProjections(patches));
+    for (var projection : projections) {
+      DocumentVersion version = before.apply(projection);
+      if (!version.exists() && !reconstruct(projection, index, version)) changed.add(projection.resource().getId());
+    }
+    return changed;
   }
 
   static ObjectNode permissionProjectionFields(IndexingDocumentDocument projection) {

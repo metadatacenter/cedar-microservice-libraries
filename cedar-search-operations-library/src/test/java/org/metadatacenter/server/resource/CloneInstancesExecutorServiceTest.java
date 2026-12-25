@@ -16,6 +16,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.jsonld.LinkedDataUtil;
 import org.metadatacenter.server.search.elasticsearch.service.NodeIndexingService;
 import org.metadatacenter.server.url.MicroserviceUrlUtil;
@@ -78,9 +79,19 @@ class CloneInstancesExecutorServiceTest {
     assertEquals(1, clone.attempts().get());
   }
 
-  @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-  void aCloneWhoseDestinationDisappearsOrOwnershipChangesDiscardsOnlyItsCreatedRevision(boolean transferred) throws Exception {
+  /** A clone's documents and its destination, up to the registration that each test decides the outcome of. */
+  private record InstanceClone(CloneInstancesExecutorService service, FolderServiceSession folders,
+                               CedarRequestContext context, ArtifactServiceClient client, CedarTemplateInstanceId old,
+                               CedarTemplateId template, org.metadatacenter.id.CedarArtifactId createdId,
+                               CedarFolderId destination, CedarUserId owner) {
+    Response copy() throws Exception {
+      return service.copyInstanceToFolderWithNewTemplate(old, template, destination, owner);
+    }
+  }
+
+  private InstanceClone instanceClone(boolean destinationExists,
+                                      org.metadatacenter.model.folderserver.basic.FolderServerInstance registered)
+      throws Exception {
     var folders = mock(FolderServiceSession.class);
     var context = mock(CedarRequestContext.class);
     var urls = mock(MicroserviceUrlUtil.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
@@ -111,34 +122,62 @@ class CloneInstancesExecutorServiceTest {
         new org.apache.hc.core5.http.message.BasicClassicHttpResponse(204));
     var destination = CedarFolderId.build("destination");
     var owner = CedarUserId.build("owner");
-    if (transferred) {
+    if (destinationExists) {
       var folder = new FolderServerFolder(); folder.setId(destination.getId());
       var original = new org.metadatacenter.model.folderserver.basic.FolderServerInstance();
       original.setId(old.getId()); original.setIsBasedOn(template);
       when(folders.findFolderById(destination)).thenReturn(folder);
       when(folders.findArtifactById(old)).thenReturn(original);
-      // Reads succeeded, but the graph's atomic registration rejects the now-stale owner.
       // The created document states no dates, so the node is left to stamp its own.
       when(folders.createInstanceCloneWithCleanup(any(), org.mockito.ArgumentMatchers.eq(old),
           org.mockito.ArgumentMatchers.eq(destination), org.mockito.ArgumentMatchers.eq(owner),
-          org.mockito.ArgumentMatchers.eq("cleanup-job"), org.mockito.ArgumentMatchers.isNull())).thenReturn(null);
+          org.mockito.ArgumentMatchers.eq("cleanup-job"), org.mockito.ArgumentMatchers.isNull())).thenReturn(registered);
     }
     var service = new CloneInstancesExecutorService(folders, context, urls, mock(LinkedDataUtil.class), client, cleanup);
+    return new InstanceClone(service, folders, context, client, old, template, createdId, destination, owner);
+  }
 
-    assertThrows(CedarProcessingException.class, () -> service.copyInstanceToFolderWithNewTemplate(old,
-        template, destination, owner));
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+  void aCloneWhoseDestinationDisappearsOrOwnershipChangesDiscardsOnlyItsCreatedRevision(boolean transferred) throws Exception {
+    // After a transfer the reads succeed, but the graph's atomic registration rejects the now-stale owner.
+    InstanceClone clone = instanceClone(transferred, null);
 
-    if (transferred) verify(folders).createInstanceCloneWithCleanup(any(),
-        org.mockito.ArgumentMatchers.eq(old), org.mockito.ArgumentMatchers.eq(destination),
-        org.mockito.ArgumentMatchers.eq(owner), org.mockito.ArgumentMatchers.eq("cleanup-job"),
+    assertThrows(CedarProcessingException.class, clone::copy);
+
+    if (transferred) verify(clone.folders()).createInstanceCloneWithCleanup(any(),
+        org.mockito.ArgumentMatchers.eq(clone.old()), org.mockito.ArgumentMatchers.eq(clone.destination()),
+        org.mockito.ArgumentMatchers.eq(clone.owner()), org.mockito.ArgumentMatchers.eq("cleanup-job"),
         org.mockito.ArgumentMatchers.isNull());
-    var order = org.mockito.Mockito.inOrder(cleanup, client);
+    var order = org.mockito.Mockito.inOrder(cleanup, clone.client());
     order.verify(cleanup).prepare(CedarResourceType.INSTANCE, "worker-clone");
-    order.verify(client).post(org.mockito.ArgumentMatchers.eq("instances"), org.mockito.ArgumentMatchers.eq(context),
-        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH));
-    order.verify(cleanup).created("cleanup-job", createdId.getId(), "\"7\"");
-    order.verify(cleanup).cleanupNow("cleanup-job", context);
+    order.verify(clone.client()).post(org.mockito.ArgumentMatchers.eq("instances"),
+        org.mockito.ArgumentMatchers.eq(clone.context()), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH));
+    order.verify(cleanup).created("cleanup-job", clone.createdId().getId(), "\"7\"");
+    order.verify(cleanup).cleanupNow("cleanup-job", clone.context());
     org.mockito.Mockito.verifyNoInteractions(indexing);
+  }
+
+  /**
+   * The registration committed the clone's search document as pending work. The worker retires it once it has written
+   * the document, and otherwise leaves it, because a clone search does not show yet is no failed clone.
+   */
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+  void aRegisteredCloneIsCompleteWhetherOrNotItCanBeIndexed(boolean searchAnswers) throws Exception {
+    var registered = new org.metadatacenter.model.folderserver.basic.FolderServerInstance();
+    registered.setId("https://repo.metadatacenter.org/template-instances/clone");
+    InstanceClone clone = instanceClone(true, registered);
+    if (!searchAnswers) {
+      doThrow(new CedarProcessingException("index unreachable")).when(indexing).indexDocument(registered, clone.context());
+    }
+
+    assertEquals(201, clone.copy().getStatus());
+
+    verify(indexing).indexDocument(registered, clone.context());
+    verify(clone.folders(), org.mockito.Mockito.times(searchAnswers ? 1 : 0)).retireRegistrationProjection(any());
+    verify(indexing, org.mockito.Mockito.times(searchAnswers ? 1 : 0)).removeIfDeleted(registered, clone.context());
   }
 
   private record SingleOwnerClone(CloneInstancesExecutorService service, CloneInstancesQueueEvent event,
@@ -167,7 +206,7 @@ class CloneInstancesExecutorServiceTest {
     FolderServerFolder targetFolder = new FolderServerFolder();
     targetFolder.setId(targetFolderId.getId());
     when(repository.createFolderAsChildOfId(any(FolderServerFolder.class), any(CedarFolderId.class),
-        any(CedarFolderId.class), any(CedarUserId.class))).thenReturn(targetFolder);
+        any(CedarFolderId.class), any(CedarUserId.class), any(GraphWrite.class))).thenReturn(targetFolder);
     LinkedDataUtil linkedDataUtil = mock(LinkedDataUtil.class);
     when(linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class)).thenReturn(targetFolderId);
 
@@ -256,7 +295,7 @@ class CloneInstancesExecutorServiceTest {
     FolderServerFolder targetFolder = new FolderServerFolder();
     targetFolder.setId(targetFolderId.getId());
     when(repository.createFolderAsChildOfId(any(FolderServerFolder.class), any(CedarFolderId.class),
-        any(CedarFolderId.class), any(CedarUserId.class))).thenReturn(targetFolder);
+        any(CedarFolderId.class), any(CedarUserId.class), any(GraphWrite.class))).thenReturn(targetFolder);
 
     LinkedDataUtil linkedDataUtil = mock(LinkedDataUtil.class);
     when(linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class)).thenReturn(targetFolderId);
@@ -305,7 +344,7 @@ class CloneInstancesExecutorServiceTest {
     when(repository.findResourceById(newTemplateId)).thenReturn(newTemplate);
     // The very first mutation fails, so nothing exists that a re-run would duplicate.
     when(repository.createFolderAsChildOfId(any(FolderServerFolder.class), any(CedarFolderId.class),
-        any(CedarFolderId.class), any(CedarUserId.class))).thenThrow(new IllegalStateException("graph unreachable"));
+        any(CedarFolderId.class), any(CedarUserId.class), any(GraphWrite.class))).thenThrow(new IllegalStateException("graph unreachable"));
     LinkedDataUtil linkedDataUtil = mock(LinkedDataUtil.class);
     when(linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class))
         .thenReturn(CedarFolderId.build("target-folder"));
@@ -342,7 +381,7 @@ class CloneInstancesExecutorServiceTest {
     targetFolder.setId(CedarFolderId.build("target-folder").getId());
     // Owner A's folder is created and their instance cloned; owner B's folder creation dies.
     when(repository.createFolderAsChildOfId(any(FolderServerFolder.class), any(CedarFolderId.class),
-        any(CedarFolderId.class), any(CedarUserId.class)))
+        any(CedarFolderId.class), any(CedarUserId.class), any(GraphWrite.class)))
         .thenReturn(targetFolder)
         .thenThrow(new IllegalStateException("graph unreachable"));
     LinkedDataUtil linkedDataUtil = mock(LinkedDataUtil.class);

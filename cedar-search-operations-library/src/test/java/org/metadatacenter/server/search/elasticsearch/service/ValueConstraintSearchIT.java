@@ -491,8 +491,9 @@ class ValueConstraintSearchIT {
   /** The live permission projection: graph-derived fields replaced in place, content left as it was. */
   private static void project(String id, CedarNodeMaterializedPermissions permissions) throws Exception {
     IndexingDocumentDocument projection = document(NODES.get(id), permissions, initialCategories(NODES.get(id)));
-    assertTrue(new ElasticsearchIndexingWorker(INDEX, client)
-        .updatePermissionProjection(NodeIndexingService.permissionProjectionFields(projection), id));
+    var writer = new ElasticsearchIndexingWorker(INDEX, client);
+    assertTrue(writer.updatePermissionProjection(new ElasticsearchIndexingWorker.PermissionPatch(
+        NodeIndexingService.permissionProjectionFields(projection), writer.versionOf(id)), id));
   }
 
   /**

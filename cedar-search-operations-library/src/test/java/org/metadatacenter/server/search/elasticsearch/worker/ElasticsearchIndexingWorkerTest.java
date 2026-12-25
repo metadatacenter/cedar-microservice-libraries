@@ -40,6 +40,9 @@ import static org.mockito.Mockito.when;
 
 class ElasticsearchIndexingWorkerTest {
 
+  private static final ElasticsearchIndexingWorker.DocumentVersion INDEXED =
+      new ElasticsearchIndexingWorker.DocumentVersion(4, 1);
+
   private RestHighLevelClient client;
   private ElasticsearchIndexingWorker worker;
 
@@ -53,7 +56,7 @@ class ElasticsearchIndexingWorkerTest {
   void durableIndexingReleasesTheCallerAfterOneFailedNetworkAttempt() throws Exception {
     when(client.index(any(IndexRequest.class), any(RequestOptions.class))).thenThrow(new IOException("offline"));
     assertThrows(CedarProcessingException.class,
-        () -> worker.addToIndex(JsonMapper.STRICT_MAPPER.createObjectNode(), "resource-1", 0));
+        () -> worker.replaceIfUnchanged(JsonMapper.STRICT_MAPPER.createObjectNode(), "resource-1", INDEXED));
     verify(client).index(any(IndexRequest.class), any(RequestOptions.class));
   }
 
@@ -315,7 +318,7 @@ class ElasticsearchIndexingWorkerTest {
     when(client.deleteByQuery(any(DeleteByQueryRequest.class), any(RequestOptions.class))).thenReturn(response);
   }
   @Test
-  void permissionBulkRequiresEveryResultAndOnlyTreatsNotFoundAsMissing() throws Exception {
+  void permissionBulkRequiresEveryResultAndAnswersOnlyDocumentsThatWentOrChanged() throws Exception {
     var response = mock(BulkResponse.class);
     var success = mock(org.opensearch.action.bulk.BulkItemResponse.class);
     var missing = mock(org.opensearch.action.bulk.BulkItemResponse.class);
@@ -325,11 +328,14 @@ class ElasticsearchIndexingWorkerTest {
     when(response.getItems()).thenReturn(new org.opensearch.action.bulk.BulkItemResponse[]{success, missing});
     when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(response);
     var patch = JsonMapper.STRICT_MAPPER.createObjectNode().put("summaryText", "summary");
-    var patches = java.util.Map.<String, com.fasterxml.jackson.databind.JsonNode>of("present", patch, "missing", patch);
+    var prepared = new ElasticsearchIndexingWorker.PermissionPatch(patch, INDEXED);
+    var patches = java.util.Map.of("present", prepared, "missing", prepared);
     assertEquals(java.util.Set.of("missing"), worker.updatePermissionProjections(patches));
     var sent = ArgumentCaptor.forClass(BulkRequest.class);
     verify(client).bulk(sent.capture(), any(RequestOptions.class));
     assertEquals(org.opensearch.action.support.WriteRequest.RefreshPolicy.NONE, sent.getValue().getRefreshPolicy());
+    when(missing.status()).thenReturn(RestStatus.CONFLICT);
+    assertEquals(java.util.Set.of("missing"), worker.updatePermissionProjections(patches));
     when(missing.status()).thenReturn(RestStatus.BAD_REQUEST);
     assertThrows(CedarProcessingException.class, () -> worker.updatePermissionProjections(patches));
     when(response.getItems()).thenReturn(new org.opensearch.action.bulk.BulkItemResponse[]{success});
@@ -341,10 +347,14 @@ class ElasticsearchIndexingWorkerTest {
     var response = mock(org.opensearch.action.update.UpdateResponse.class);
     when(response.status()).thenReturn(RestStatus.OK);
     when(client.update(any(), any())).thenReturn(response);
-    assertTrue(worker.updatePermissionProjection(JsonMapper.STRICT_MAPPER.createObjectNode(), "resource"));
+    assertTrue(worker.updatePermissionProjection(
+        new ElasticsearchIndexingWorker.PermissionPatch(JsonMapper.STRICT_MAPPER.createObjectNode(), INDEXED), "resource"));
     var sent = ArgumentCaptor.forClass(org.opensearch.action.update.UpdateRequest.class);
     verify(client).update(sent.capture(), any(RequestOptions.class));
     assertEquals(org.opensearch.action.support.WriteRequest.RefreshPolicy.IMMEDIATE, sent.getValue().getRefreshPolicy());
+    assertEquals(INDEXED.seqNo(), sent.getValue().ifSeqNo());
+    assertEquals(INDEXED.primaryTerm(), sent.getValue().ifPrimaryTerm());
+    assertEquals(0, sent.getValue().retryOnConflict(), "a retry would write the same outdated facts");
   }
 
 }

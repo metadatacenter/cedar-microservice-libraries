@@ -13,6 +13,7 @@ import org.opensearch.action.bulk.BulkRequest;
 import org.opensearch.action.bulk.BulkResponse;
 import org.opensearch.action.delete.DeleteRequest;
 import org.opensearch.action.delete.DeleteResponse;
+import org.opensearch.action.get.GetRequest;
 import org.opensearch.action.index.IndexRequest;
 import org.opensearch.action.index.IndexResponse;
 import org.opensearch.action.update.UpdateRequest;
@@ -27,14 +28,17 @@ import org.opensearch.index.reindex.BulkByScrollResponse;
 import org.opensearch.index.reindex.DeleteByQueryRequest;
 import org.opensearch.script.Script;
 import org.opensearch.script.ScriptType;
+import org.opensearch.search.fetch.subphase.FetchSourceContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.DOCUMENT_CEDAR_ID;
 import org.jspecify.annotations.Nullable;
@@ -50,6 +54,22 @@ public class ElasticsearchIndexingWorker {
    */
   static final long MAX_BULK_BYTES = 5L * 1024 * 1024;
 
+  /**
+   * A document as it stood at one moment, or its absence. The search document is assembled from facts
+   * read elsewhere, by more than one process. A write that names the version read before those facts is
+   * refused once another writer has replaced the document, so older facts never overwrite newer ones.
+   */
+  public record DocumentVersion(long seqNo, long primaryTerm) {
+    public static final DocumentVersion ABSENT = new DocumentVersion(-1, -1);
+
+    public boolean exists() {
+      return seqNo >= 0;
+    }
+  }
+
+  /** A permission patch and the version of the document it was prepared against, which must exist. */
+  public record PermissionPatch(JsonNode fields, DocumentVersion before) {}
+
   private final RestHighLevelClient client;
   private final String indexName;
   private final String documentType;
@@ -58,6 +78,49 @@ public class ElasticsearchIndexingWorker {
     this.client = client;
     this.indexName = indexName;
     this.documentType = IndexedDocumentType.DOC.getValue();
+  }
+
+  public String indexName() {
+    return indexName;
+  }
+
+  /** The version a document has now, read in real time rather than from the last refresh. */
+  public DocumentVersion versionOf(String documentId) throws CedarProcessingException {
+    try {
+      var found = client.get(new GetRequest(indexName, documentId)
+          .fetchSourceContext(FetchSourceContext.DO_NOT_FETCH_SOURCE), RequestOptions.DEFAULT);
+      return found.isExists() ? new DocumentVersion(found.getSeqNo(), found.getPrimaryTerm()) : DocumentVersion.ABSENT;
+    } catch (OpenSearchStatusException e) {
+      // An index not created yet holds no documents. The first write creates it.
+      if (e.status() == RestStatus.NOT_FOUND) return DocumentVersion.ABSENT;
+      throw new CedarProcessingException(e);
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
+  }
+
+  /**
+   * Indexes a whole document if it still has the version given, and answers false if another writer has
+   * changed it. One network attempt is made: every caller keeps a durable record of the work.
+   */
+  public boolean replaceIfUnchanged(JsonNode json, String documentId, DocumentVersion before)
+      throws CedarProcessingException {
+    try {
+      IndexRequest request = new IndexRequest(indexName).id(documentId)
+          .source(JsonMapper.STRICT_MAPPER.writeValueAsString(json), XContentType.JSON);
+      if (before.exists()) request.setIfSeqNo(before.seqNo()).setIfPrimaryTerm(before.primaryTerm());
+      else request.create(true);
+      IndexResponse response = client.index(request, RequestOptions.DEFAULT);
+      if (response.status() != RestStatus.CREATED && response.status() != RestStatus.OK) {
+        throw new CedarProcessingException("Failed to index " + documentType + " " + documentId);
+      }
+      return true;
+    } catch (OpenSearchStatusException e) {
+      if (e.status() == RestStatus.CONFLICT) return false;
+      throw new CedarProcessingException(e);
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
   }
 
   /**
@@ -76,12 +139,7 @@ public class ElasticsearchIndexingWorker {
    * A null documentId falls back to a backend-generated id.
    */
   public IndexedDocumentId addToIndex(JsonNode json, @Nullable String documentId) throws CedarProcessingException {
-    return addToIndex(json, documentId, 20);
-  }
-
-  /** Durable callers retain retry intent themselves and pass zero retries to release their lock promptly. */
-  public IndexedDocumentId addToIndex(JsonNode json, @Nullable String documentId, int maxAttempts)
-      throws CedarProcessingException {
+    final int maxAttempts = 20;
     try {
       int count = 0;
       while (true) {
@@ -186,9 +244,10 @@ public class ElasticsearchIndexingWorker {
   /**
    * Replaces only graph-derived fields. A script replaces the complete info object rather than
    * recursively merging it, so properties removed from the graph cannot survive in search.
-   * Returns false only for a missing document, which the caller must fully reconstruct.
+   * Answers false if another writer has changed or removed the document since the patch was prepared,
+   * in which case its facts have to be read again.
    */
-  public boolean updatePermissionProjection(JsonNode patch, String cedarId) throws CedarProcessingException {
+  public boolean updatePermissionProjection(PermissionPatch patch, String cedarId) throws CedarProcessingException {
     try {
       var response = client.update(permissionUpdate(patch, cedarId)
               .setRefreshPolicy(org.opensearch.action.support.WriteRequest.RefreshPolicy.IMMEDIATE),
@@ -198,9 +257,7 @@ public class ElasticsearchIndexingWorker {
       }
       return true;
     } catch (OpenSearchStatusException e) {
-      if (e.status() == RestStatus.NOT_FOUND) {
-        return false;
-      }
+      if (changedMeanwhile(e.status())) return false;
       throw new CedarProcessingException(e);
     } catch (IOException e) {
       throw new CedarProcessingException(e);
@@ -219,20 +276,30 @@ public class ElasticsearchIndexingWorker {
           + "&& !params.patch.info.containsKey('datatype')) { "
           + "Map info = new HashMap(params.patch.info); info.put('datatype', keptDatatype); ctx._source.info = info; }";
 
-  static UpdateRequest permissionUpdate(String indexName, JsonNode patch, String cedarId) {
-    Map<String, Object> fields = JsonMapper.STRICT_MAPPER.convertValue(patch, Map.class);
+  /** Not retried on a conflict: the patch would carry the same facts, and it is the facts that are out of date. */
+  static UpdateRequest permissionUpdate(String indexName, PermissionPatch patch, String cedarId) {
+    Map<String, Object> fields = JsonMapper.STRICT_MAPPER.convertValue(patch.fields(), Map.class);
     Script script = new Script(ScriptType.INLINE, "painless", PERMISSION_PROJECTION_SCRIPT, Map.of("patch", fields));
-    return new UpdateRequest(indexName, cedarId).script(script).retryOnConflict(3);
+    return new UpdateRequest(indexName, cedarId).script(script)
+        .setIfSeqNo(patch.before().seqNo()).setIfPrimaryTerm(patch.before().primaryTerm());
   }
 
-  private UpdateRequest permissionUpdate(JsonNode patch, String cedarId) {
+  private UpdateRequest permissionUpdate(PermissionPatch patch, String cedarId) {
     return permissionUpdate(indexName, patch, cedarId);
   }
 
-  /** Returns only missing canonical IDs; every other failed item fails the durable batch. */
-  public java.util.Set<String> updatePermissionProjections(Map<String, JsonNode> patches)
+  /** An update of a document that has gone answers 404, and of one that has a newer version 409. */
+  private static boolean changedMeanwhile(RestStatus status) {
+    return status == RestStatus.NOT_FOUND || status == RestStatus.CONFLICT;
+  }
+
+  /**
+   * As above for several documents, answering those whose facts have to be read again. An item that
+   * failed for any other reason fails the batch.
+   */
+  public Set<String> updatePermissionProjections(Map<String, PermissionPatch> patches)
       throws CedarProcessingException {
-    if (patches.isEmpty()) return java.util.Set.of();
+    if (patches.isEmpty()) return Set.of();
     // OpenSearch durably accepts each write before acknowledgement. Its periodic refresh
     // makes batches searchable without stopping the consumer for competing segment flushes.
     BulkRequest request = new BulkRequest();
@@ -242,15 +309,15 @@ public class ElasticsearchIndexingWorker {
       if (response.getItems().length != patches.size()) {
         throw new CedarProcessingException("Incomplete permission bulk response");
       }
-      java.util.Set<String> missing = new java.util.HashSet<>();
+      Set<String> changed = new HashSet<>();
       for (var item : response.getItems()) {
         if (item.isFailed()) {
-          if (item.status() == RestStatus.NOT_FOUND) missing.add(item.getId());
+          if (changedMeanwhile(item.status())) changed.add(item.getId());
           else throw new CedarProcessingException("Permission projection failed for " + item.getId()
               + ": " + item.getFailureMessage());
         }
       }
-      return missing;
+      return changed;
     } catch (IOException e) {
       throw new CedarProcessingException(e);
     }

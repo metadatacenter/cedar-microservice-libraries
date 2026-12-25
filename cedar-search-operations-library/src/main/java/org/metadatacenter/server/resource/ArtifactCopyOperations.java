@@ -20,10 +20,8 @@ import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerInstance;
 import org.metadatacenter.model.folderserver.basic.FolderServerSchemaArtifact;
-import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.ArtifactCreationProvenance;
 import org.metadatacenter.server.FolderServiceSession;
-import org.metadatacenter.server.search.elasticsearch.service.NodeIndexingService;
 import org.metadatacenter.util.CedarResourceTypeUtil;
 import org.metadatacenter.util.ModelUtil;
 
@@ -137,12 +135,6 @@ public final class ArtifactCopyOperations {
       createdResource.setDerivedFrom(CedarUntypedArtifactId.build(oldId.getId()));
     }
     return createdResource;
-  }
-
-  public static void indexCreatedArtifact(NodeIndexingService indexingService,
-                                          FolderServerArtifact artifact,
-                                          CedarRequestContext context) throws CedarProcessingException {
-    indexingService.indexDocument(artifact, context);
   }
 
   private ArtifactCopyOperations() {

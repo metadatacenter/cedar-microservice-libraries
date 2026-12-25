@@ -350,11 +350,13 @@ class ValueConstraintSearchProbeIT {
     var patch = NodeIndexingService.permissionProjectionFields(document);
     var shared = patch.deepCopy();
     shared.withArray("users").add(outsider.getCedarUser().getId() + "|viewer");
-    assertTrue(index.writer().updatePermissionProjection(shared, id));
+    assertTrue(index.writer().updatePermissionProjection(
+        new ElasticsearchIndexingWorker.PermissionPatch(shared, index.writer().versionOf(id)), id));
     var visible = run(index, outsider, query, false);
     assertEquals(1, visible.getTotalCount());
     assertEquals(Set.of(id), ids(visible));
-    assertTrue(index.writer().updatePermissionProjection(patch, id));
+    assertTrue(index.writer().updatePermissionProjection(
+        new ElasticsearchIndexingWorker.PermissionPatch(patch, index.writer().versionOf(id)), id));
     assertEquals(0, run(index, outsider, query, false).getTotalCount());
     assertEquals(0, run(index, outsider, query, true).getTotalCount());
     assertEquals(ids(original), ids(run(index, owner, query, false)));

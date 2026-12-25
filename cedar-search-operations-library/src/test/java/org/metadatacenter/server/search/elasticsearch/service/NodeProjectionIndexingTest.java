@@ -5,6 +5,7 @@ import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.search.IndexingDocumentDocument;
+import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker.DocumentVersion;
 import org.metadatacenter.server.search.util.IndexRebuildRegistry;
 import org.opensearch.action.index.IndexRequest;
 import org.opensearch.action.index.IndexResponse;
@@ -33,6 +34,8 @@ class NodeProjectionIndexingTest {
         .when(service).createIndexDocument(same(artifact),isNull(),isNull(),isNull(),eq(false));
     var reply=mock(IndexResponse.class);
     when(reply.status()).thenReturn(RestStatus.OK); when(reply.getId()).thenReturn("https://repo.metadatacenter.org/templates/11111111-1111-1111-1111-111111111111");
+    var before=new NodeIndexingService.DocumentState(new DocumentVersion(7,1),
+        new NodeIndexingService.MirrorState("rebuild",DocumentVersion.ABSENT));
     var unavailable=new AtomicBoolean(true);
     when(client.index(any(IndexRequest.class),any(RequestOptions.class))).thenAnswer(call -> {
       IndexRequest request=call.getArgument(0);
@@ -42,11 +45,11 @@ class NodeProjectionIndexingTest {
     });
     try(var registry=mockStatic(IndexRebuildRegistry.class)) {
       registry.when(IndexRebuildRegistry::inProgressIndex).thenReturn(Optional.of("rebuild"));
-      assertThrows(CedarProcessingException.class,() -> service.indexDocument(artifact,null,null,null,false,true));
+      assertThrows(CedarProcessingException.class,() -> service.replaceDocument(artifact,null,null,null,before));
       verify(client,times(2)).index(any(IndexRequest.class),any(RequestOptions.class));
       registry.verify(() -> IndexRebuildRegistry.recordLiveWrite("https://repo.metadatacenter.org/templates/11111111-1111-1111-1111-111111111111"),never());
       unavailable.set(false);
-      assertNotNull(service.indexDocument(artifact,null,null,null,false,true));
+      assertTrue(service.replaceDocument(artifact,null,null,null,before));
       verify(client,times(4)).index(any(IndexRequest.class),any(RequestOptions.class));
       registry.verify(() -> IndexRebuildRegistry.recordLiveWrite("https://repo.metadatacenter.org/templates/11111111-1111-1111-1111-111111111111"));
     }

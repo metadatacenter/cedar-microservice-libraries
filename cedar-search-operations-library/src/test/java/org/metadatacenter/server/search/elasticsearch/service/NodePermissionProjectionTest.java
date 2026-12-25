@@ -15,6 +15,7 @@ import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.search.IndexingDocumentDocument;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker.DocumentVersion;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
@@ -33,6 +34,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class NodePermissionProjectionTest {
+
+  private static final NodeIndexingService.DocumentState NOT_INDEXED =
+      new NodeIndexingService.DocumentState(DocumentVersion.ABSENT, null);
+
   @Test
   void projectionUpdatesOnlyGraphFieldsAndExplicitlyClearsAbsentValues() throws Exception {
     var document = JsonMapper.STRICT_MAPPER.readValue("""
@@ -67,7 +72,7 @@ class NodePermissionProjectionTest {
     try (var dataServices = mockStatic(CedarDataServices.class)) {
       dataServices.when(CedarDataServices::getInstance).thenReturn(services);
       var projection = service.preparePermissionProjection(resource,
-          new CedarNodeMaterializedPermissions(resource.getResourceId(), NodeSharePermission.NONE), null, null);
+          new CedarNodeMaterializedPermissions(resource.getResourceId(), NodeSharePermission.NONE), null, null, NOT_INDEXED);
       assertEquals(expected, projection.patch().get("summaryText").asText());
     }
   }
@@ -100,7 +105,7 @@ class NodePermissionProjectionTest {
 
     try (var dataServices = mockStatic(CedarDataServices.class)) {
       dataServices.when(CedarDataServices::getInstance).thenReturn(services);
-      var patch = service.preparePermissionProjection(template, permissions, categories, null).patch();
+      var patch = service.preparePermissionProjection(template, permissions, categories, null, NOT_INDEXED).patch();
 
       assertEquals("[\"user|viewer\",\"user|editor\"]", patch.get("users").toString());
       assertEquals("[\"group|viewer\"]", patch.get("groups").toString());
