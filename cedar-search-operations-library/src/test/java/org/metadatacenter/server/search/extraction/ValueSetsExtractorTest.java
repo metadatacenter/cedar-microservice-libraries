@@ -131,6 +131,20 @@ class ValueSetsExtractorTest {
   }
 
   @Test
+  void ignoresSpacesAroundIdentifiers() throws Exception {
+    Path path = write("""
+        <owl:Class rdf:about=" yes ">
+          <rdfs:subClassOf rdf:resource="yes-no "/>
+          <rdfs:label>Yes</rdfs:label>
+          <skos:relatedMatch rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C153820 "/>
+        </owl:Class>
+        """);
+    var values = new ValueSetsExtractor().extractPossibleValues(Set.of(NS + "yes-no"), path.toString());
+    assertEquals(Set.of("Yes"), values.getValueLabels());
+    assertEquals(Set.of("C153820"), values.getValueConcepts());
+  }
+
+  @Test
   void preservesImplicitClassesAndIgnoresAnonymousRelationshipsAndSelfLinks() throws Exception {
     Path path = write("""
         <rdf:Description rdf:about="implicit">

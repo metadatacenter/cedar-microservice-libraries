@@ -86,13 +86,17 @@ public class CypherQueryBuilderCategoryPermission extends AbstractCypherQueryBui
   }
 
   public static String ensureViewerRoleForGroup() {
+    return ensureRoleForGroup(CategoryRole.VIEWER);
+  }
+
+  public static String ensureRoleForGroup(CategoryRole role) {
     return """
         MATCH (group:<LABEL.GROUP> {<PROP.ID>:{<PH.GROUP_ID>}})
         MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:{<PH.CATEGORY_ID>}})
-        MERGE (group)-[grant:VIEWER_ROLE]->(category)
+        MERGE (group)-[grant:%s]->(category)
         ON CREATE SET category._cedarAclRevision = coalesce(category._cedarAclRevision, 1) + 1
         RETURN group
-        """;
+        """.formatted(RelationLabel.forCategoryRole(role));
   }
 
   public static String getAuthority() {

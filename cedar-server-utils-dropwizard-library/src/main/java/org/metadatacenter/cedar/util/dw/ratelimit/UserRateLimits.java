@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class UserRateLimits {
   public static final String VERIFIED_INTERNAL_SERVICE = UserRateLimits.class.getName() + ".internal";
   private static final String ADMISSION = UserRateLimits.class.getName() + ".admission";
+  private static final String ANONYMOUS = UserRateLimits.class.getName() + ".anonymous";
   private final RateLimitConfig config;
   private final QuotaStore store;
   private final MetricRegistry metrics;
@@ -30,6 +31,9 @@ public final class UserRateLimits {
       metrics.meter("cedar.rateLimits.internal").mark();
       return;
     }
+    if (!config.getAnonymous().getMode().equals("off")) {
+      request.setAttribute(ANONYMOUS, this);
+    }
     if (!config.getMode().equals("off") && request.getAttribute(ADMISSION) == null) {
       String policy = switch (method) { case "GET", "HEAD", "OPTIONS" -> "reads"; default -> "writes"; };
       request.setAttribute(ADMISSION, new Admission(policy));
@@ -40,6 +44,42 @@ public final class UserRateLimits {
   public static void check(HttpServletRequest request, @Nullable CedarUser user) {
     if (request != null && user != null && request.getAttribute(ADMISSION) instanceof Admission admission) {
       admission.check(user.getId());
+    }
+  }
+
+  /**
+   * Charges one request to the allowance that every caller of {@code credential} shares, or refuses it. A
+   * handler that asks its caller for no credential calls this once, before it spends one the deployment holds.
+   */
+  public static void checkAnonymous(HttpServletRequest request, String credential) {
+    if (request != null && request.getAttribute(ANONYMOUS) instanceof UserRateLimits limits) {
+      limits.chargeAnonymous(credential);
+    }
+  }
+
+  private void chargeAnonymous(String credential) {
+    RateLimitConfig.AnonymousPolicy policy = config.getAnonymous();
+    boolean enforcing = policy.getMode().equals("enforce");
+    String meter = "anonymous." + credential;
+    QuotaStore.Decision decision;
+    try {
+      decision = store.acquireAnonymous(credential);
+    } catch (RuntimeException e) {
+      mark(meter, "unavailable");
+      if (enforcing && policy.getFailureMode().equals("closed")) {
+        mark(meter, "failedClosed");
+        throw new UserRateLimitException(503, "anonymous", 1);
+      }
+      mark(meter, "failedOpen");
+      return;
+    }
+    if (decision.allowed()) {
+      mark(meter, "allowed");
+    } else if (!enforcing) {
+      mark(meter, "wouldReject");
+    } else {
+      mark(meter, "rejected");
+      throw new UserRateLimitException(429, "anonymous", decision.retryAfterSeconds());
     }
   }
 

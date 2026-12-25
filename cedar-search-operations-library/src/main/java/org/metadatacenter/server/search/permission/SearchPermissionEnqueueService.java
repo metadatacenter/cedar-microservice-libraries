@@ -166,6 +166,16 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
     };
   }
 
+  /**
+   * The event that brings the search document of one resource up to date with the graph, written in the
+   * graph transaction of the change that dated it. A relay delivers it on its next pass, whichever
+   * process that relay runs in.
+   */
+  public static GraphWrite projectionEvent(CedarFilesystemResourceId id) {
+    return transaction -> Neo4jSearchPermissionOutbox.appendIn(transaction,
+        new SearchPermissionQueueEvent(id.getId(), RESOURCE_PERMISSION_CHANGED));
+  }
+
   public void groupMembersUpdated(String id) {
     enqueue(id, GROUP_MEMBERS_UPDATED);
   }

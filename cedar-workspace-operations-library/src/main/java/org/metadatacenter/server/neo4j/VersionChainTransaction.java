@@ -106,6 +106,15 @@ public final class VersionChainTransaction {
         Map.of("id",id,"previous",previousChanged)).consume();
   }
 
+  /**
+   * Removes the job a registration committed, for a caller that has indexed the new artifact itself. A
+   * job that has moved on or that a projection has claimed describes later work and stays.
+   */
+  public static void retireRegistrationProjection(Transaction tx, String id) {
+    tx.run("MATCH (j:CedarVersionProjection {resourceId:$id}) WHERE j.generation=1 AND j.claim IS NULL DELETE j",
+        Map.of("id",id)).consume();
+  }
+
   /** The snapshot belongs to the graph commit, never to a delayed request's later callback. */
   public static void enqueueContent(Transaction tx, String id, String content) {
     enqueue(tx, id, false);

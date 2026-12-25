@@ -21,6 +21,52 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Explicit opt-in OpenSearch check; the normal backend-free build does not run *IT classes. */
 @Tag("integration")
 class ElasticsearchPermissionProjectionIT {
+  private static ElasticsearchIndexingWorker.PermissionPatch current(ElasticsearchIndexingWorker worker,
+      com.fasterxml.jackson.databind.JsonNode patch, String id) throws Exception {
+    return new ElasticsearchIndexingWorker.PermissionPatch(patch, worker.versionOf(id));
+  }
+
+  /**
+   * Every write that names a version is refused once another writer has changed, created or removed the
+   * document, singly and in bulk, and leaves what that writer stored.
+   */
+  @Test
+  void aWriteIsRefusedOnceAnotherWriterHasChangedTheDocument() throws Exception {
+    String index = "cedar-permission-it-" + UUID.randomUUID();
+    String host = System.getenv().getOrDefault("CEDAR_OPENSEARCH_HOST", "127.0.0.1");
+    int port = Integer.parseInt(System.getenv().getOrDefault("CEDAR_OPENSEARCH_REST_PORT", "9200"));
+    try (var client = new RestHighLevelClient(RestClient.builder(new HttpHost(host, port, "http")))) {
+      var worker = new ElasticsearchIndexingWorker(index, client);
+      assertFalse(worker.versionOf("resource").exists(), "an index that does not exist holds no document");
+      client.indices().create(new CreateIndexRequest(index), RequestOptions.DEFAULT);
+      try {
+        var absent = worker.versionOf("resource");
+        assertFalse(absent.exists());
+        var first = JsonMapper.STRICT_MAPPER.readTree("{\"info\":{}, \"summaryText\":\"first\"}");
+        var second = JsonMapper.STRICT_MAPPER.readTree("{\"info\":{}, \"summaryText\":\"second\"}");
+        assertTrue(worker.replaceIfUnchanged(first, "resource", absent));
+        assertFalse(worker.replaceIfUnchanged(second, "resource", absent), "it was created meanwhile");
+
+        var before = worker.versionOf("resource");
+        assertTrue(worker.replaceIfUnchanged(second, "resource", before));
+        var stale = new ElasticsearchIndexingWorker.PermissionPatch(first, before);
+        assertFalse(worker.replaceIfUnchanged(first, "resource", before));
+        assertFalse(worker.updatePermissionProjection(stale, "resource"));
+        assertEquals(java.util.Set.of("resource"), worker.updatePermissionProjections(Map.of("resource", stale)));
+        assertEquals("second", JsonMapper.STRICT_MAPPER.readTree(client.get(new GetRequest(index, "resource"),
+            RequestOptions.DEFAULT).getSourceAsString()).get("summaryText").asText());
+
+        before = worker.versionOf("resource");
+        worker.removeFromIndex("resource");
+        assertFalse(worker.replaceIfUnchanged(first, "resource", before), "it was removed meanwhile");
+        assertFalse(worker.versionOf("resource").exists());
+        assertTrue(worker.replaceIfUnchanged(first, "resource", worker.versionOf("resource")));
+      } finally {
+        client.indices().delete(new DeleteIndexRequest(index), RequestOptions.DEFAULT);
+      }
+    }
+  }
+
   @Test
   void projectionPreservesContentReplacesPermissionsAndRemovesLegacyCopies() throws Exception {
     String index = "cedar-permission-it-" + UUID.randomUUID();
@@ -45,7 +91,7 @@ class ElasticsearchPermissionProjectionIT {
             {"info":{"name":"name", "parentFolderId":"new-folder"}, "users":["new-viewer"],
              "groups":[], "categories":[], "computedEverybodyPermission":null}
             """);
-        assertTrue(worker.updatePermissionProjection(patch, "resource-1"));
+        assertTrue(worker.updatePermissionProjection(current(worker, patch, "resource-1"), "resource-1"));
         assertEquals(patch.get("users"), searchable(client, index, "resource-1").get("users"),
             "visibility must not depend on a periodic refresh");
         var stored = JsonMapper.STRICT_MAPPER.readTree(
@@ -61,7 +107,8 @@ class ElasticsearchPermissionProjectionIT {
         var second = ((com.fasterxml.jackson.databind.node.ObjectNode) document.deepCopy()).put("cid", "resource-2");
         worker.addToIndex(second, "resource-2");
         assertEquals(java.util.Set.of("missing-bulk-resource"), worker.updatePermissionProjections(Map.of(
-            "resource-1", patch, "resource-2", patch, "missing-bulk-resource", patch)));
+            "resource-1", current(worker, patch, "resource-1"), "resource-2", current(worker, patch, "resource-2"),
+            "missing-bulk-resource", current(worker, patch, "resource-1"))));
         worker.refreshIndex();
         assertEquals(patch.get("users"), searchable(client, index, "resource-2").get("users"));
         var bulkStored = JsonMapper.STRICT_MAPPER.readTree(
@@ -72,9 +119,10 @@ class ElasticsearchPermissionProjectionIT {
         assertFalse(client.get(new GetRequest(index, "missing-bulk-resource"), RequestOptions.DEFAULT).isExists());
         var invalid = JsonMapper.STRICT_MAPPER.readTree("{\"info\":\"not an object\"}");
         assertThrows(org.metadatacenter.exception.CedarProcessingException.class,
-            () -> worker.updatePermissionProjections(Map.of("resource-1", patch, "resource-2", invalid)),
+            () -> worker.updatePermissionProjections(Map.of("resource-1", current(worker, patch, "resource-1"),
+                "resource-2", current(worker, invalid, "resource-2"))),
             "a partial bulk failure must prevent acknowledgement of the durable batch");
-        assertFalse(worker.updatePermissionProjection(patch, "missing-resource"));
+        assertFalse(worker.updatePermissionProjection(current(worker, patch, "resource-1"), "missing-resource"));
         assertFalse(client.get(new GetRequest(index, "missing-resource"), RequestOptions.DEFAULT).isExists(),
             "the caller must reconstruct a missing document, not leave a partial document in search");
       } finally {

@@ -148,6 +148,14 @@ public abstract class CedarMicroserviceResource {
     return sc;
   }
 
+  /**
+   * Charges this request to the allowance that every caller of {@code credential} shares. A method that asks
+   * its caller for no credential calls it once, before it spends one the deployment holds.
+   */
+  protected void chargeAnonymousAllowance(String credential) {
+    org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits.checkAnonymous(request, credential);
+  }
+
   private static final Map<String, Boolean> ANONYMOUS_DECLARATIONS = new ConcurrentHashMap<>();
 
   /**

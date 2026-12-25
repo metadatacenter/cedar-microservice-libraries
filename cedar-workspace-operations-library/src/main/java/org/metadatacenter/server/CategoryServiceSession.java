@@ -19,9 +19,6 @@ public interface CategoryServiceSession {
 
   FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier);
 
-  FolderServerCategory createCategory(CedarCategoryId parentId, String name, String description, String identifier,
-                                      boolean attachable);
-
   FolderServerCategory getCategoryById(CedarCategoryId categoryId);
 
   VersionedResource<FolderServerCategory> getVersionedCategoryById(CedarCategoryId categoryId);
@@ -32,10 +29,10 @@ public interface CategoryServiceSession {
 
   long getCategoryCount();
 
-  FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, ?> updateFields);
+  FolderServerCategory updateCategoryById(CedarCategoryId categoryId, Map<NodeProperty, String> updateFields);
 
   VersionedResource<FolderServerCategory> updateCategoryById(CedarCategoryId categoryId,
-                                                               Map<NodeProperty, ?> updateFields,
+                                                               Map<NodeProperty, String> updateFields,
                                                                RevisionPrecondition precondition);
 
   boolean deleteCategoryById(CedarCategoryId categoryId);
@@ -52,7 +49,7 @@ public interface CategoryServiceSession {
 
   /**
    * Restores historical category assignments during archive import without applying live
-   * attachability or hierarchy-replacement checks.
+   * hierarchy checks or replacement.
    */
   boolean restoreCategoriesOnArtifact(List<CedarCategoryId> categoryIds, CedarArtifactId artifactId);
 

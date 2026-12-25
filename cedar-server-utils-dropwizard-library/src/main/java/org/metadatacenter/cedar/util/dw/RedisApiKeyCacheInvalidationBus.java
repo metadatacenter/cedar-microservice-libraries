@@ -4,7 +4,10 @@ import org.jspecify.annotations.Nullable;
 import org.metadatacenter.config.CacheServerConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import redis.clients.jedis.DefaultJedisClientConfig;
+import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.Jedis;
+import redis.clients.jedis.JedisClientConfig;
 import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
 import redis.clients.jedis.JedisPubSub;
@@ -27,6 +30,11 @@ public final class RedisApiKeyCacheInvalidationBus implements AutoCloseable {
   public static final String CHANNEL = "cedar:auth:api-key-cache:invalidate";
   private static final int PUBLISH_TIMEOUT_MILLIS = 500;
   private static final int SUBSCRIBE_TIMEOUT_MILLIS = 0; // blocking pub/sub socket
+  // Jedis never negotiates RESP3, and warns on every connection that leaves negotiation on.
+  private static final JedisClientConfig SUBSCRIBE_CONFIG = DefaultJedisClientConfig.builder()
+      .timeoutMillis(SUBSCRIBE_TIMEOUT_MILLIS)
+      .serverDefaultProtocol()
+      .build();
   private static final long RECONNECT_INITIAL_MILLIS = 1_000L;
   private static final long RECONNECT_MAX_MILLIS = 5_000L;
 
@@ -92,7 +100,7 @@ public final class RedisApiKeyCacheInvalidationBus implements AutoCloseable {
         }
       };
       activePubSub = pubSub;
-      try (Jedis jedis = new Jedis(host, port, SUBSCRIBE_TIMEOUT_MILLIS)) {
+      try (Jedis jedis = new Jedis(new HostAndPort(host, port), SUBSCRIBE_CONFIG)) {
         subscriberJedis = jedis;
         backoffMillis = RECONNECT_INITIAL_MILLIS;
         jedis.subscribe(pubSub, CHANNEL);

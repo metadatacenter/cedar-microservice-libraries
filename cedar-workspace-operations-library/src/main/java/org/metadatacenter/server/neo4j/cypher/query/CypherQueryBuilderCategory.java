@@ -34,7 +34,6 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
     sb.append(buildCreateAssignment(NodeProperty.LAST_UPDATED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.OWNED_BY)).append(",");
     sb.append(buildCreateAssignment(NodeProperty.PARENT_CATEGORY_ID)).append(",");
-    sb.append(buildCreateAssignment(NodeProperty.ATTACHABLE)).append(",");
     sb.append("_cedarRevision:1");
     sb.append("})");
 
@@ -219,16 +218,7 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
         + " UNWIND {<PH.CATEGORY_ID_LIST>} AS reqId"
         + " MATCH (category:<LABEL.CATEGORY> {<PROP.ID>:reqId})"
         + " RETURN category.<PROP.ID> AS id, category.<PROP.NAME> AS name,"
-        + " category.<PROP.PARENT_CATEGORY_ID> AS parentCategoryId,"
-        + " coalesce(category.<PROP.ATTACHABLE>, true) AS attachable";
-  }
-
-  public static String findHierarchyConflictInCategoryList() {
-    return " MATCH (ancestor:<LABEL.CATEGORY>)-[:<REL.CONTAINSCATEGORY>*1..]->(descendant:<LABEL.CATEGORY>)"
-        + " WHERE ancestor.<PROP.ID> IN {<PH.CATEGORY_ID_LIST>} AND descendant.<PROP.ID> IN {<PH.CATEGORY_ID_LIST>}"
-        + " RETURN ancestor.<PROP.ID> AS ancestorId, ancestor.<PROP.NAME> AS ancestorName,"
-        + " descendant.<PROP.ID> AS descendantId, descendant.<PROP.NAME> AS descendantName"
-        + " LIMIT 1";
+        + " category.<PROP.PARENT_CATEGORY_ID> AS parentCategoryId";
   }
 
   public static String findAlreadyAttachedCategories() {
@@ -236,28 +226,6 @@ public class CypherQueryBuilderCategory extends AbstractCypherQueryBuilder {
         + " WHERE existing.<PROP.ID> IN {<PH.CATEGORY_ID_LIST>}"
         + " RETURN existing.<PROP.ID> AS id, existing.<PROP.NAME> AS name"
         + " LIMIT 1";
-  }
-
-  public static String findAttachedDescendantsOfRequested() {
-    return " MATCH (req:<LABEL.CATEGORY>)-[:<REL.CONTAINSCATEGORY>*1..]->(existing:<LABEL.CATEGORY>)-[:<REL.CONTAINSARTIFACT>]->(artifact:<LABEL.RESOURCE> {<PROP.ID>:{<PH.ARTIFACT_ID>}})"
-        + " WHERE req.<PROP.ID> IN {<PH.CATEGORY_ID_LIST>}"
-        + " RETURN req.<PROP.ID> AS reqId, req.<PROP.NAME> AS reqName,"
-        + " existing.<PROP.ID> AS existingId, existing.<PROP.NAME> AS existingName"
-        + " LIMIT 1";
-  }
-
-  public static String findAttachedAncestorsOfRequested() {
-    return " MATCH (existing:<LABEL.CATEGORY>)-[:<REL.CONTAINSCATEGORY>*1..]->(req:<LABEL.CATEGORY>)"
-        + " MATCH (existing)-[:<REL.CONTAINSARTIFACT>]->(artifact:<LABEL.RESOURCE> {<PROP.ID>:{<PH.ARTIFACT_ID>}})"
-        + " WHERE req.<PROP.ID> IN {<PH.CATEGORY_ID_LIST>}"
-        + " RETURN DISTINCT existing.<PROP.ID> AS ancestorId, existing.<PROP.NAME> AS ancestorName";
-  }
-
-  public static String detachCategoriesFromArtifactByIds() {
-    return " MATCH (category:<LABEL.CATEGORY>)-[relation:<REL.CONTAINSARTIFACT>]->(artifact:<LABEL.RESOURCE> {<PROP.ID>:{<PH.ARTIFACT_ID>}})"
-        + " WHERE category.<PROP.ID> IN {<PH.CATEGORY_ID_LIST>}"
-        + " DELETE relation"
-        + " RETURN count(relation) AS detachedCount";
   }
 
   public static String reparentCategory() {

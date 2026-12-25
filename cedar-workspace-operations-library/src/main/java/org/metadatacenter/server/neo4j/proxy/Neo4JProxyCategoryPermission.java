@@ -171,10 +171,14 @@ public class Neo4JProxyCategoryPermission extends AbstractNeo4JProxy {
   }
 
   boolean ensureViewerRoleForGroup(CedarCategoryId categoryId, CedarGroupId groupId) {
+    return ensureRoleForGroup(categoryId, groupId, CategoryRole.VIEWER);
+  }
+
+  boolean ensureRoleForGroup(CedarCategoryId categoryId, CedarGroupId groupId, CategoryRole role) {
     CypherQuery query = new CypherQueryWithParameters(
-        CypherQueryBuilderCategoryPermission.ensureViewerRoleForGroup(),
+        CypherQueryBuilderCategoryPermission.ensureRoleForGroup(role),
         AbstractCypherParamBuilder.matchGroupIdAndCategoryId(groupId, categoryId));
-    return executeWrite(query, "ensuring category Viewer role");
+    return executeWrite(query, "ensuring category " + role.name() + " role");
   }
 
   private boolean addCategoryRole(CedarCategoryId categoryId, CedarUserId userId, CategoryRole role) {

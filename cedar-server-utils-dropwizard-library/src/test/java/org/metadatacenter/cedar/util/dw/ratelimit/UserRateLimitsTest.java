@@ -32,6 +32,7 @@ class UserRateLimitsTest {
       if (failed) throw new IllegalStateException("Redis unavailable");
       return new Decision(false, 7, policy);
     }
+    @Override public Decision acquireAnonymous(String credential) { return acquire(credential, "anonymous"); }
     @Override public void close() {}
   }
   private UserRateLimits limits(String mode, Store store, MetricRegistry metrics) {
@@ -90,6 +91,55 @@ class UserRateLimitsTest {
       assertEquals(1, metrics.meter("cedar.rateLimits.reads.unavailable").getCount());
       assertEquals(1, metrics.meter("cedar.rateLimits.writes.unavailable").getCount());
     }
+  }
+
+  private UserRateLimits anonymousLimits(String userMode, Map<String, String> anonymous, Store store, MetricRegistry metrics) {
+    return new UserRateLimits(new ObjectMapper().convertValue(Map.of("mode", userMode, "anonymous", anonymous),
+        RateLimitConfig.class), store, metrics);
+  }
+
+  @Test void anonymousCallersShareOneAllowancePerCredentialWhateverTheUserModeIs() {
+    var store = new Store(); var metrics = new MetricRegistry();
+    var observing = anonymousLimits("enforce", Map.of("mode", "observe"), store, metrics);
+    var observed = request(); observing.prepare(observed, "POST", false);
+    UserRateLimits.checkAnonymous(observed, "bioportal");
+    assertEquals(1, metrics.meter("cedar.rateLimits.anonymous.bioportal.wouldReject").getCount());
+
+    var enforcing = anonymousLimits("off", Map.of("mode", "enforce"), store, metrics);
+    var refused = request(); enforcing.prepare(refused, "POST", false);
+    var response = new CedarExceptionMapper().toResponse(
+        assertThrows(UserRateLimitException.class, () -> UserRateLimits.checkAnonymous(refused, "orcid")));
+    assertEquals(429, response.getStatus());
+    assertEquals("7", response.getHeaderString("Retry-After"));
+    assertEquals("anonymous", ((org.metadatacenter.util.http.CedarError) response.getEntity()).parameters.get("policy"));
+    assertEquals(1, metrics.meter("cedar.rateLimits.anonymous.orcid.rejected").getCount());
+    assertEquals(List.of("bioportal", "orcid"), store.users);
+    assertEquals(0, metrics.meter("cedar.rateLimits.writes.wouldReject").getCount(), "no user quota is charged");
+  }
+
+  @Test void theAnonymousAllowanceIsNotChargedWhenOffOrForAVerifiedInternalCall() {
+    var store = new Store();
+    var off = request(); anonymousLimits("enforce", Map.of("mode", "off"), store, new MetricRegistry()).prepare(off, "GET", false);
+    UserRateLimits.checkAnonymous(off, "bioportal");
+    var internal = request(); anonymousLimits("off", Map.of("mode", "enforce"), store, new MetricRegistry()).prepare(internal, "GET", true);
+    UserRateLimits.checkAnonymous(internal, "bioportal");
+    UserRateLimits.checkAnonymous(request(), "bioportal");
+    assertEquals(0, store.calls);
+  }
+
+  @Test void aRedisFailureServesAnonymousCallersUnlessTheAllowanceIsClosed() {
+    for (var settings : List.of(Map.of("mode", "observe", "failureMode", "closed"), Map.of("mode", "enforce"))) {
+      var store = new Store(); store.failed = true; var metrics = new MetricRegistry();
+      var request = request(); anonymousLimits("off", settings, store, metrics).prepare(request, "GET", false);
+      UserRateLimits.checkAnonymous(request, "bioportal");
+      assertEquals(1, metrics.meter("cedar.rateLimits.anonymous.bioportal.failedOpen").getCount());
+    }
+    var store = new Store(); store.failed = true; var metrics = new MetricRegistry();
+    var request = request();
+    anonymousLimits("off", Map.of("mode", "enforce", "failureMode", "closed"), store, metrics).prepare(request, "GET", false);
+    var refusal = assertThrows(UserRateLimitException.class, () -> UserRateLimits.checkAnonymous(request, "bioportal"));
+    assertEquals(503, new CedarExceptionMapper().toResponse(refusal).getStatus());
+    assertEquals(1, metrics.meter("cedar.rateLimits.anonymous.bioportal.failedClosed").getCount());
   }
 
   /**

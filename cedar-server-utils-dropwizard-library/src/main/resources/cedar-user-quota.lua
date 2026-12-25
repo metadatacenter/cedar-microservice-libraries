@@ -4,7 +4,7 @@ local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + tonumber(time[2]) / 1000
 local tokens, stamps, rates, capacities = {}, {}, {}, {}
 local retry, blocked = 0, 0
-for i = 1, 2 do
+for i = 1, #KEYS do
   rates[i] = tonumber(ARGV[2*i-1])
   capacities[i] = tonumber(ARGV[2*i])
   local previous = redis.call('HMGET', KEYS[i], 'tokens', 'time')
@@ -17,7 +17,7 @@ for i = 1, 2 do
   end
 end
 local allowed = retry == 0
-for i = 1, 2 do
+for i = 1, #KEYS do
   if allowed then tokens[i] = tokens[i] - 1 end
   redis.call('HSET', KEYS[i], 'tokens', tostring(tokens[i]), 'time', tostring(stamps[i]))
   -- An idle bucket has fully refilled before it expires. No permanent per-user records.

@@ -1,6 +1,7 @@
 package org.metadatacenter.server.neo4j.proxy;
 
 import org.metadatacenter.config.CedarConfig;
+import org.metadatacenter.config.DefaultCategoryCatalog;
 import org.metadatacenter.config.FolderStructureConfig;
 import org.metadatacenter.id.CedarCategoryId;
 import org.metadatacenter.id.CedarFolderId;
@@ -11,7 +12,9 @@ import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.AdminServiceSession;
+import org.metadatacenter.server.DefaultCategorySeedReport;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.UserServiceSession;
 import org.metadatacenter.server.neo4j.*;
@@ -22,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession implements AdminServiceSession {
@@ -124,11 +128,74 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       newUsersFolder.setUserHome(false);
 
       CedarFolderId newUsersFolderId = linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class);
-      proxies.folder().createFolderAsChildOfId(newUsersFolder, rootFolderId, newUsersFolderId);
+      proxies.folder().createFolderAsChildOfId(newUsersFolder, rootFolderId, newUsersFolderId, GraphWrite.NONE);
     }
 
     FolderServerCategory rootCategory = ensureRootCategoryExists(userId, everybody);
-    ensureCdeRootCategoryExists(rootCategory, userId);
+    ensureDefaultCategoriesExist(rootCategory, everybody, userId, cedarConfig.getDefaultCategories());
+  }
+
+  @Override
+  public DefaultCategorySeedReport ensureDefaultCategoriesExist() {
+    return ensureDefaultCategoriesExist(cedarConfig.getDefaultCategories());
+  }
+
+  @Override
+  public DefaultCategorySeedReport ensureDefaultCategoriesExist(DefaultCategoryCatalog catalog) {
+    Objects.requireNonNull(catalog, "catalog");
+    FolderServerGroup everybody = proxies.group().getEverybodyGroup();
+    if (everybody == null) {
+      throw new IllegalStateException("The Everybody group does not exist");
+    }
+    CedarUserId userId = cu.getResourceId();
+    FolderServerCategory rootCategory = ensureRootCategoryExists(userId, everybody);
+    return ensureDefaultCategoriesExist(rootCategory, everybody, userId, catalog);
+  }
+
+  private DefaultCategorySeedReport ensureDefaultCategoriesExist(
+      FolderServerCategory rootCategory,
+      FolderServerGroup everybody,
+      CedarUserId userId,
+      DefaultCategoryCatalog catalog) {
+    int[] counts = new int[2];
+    seedCategoryChildren(rootCategory.getResourceId(), everybody.getResourceId(), userId, catalog.categories(), counts);
+    DefaultCategorySeedReport report = new DefaultCategorySeedReport(counts[0], counts[1]);
+    log.info("Default categories ensured: {} created, {} already present", report.created(), report.existing());
+    return report;
+  }
+
+  private void seedCategoryChildren(
+      CedarCategoryId parentId,
+      CedarGroupId everybodyGroupId,
+      CedarUserId userId,
+      List<DefaultCategoryCatalog.CategorySeed> seeds,
+      int[] counts) {
+    for (DefaultCategoryCatalog.CategorySeed seed : seeds) {
+      FolderServerCategory category = proxies.category().getCategoryByIdentifier(seed.identifier());
+      if (category == null) {
+        category = proxies.category().getCategoryByParentAndName(parentId, seed.name());
+      }
+      if (category == null) {
+        String categoryIdValue = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
+        CedarCategoryId categoryId = CedarCategoryId.build(categoryIdValue);
+        category = proxies.category().createCategory(
+            parentId, categoryId, seed.name(), seed.description(), seed.identifier(), userId);
+        if (category == null) {
+          throw new IllegalStateException("The default category '" + seed.name() + "' could not be created");
+        }
+        if (seed.everyoneRole() != null) {
+          CategoryRole role = switch (seed.everyoneRole()) {
+            case VIEWER -> CategoryRole.VIEWER;
+            case CLASSIFIER -> CategoryRole.CLASSIFIER;
+          };
+          proxies.categoryPermission().ensureRoleForGroup(category.getResourceId(), everybodyGroupId, role);
+        }
+        counts[0]++;
+      } else {
+        counts[1]++;
+      }
+      seedCategoryChildren(category.getResourceId(), everybodyGroupId, userId, seed.children(), counts);
+    }
   }
 
   private FolderServerCategory ensureRootCategoryExists(CedarUserId userId, FolderServerGroup everybody) {
@@ -141,7 +208,7 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       CedarCategoryId ccRootId = CedarCategoryId.build(rootCategoryId);
       log.info("Root Category URL just generated:" + ccRootId.getId());
       rootCategory = proxies.category().createCategory(null, ccRootId, config.getRootCategoryName(),
-          config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId, false);
+          config.getRootCategoryDescription(), config.getRootCategoryIdentifier(), userId);
       if (rootCategory == null) {
         throw new IllegalStateException("The root category could not be created");
       }
@@ -164,13 +231,11 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       String cdeCategoryId = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.CATEGORY);
       CedarCategoryId ccCdeId = CedarCategoryId.build(cdeCategoryId);
       cdeCategory = proxies.category().createCategory(rootCategory.getResourceId(), ccCdeId, cdeConfig.getName(),
-          cdeConfig.getDescription(), cdeConfig.getIdentifier(), userId, false);
+          cdeConfig.getDescription(), cdeConfig.getIdentifier(), userId);
       if (cdeCategory == null) {
         throw new IllegalStateException("The CDE root category could not be created");
       }
       log.info("CDE root category created, returned:" + cdeCategory);
-    } else if (cdeCategory.isAttachable()) {
-      proxies.category().updateCategoryById(cdeCategory.getResourceId(), java.util.Map.of(NodeProperty.ATTACHABLE, false), userId);
     }
     return cdeCategory;
   }
@@ -212,7 +277,7 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       log.info("caDSR root Category URL just generated:" + ccRootId.getId());
       caDSRRootCategory = proxies.category().createCategory(cdeRootCategory.getResourceId(), ccRootId,
           config.getCaDSRRootCategory().getName(), config.getCaDSRRootCategory().getDescription(),
-          config.getCaDSRRootCategory().getIdentifier(), cu.getResourceId(), true);
+          config.getCaDSRRootCategory().getIdentifier(), cu.getResourceId());
       if (caDSRRootCategory == null) {
         throw new IllegalStateException("The caDSR root category could not be created");
       }

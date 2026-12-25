@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ExecutionException;
@@ -34,6 +35,10 @@ import org.jspecify.annotations.Nullable;
 public class SearchPermissionExecutorService implements AutoCloseable {
 
   private static final Logger log = LoggerFactory.getLogger(SearchPermissionExecutorService.class);
+
+  /** Names no resource. Looking it up asks the graph and the index the cheapest question they answer. */
+  private static final CedarFilesystemResourceId OUTAGE_PROBE =
+      CedarUntypedFilesystemResourceId.build("search-permission-outage-probe");
 
   private final ExecutorService projectionWorkers = Executors.newFixedThreadPool(8, runnable -> {
     Thread thread = new Thread(runnable, "search-permission-projection");
@@ -77,6 +82,21 @@ public class SearchPermissionExecutorService implements AutoCloseable {
 
   public void handleEvent(SearchPermissionQueueEvent event) throws CedarProcessingException {
     handleEvents(List.of(event));
+  }
+
+  /**
+   * What keeps every event from being applied at present, or empty while the graph and the search index
+   * both answer. It tells an outage, which ends, from an event that cannot be applied however often it is
+   * tried.
+   */
+  public Optional<Exception> outage() {
+    try {
+      folderSession.findResourceById(OUTAGE_PROBE);
+      nodeIndexingService.documentState(OUTAGE_PROBE.getId());
+      return Optional.empty();
+    } catch (Exception e) {
+      return Optional.of(e);
+    }
   }
 
   /** Events request a current graph projection, so overlapping targets need only one update. */
@@ -177,7 +197,9 @@ public class SearchPermissionExecutorService implements AutoCloseable {
       }
       var batch = List.copyOf(prepared.subList(offset, Math.min(offset + 32, prepared.size())));
       writes.add(projectionWorkers.submit(() -> {
-        nodeIndexingService.updatePermissionProjections(batch);
+        for (String changed : nodeIndexingService.updatePermissionProjections(batch)) {
+          projectOne(CedarUntypedFilesystemResourceId.build(changed), false);
+        }
         return null;
       }));
     }
@@ -194,25 +216,37 @@ public class SearchPermissionExecutorService implements AutoCloseable {
     projectOne(resourceId, false);
   }
 
+  /**
+   * Projects a resource's current permissions, or with {@code prepare} assembles that projection for a
+   * batch. The document's state is read before the graph, so an artifact renamed in between keeps the
+   * name the resource server gives it: the write is refused, and this reads the graph again.
+   */
   private NodeIndexingService.@Nullable PermissionProjection projectOne(CedarFilesystemResourceId resourceId, boolean prepare)
       throws CedarProcessingException {
-    FileSystemResource node = folderSession.findResourceById(resourceId);
-    if (node == null) {
-      // The resource is gone from the graph, so any document the index still holds for it is
-      // an orphan: a permission update has nothing to write, and leaving the document in place
-      // would keep the resource visible to search and keep feeding it back to this service,
-      // which sources its work list from the index. Remove it instead.
-      log.info("The resource no longer exists, removing it from the index:" + resourceId);
-      nodeIndexingService.removeDocumentFromIndex(resourceId);
-      return null;
+    for (int round = 0; round < NodeIndexingService.MAX_ROUNDS; round++) {
+      NodeIndexingService.DocumentState before = nodeIndexingService.documentState(resourceId.getId());
+      FileSystemResource node = folderSession.findResourceById(resourceId);
+      if (node == null) {
+        // The resource is gone from the graph, so any document the index still holds for it is
+        // an orphan: a permission update has nothing to write, and leaving the document in place
+        // would keep the resource visible to search and keep feeding it back to this service,
+        // which sources its work list from the index. Remove it instead.
+        log.info("The resource no longer exists, removing it from the index:" + resourceId);
+        nodeIndexingService.removeDocumentFromIndex(resourceId);
+        return null;
+      }
+      CedarNodeMaterializedPermissions perm = permissionSession.getResourceMaterializedPermission(node);
+      CedarNodeMaterializedCategories categories = null;
+      if (node.getType() != CedarResourceType.FOLDER) {
+        categories = categorySession.getArtifactMaterializedCategories(CedarUntypedArtifactId.build(resourceId.getId()));
+      }
+      if (prepare) {
+        return nodeIndexingService.preparePermissionProjection(node, perm, categories, cedarRequestContext, before);
+      }
+      if (!nodeIndexingService.updatePermissionProjection(node, perm, categories, cedarRequestContext, before)) {
+        return null;
+      }
     }
-    CedarNodeMaterializedPermissions perm = permissionSession.getResourceMaterializedPermission(node);
-    CedarNodeMaterializedCategories categories = null;
-    if (node.getType() != CedarResourceType.FOLDER) {
-      categories = categorySession.getArtifactMaterializedCategories(CedarUntypedArtifactId.build(resourceId.getId()));
-    }
-    if (prepare) return nodeIndexingService.preparePermissionProjection(node, perm, categories, cedarRequestContext);
-    nodeIndexingService.updatePermissionProjection(node, perm, categories, cedarRequestContext);
-    return null;
+    throw new CedarProcessingException("The search document kept changing while it was written: " + resourceId.getId());
   }
 }

@@ -17,10 +17,12 @@ import org.metadatacenter.server.neo4j.CypherQuery;
 import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderArtifact;
+import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderFilesystemResource;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderResource;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderArtifact;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderCategory;
+import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFilesystemResourcePermission;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
@@ -63,6 +65,15 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
 
   FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, @Nullable String jobId,
       @Nullable ArtifactCreationProvenance stated) {
+    return createResourceAsChildOfId(newResource, parentId, jobId, stated, null);
+  }
+
+  /**
+   * Registers an artifact and commits the work of making it searchable with it. A caller that cannot
+   * reach the index afterwards has still created the artifact, and the job makes it searchable later.
+   */
+  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, @Nullable String jobId,
+      @Nullable ArtifactCreationProvenance stated, @Nullable String projectionContent) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       VersionChainTransaction.lock(tx);
@@ -70,7 +81,11 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       var created = runInTransactionGetOne(tx, new CypherQueryWithParameters(
           CypherQueryBuilderArtifact.createResourceAsChildOfId(newResource),
           CypherParamBuilderArtifact.createArtifact(newResource, parentId, stated)), FolderServerArtifact.class);
-      if (created != null) ArtifactCreateCleanupOutbox.registered(tx, jobId);
+      if (created != null) {
+        if (projectionContent == null) VersionChainTransaction.enqueue(tx, created.getId(), false);
+        else VersionChainTransaction.enqueueContent(tx, created.getId(), projectionContent);
+        ArtifactCreateCleanupOutbox.registered(tx, jobId);
+      }
       return created;
     }, "registering an artifact and retiring failed-create cleanup");
   }
@@ -93,9 +108,11 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       ArtifactCreateCleanupOutbox.requireRegistration(tx, jobId, clone.getId());
       // Ownership transfers take these same node locks. Check after locking, and hold them through
       // registration so a transfer cannot land between the ownership check and the new OWNS arc.
-      for (String id : java.util.stream.Stream.of(sourceId.getId(), parentId.getId()).sorted().toList()) {
-        var locked = tx.run("MATCH (n {_id:$id}) SET n._cedarAclRevision=coalesce(n._cedarAclRevision,1) "
-            + "RETURN n._cedarAclRevision AS revision", Map.of("id", id));
+      for (CedarFilesystemResourceId id : java.util.stream.Stream.<CedarFilesystemResourceId>of(sourceId, parentId)
+          .sorted(java.util.Comparator.comparing(CedarFilesystemResourceId::getId)).toList()) {
+        var locked = run(tx, new CypherQueryWithParameters(
+            CypherQueryBuilderFilesystemResourcePermission.lockPermissions(),
+            CypherParamBuilderFilesystemResource.matchFilesystemResource(id)));
         if (readLockedRevision(locked).isEmpty()) return null;
       }
       var owners = tx.run("MATCH (u:User {_id:$owner})-[:OWNS]->(s:Artifact {_id:$source}), "
@@ -110,10 +127,20 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
             CypherParamBuilderResource.matchSourceAndTarget(created.getResourceId(), sourceId));
         tx.run(query.getRunnableQuery(), query.getParameterMap()).consume();
         created.setDerivedFrom(CedarUntypedArtifactId.build(sourceId.getId()));
+        VersionChainTransaction.enqueue(tx, created.getId(), false);
         ArtifactCreateCleanupOutbox.registered(tx, jobId);
       }
       return created;
     }, "registering a clone for its unchanged owner");
+  }
+
+  void retireRegistrationProjection(CedarArtifactId artifactId) {
+    initializeVersioning();
+    executeInWriteTransaction(tx -> {
+      VersionChainTransaction.lock(tx);
+      VersionChainTransaction.retireRegistrationProjection(tx, artifactId.getId());
+      return true;
+    }, "retiring the projection of a registered artifact");
   }
 
   FolderServerArtifact createDraftAsChildOfId(FolderServerArtifact draft, CedarFolderId parentId,
@@ -123,6 +150,12 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
 
   FolderServerArtifact createDraftAsChildOfId(FolderServerArtifact draft, CedarFolderId parentId,
       boolean propagateSharing, String jobId, @Nullable ArtifactCreationProvenance stated) {
+    return createDraftAsChildOfId(draft, parentId, propagateSharing, jobId, stated, null);
+  }
+
+  FolderServerArtifact createDraftAsChildOfId(FolderServerArtifact draft, CedarFolderId parentId,
+      boolean propagateSharing, String jobId, @Nullable ArtifactCreationProvenance stated,
+      @Nullable String projectionContent) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       VersionChainTransaction.lock(tx);
@@ -148,6 +181,7 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
               + "SET d.everybodyPermission=s.everybodyPermission",args).consume();
         }
         VersionChainTransaction.reconcile(tx,created.getId());
+        if (projectionContent != null) VersionChainTransaction.enqueueContent(tx, created.getId(), projectionContent);
         ArtifactCreateCleanupOutbox.registered(tx, jobId);
       }
       return created;
@@ -287,10 +321,16 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
   }
 
   public boolean setDerivedFrom(CedarArtifactId newId, CedarArtifactId oldId) {
-    String cypher = CypherQueryBuilderArtifact.setDerivedFrom();
-    CypherParameters params = CypherParamBuilderResource.matchSourceAndTarget(newId, oldId);
-    CypherQuery q = new CypherQueryWithParameters(cypher, params);
-    return executeWrite(q, "setting derivedFrom");
+    initializeVersioning();
+    var query = new CypherQueryWithParameters(CypherQueryBuilderArtifact.setDerivedFrom(),
+        CypherParamBuilderResource.matchSourceAndTarget(newId, oldId));
+    return executeInWriteTransaction(tx -> {
+      VersionChainTransaction.lock(tx);
+      if (!tx.run(query.getRunnableQuery(), query.getParameterMap()).hasNext()) return false;
+      // The registration's own projection may have been written out before this link existed.
+      VersionChainTransaction.enqueue(tx, newId.getId(), false);
+      return true;
+    }, "setting derivedFrom");
   }
 
   public long getIsBasedOnCount(CedarTemplateId templateId) {

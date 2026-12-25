@@ -12,7 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
-/** One atomic admission against the user total and the selected operation bucket. */
+/**
+ * One atomic admission against the user total and the selected operation bucket, or against the single
+ * bucket that the anonymous callers of one deployment credential share.
+ */
 public final class RedisUserQuotaStore implements QuotaStore {
   private static final String SCRIPT = loadScript();
   private final RateLimitConfig config;
@@ -36,10 +39,22 @@ public final class RedisUserQuotaStore implements QuotaStore {
     List<String> keys = List.of(key + ":total", key + ":" + policy);
     List<String> args = List.of(Integer.toString(total.getRequestsPerMinute()), Integer.toString(total.getBurst()),
         Integer.toString(operation.getRequestsPerMinute()), Integer.toString(operation.getBurst()));
+    List<?> result = admit(keys, args);
+    return new Decision(((Number) result.get(0)).longValue() == 1,
+        ((Number) result.get(1)).longValue(), ((Number) result.get(2)).longValue() == 1 ? "total" : policy);
+  }
+
+  @Override public Decision acquireAnonymous(String credential) {
+    RateLimitConfig.AnonymousPolicy policy = config.getAnonymous();
+    String key = config.getRedisKeyPrefix() + ":{anonymous-" + credential + "}:" + policy.getMode();
+    List<?> result = admit(List.of(key),
+        List.of(Integer.toString(policy.getRequestsPerMinute()), Integer.toString(policy.getBurst())));
+    return new Decision(((Number) result.get(0)).longValue() == 1, ((Number) result.get(1)).longValue(), "anonymous");
+  }
+
+  private List<?> admit(List<String> keys, List<String> args) {
     try (Jedis jedis = pool.getResource()) {
-      List<?> result = (List<?>) jedis.eval(SCRIPT, keys, args);
-      return new Decision(((Number) result.get(0)).longValue() == 1,
-          ((Number) result.get(1)).longValue(), ((Number) result.get(2)).longValue() == 1 ? "total" : policy);
+      return (List<?>) jedis.eval(SCRIPT, keys, args);
     }
   }
 

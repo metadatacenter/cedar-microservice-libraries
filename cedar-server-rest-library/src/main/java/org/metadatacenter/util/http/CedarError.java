@@ -65,7 +65,7 @@ public final class CedarError {
           "specialGroupCanNotBeDeleted", "folderPermissionsCanNotBeChanged", "unknownInstanceOutputFormat",
           "folderCopyNotAllowed", "methodNotImplemented", "upstreamServerError", "nothingToDo",
           "parentCategoryNotFound", "categoryAlreadyPresent", "categoryNotFound", "categoryCanNotBeDeleted",
-          "rootCategoryCanNotBeDeleted", "unableToAttachCategory", "categoryNotAttachable", "categoryHierarchyConflict", "unableToDetachCategory",
+          "rootCategoryCanNotBeDeleted", "unableToAttachCategory", "categoryAlreadyAttached", "unableToDetachCategory",
           "noCategoriesWereAttached", "malformedJsonRequestBody", "malformedSearchTerm",
           "publishedArtifactCanNotBeChanged", "publishedArtifactCanNotBeDeleted", "versioningOnlyOnLatest",
           "versioningOnlyByOwner", "nonVersionedArtifactType", "createDraftOnlyFromPublished",

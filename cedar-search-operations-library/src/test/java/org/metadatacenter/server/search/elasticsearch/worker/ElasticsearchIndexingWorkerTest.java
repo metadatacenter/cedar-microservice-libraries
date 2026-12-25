@@ -24,6 +24,7 @@ import org.opensearch.index.reindex.DeleteByQueryRequest;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,10 +34,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ElasticsearchIndexingWorkerTest {
+
+  private static final ElasticsearchIndexingWorker.DocumentVersion INDEXED =
+      new ElasticsearchIndexingWorker.DocumentVersion(4, 1);
 
   private RestHighLevelClient client;
   private ElasticsearchIndexingWorker worker;
@@ -51,7 +56,7 @@ class ElasticsearchIndexingWorkerTest {
   void durableIndexingReleasesTheCallerAfterOneFailedNetworkAttempt() throws Exception {
     when(client.index(any(IndexRequest.class), any(RequestOptions.class))).thenThrow(new IOException("offline"));
     assertThrows(CedarProcessingException.class,
-        () -> worker.addToIndex(JsonMapper.STRICT_MAPPER.createObjectNode(), "resource-1", 0));
+        () -> worker.replaceIfUnchanged(JsonMapper.STRICT_MAPPER.createObjectNode(), "resource-1", INDEXED));
     verify(client).index(any(IndexRequest.class), any(RequestOptions.class));
   }
 
@@ -68,6 +73,58 @@ class ElasticsearchIndexingWorkerTest {
     ArgumentCaptor<BulkRequest> request = ArgumentCaptor.forClass(BulkRequest.class);
     verify(client).bulk(request.capture(), any(RequestOptions.class));
     assertEquals(2, request.getValue().numberOfActions());
+  }
+
+  @Test
+  void aBatchOfLargeDocumentsIsSentInOrderAsSeveralBoundedRequests() throws Exception {
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(mock(BulkResponse.class));
+    var documents = IntStream.range(0, 10).mapToObj(i -> documentOfBytes("resource-" + i, 2 * 1024 * 1024)).toList();
+
+    worker.addRebuildBatch(documents);
+
+    var sent = sentBulkRequests(5);
+    for (BulkRequest request : sent) {
+      assertTrue(request.estimatedSizeInBytes() <= ElasticsearchIndexingWorker.MAX_BULK_BYTES);
+      assertTrue(request.requests().stream().allMatch(item -> item.opType() == DocWriteRequest.OpType.CREATE));
+    }
+    assertEquals(documents.stream().map(IndexingDocumentDocument::getCid).toList(),
+        sent.stream().flatMap(request -> request.requests().stream()).map(DocWriteRequest::id).toList());
+  }
+
+  @Test
+  void aDocumentLargerThanTheLimitIsSentOnItsOwn() throws Exception {
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(mock(BulkResponse.class));
+
+    worker.addBatch(List.of(new IndexingDocumentDocument("before"),
+        documentOfBytes("large", (int) ElasticsearchIndexingWorker.MAX_BULK_BYTES + 1),
+        new IndexingDocumentDocument("after")));
+
+    assertEquals(List.of(List.of("before"), List.of("large"), List.of("after")), sentBulkRequests(3).stream()
+        .map(request -> request.requests().stream().map(DocWriteRequest::id).toList()).toList());
+  }
+
+  @Test
+  void aFailedRequestStopsTheRestOfTheBatch() throws Exception {
+    BulkResponse refused = mock(BulkResponse.class);
+    when(refused.hasFailures()).thenReturn(true);
+    when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(refused);
+
+    assertThrows(CedarProcessingException.class, () -> worker.addBatch(IntStream.range(0, 4)
+        .mapToObj(i -> documentOfBytes("resource-" + i, 3 * 1024 * 1024)).toList()));
+
+    sentBulkRequests(1);
+  }
+
+  private static IndexingDocumentDocument documentOfBytes(String id, int bytes) {
+    var document = new IndexingDocumentDocument(id);
+    document.setSummaryText("x".repeat(bytes));
+    return document;
+  }
+
+  private List<BulkRequest> sentBulkRequests(int count) throws IOException {
+    ArgumentCaptor<BulkRequest> request = ArgumentCaptor.forClass(BulkRequest.class);
+    verify(client, times(count)).bulk(request.capture(), any(RequestOptions.class));
+    return request.getAllValues();
   }
 
   @Test
@@ -261,7 +318,7 @@ class ElasticsearchIndexingWorkerTest {
     when(client.deleteByQuery(any(DeleteByQueryRequest.class), any(RequestOptions.class))).thenReturn(response);
   }
   @Test
-  void permissionBulkRequiresEveryResultAndOnlyTreatsNotFoundAsMissing() throws Exception {
+  void permissionBulkRequiresEveryResultAndAnswersOnlyDocumentsThatWentOrChanged() throws Exception {
     var response = mock(BulkResponse.class);
     var success = mock(org.opensearch.action.bulk.BulkItemResponse.class);
     var missing = mock(org.opensearch.action.bulk.BulkItemResponse.class);
@@ -271,11 +328,14 @@ class ElasticsearchIndexingWorkerTest {
     when(response.getItems()).thenReturn(new org.opensearch.action.bulk.BulkItemResponse[]{success, missing});
     when(client.bulk(any(BulkRequest.class), any(RequestOptions.class))).thenReturn(response);
     var patch = JsonMapper.STRICT_MAPPER.createObjectNode().put("summaryText", "summary");
-    var patches = java.util.Map.<String, com.fasterxml.jackson.databind.JsonNode>of("present", patch, "missing", patch);
+    var prepared = new ElasticsearchIndexingWorker.PermissionPatch(patch, INDEXED);
+    var patches = java.util.Map.of("present", prepared, "missing", prepared);
     assertEquals(java.util.Set.of("missing"), worker.updatePermissionProjections(patches));
     var sent = ArgumentCaptor.forClass(BulkRequest.class);
     verify(client).bulk(sent.capture(), any(RequestOptions.class));
     assertEquals(org.opensearch.action.support.WriteRequest.RefreshPolicy.NONE, sent.getValue().getRefreshPolicy());
+    when(missing.status()).thenReturn(RestStatus.CONFLICT);
+    assertEquals(java.util.Set.of("missing"), worker.updatePermissionProjections(patches));
     when(missing.status()).thenReturn(RestStatus.BAD_REQUEST);
     assertThrows(CedarProcessingException.class, () -> worker.updatePermissionProjections(patches));
     when(response.getItems()).thenReturn(new org.opensearch.action.bulk.BulkItemResponse[]{success});
@@ -287,10 +347,14 @@ class ElasticsearchIndexingWorkerTest {
     var response = mock(org.opensearch.action.update.UpdateResponse.class);
     when(response.status()).thenReturn(RestStatus.OK);
     when(client.update(any(), any())).thenReturn(response);
-    assertTrue(worker.updatePermissionProjection(JsonMapper.STRICT_MAPPER.createObjectNode(), "resource"));
+    assertTrue(worker.updatePermissionProjection(
+        new ElasticsearchIndexingWorker.PermissionPatch(JsonMapper.STRICT_MAPPER.createObjectNode(), INDEXED), "resource"));
     var sent = ArgumentCaptor.forClass(org.opensearch.action.update.UpdateRequest.class);
     verify(client).update(sent.capture(), any(RequestOptions.class));
     assertEquals(org.opensearch.action.support.WriteRequest.RefreshPolicy.IMMEDIATE, sent.getValue().getRefreshPolicy());
+    assertEquals(INDEXED.seqNo(), sent.getValue().ifSeqNo());
+    assertEquals(INDEXED.primaryTerm(), sent.getValue().ifPrimaryTerm());
+    assertEquals(0, sent.getValue().retryOnConflict(), "a retry would write the same outdated facts");
   }
 
 }

@@ -157,4 +157,45 @@ class InstanceCloneOwnershipTest {
           + "RETURN count(c) AS n").single().get("n").asInt());
     }
   }
+
+  /**
+   * Registration holds the lock every save and deletion waits for, so no query it runs may read the whole
+   * graph to find one node.
+   */
+  @Test void registrationFindsEveryNodeWithoutReadingTheWholeGraph() {
+    var ran = new java.util.LinkedHashMap<String, Map<String, Object>>();
+    var repository = new Repository() {
+      @Override protected <T> T executeInWriteTransaction(Function<Transaction, T> work, String description) {
+        return super.executeInWriteTransaction(tx -> work.apply(recording(tx, ran)), description);
+      }
+    };
+    assertNotNull(register(repository));
+    assertTrue(ran.size() > 3, ran.keySet()::toString);
+    try (var session = database.session()) {
+      ran.forEach((query, parameters) -> {
+        var plan = session.run("EXPLAIN " + query, parameters).consume().plan();
+        assertFalse(operators(plan).anyMatch(operator -> operator.startsWith("AllNodesScan")), query);
+      });
+    }
+  }
+  static java.util.stream.Stream<String> operators(org.neo4j.driver.summary.Plan plan) {
+    return java.util.stream.Stream.concat(java.util.stream.Stream.of(plan.operatorType()),
+        plan.children().stream().flatMap(child -> operators(child)));
+  }
+  /** The transaction, noting the text and parameters of each query it runs. */
+  @SuppressWarnings("unchecked")
+  static Transaction recording(Transaction tx, Map<String, Map<String, Object>> ran) {
+    return (Transaction) java.lang.reflect.Proxy.newProxyInstance(Transaction.class.getClassLoader(),
+        new Class<?>[] {Transaction.class}, (proxy, method, arguments) -> {
+          if (method.getName().equals("run") && arguments[0] instanceof String query) {
+            ran.put(query, arguments.length > 1 && arguments[1] instanceof Map<?, ?> parameters
+                ? (Map<String, Object>) parameters : Map.of());
+          }
+          try {
+            return method.invoke(tx, arguments);
+          } catch (java.lang.reflect.InvocationTargetException e) {
+            throw e.getCause();
+          }
+        });
+  }
 }

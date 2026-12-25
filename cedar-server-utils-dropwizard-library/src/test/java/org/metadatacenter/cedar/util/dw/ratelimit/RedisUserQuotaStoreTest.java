@@ -58,6 +58,24 @@ class RedisUserQuotaStoreTest {
     }
   }
 
+  @Test void separateInstancesShareOneAnonymousBucketPerCredential() {
+    var config = mapper.convertValue(Map.of("mode", "off", "redisTimeoutMillis", 1000,
+        "anonymous", Map.of("mode", "enforce", "requestsPerMinute", 1, "burst", 3)), RateLimitConfig.class);
+    try (var redis = EmbeddedRedis.start(); var first = store(config, redis.port()); var second = store(config, redis.port());
+         var client = new Jedis("127.0.0.1", redis.port())) {
+      assertTrue(first.acquireAnonymous("bioportal").allowed());
+      assertTrue(second.acquireAnonymous("bioportal").allowed());
+      assertTrue(first.acquireAnonymous("bioportal").allowed());
+      var refusal = second.acquireAnonymous("bioportal");
+      assertFalse(refusal.allowed());
+      assertEquals("anonymous", refusal.policy());
+      assertTrue(refusal.retryAfterSeconds() > 0 && refusal.retryAfterSeconds() <= 60, "" + refusal.retryAfterSeconds());
+      assertTrue(first.acquireAnonymous("orcid").allowed(), "one credential's callers cannot use up another's allowance");
+      assertEquals(2, client.keys("CEDAR-RATE-LIMIT:*").size());
+      for (String key : client.keys("CEDAR-RATE-LIMIT:*")) assertTrue(client.ttl(key) > 0);
+    }
+  }
+
   @Test void bucketsRefillAndExpireWithoutStoringUserIdentifiers() throws Exception {
     var fast = mapper.convertValue(Map.of("mode", "enforce",
         "total", Map.of("requestsPerMinute", 60000, "burst", 1),
