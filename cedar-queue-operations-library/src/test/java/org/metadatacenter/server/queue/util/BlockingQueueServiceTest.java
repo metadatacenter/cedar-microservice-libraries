@@ -119,6 +119,18 @@ class BlockingQueueServiceTest {
     assertEquals(1, permissionQueue.messageCount(), "a consumed message leaves the queue");
   }
 
+  /** Any thread may count, so the count must not go through the connection the consumer claims on. */
+  @Test
+  void messageCountDoesNotUseTheConsumersConnection() {
+    permissionQueue.enqueueEvent(
+        new SearchPermissionQueueEvent("a", SearchPermissionQueueEventType.RESOURCE_MOVED));
+    assertEquals(1, permissionQueue.messageCount(), "no consumer has opened the queue");
+
+    permissionQueue.initializeBlockingQueue();
+    permissionQueue.interruptWait();
+    assertEquals(1, permissionQueue.messageCount(), "the consumer's connection is closed");
+  }
+
   /**
    * A consumer re-initializes after a failure. The replaced connection has to be released, or a
    * queue that flaps leaks one pooled connection per retry until the pool is exhausted.
