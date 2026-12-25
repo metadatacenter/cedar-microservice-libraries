@@ -67,6 +67,14 @@ public interface FolderServiceSession {
 
   FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId, CedarFolderId newFolderId, CedarUserId userId);
 
+  /** As above, for the calling user, with {@code alongside} committed in the same transaction. */
+  FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
+                                             CedarFolderId newFolderId, GraphWrite alongside);
+
+  /** As above, for the given user, with {@code alongside} committed in the same transaction. */
+  FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
+                                             CedarFolderId newFolderId, CedarUserId userId, GraphWrite alongside);
+
   FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentFolderId);
 
   FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentFolderId, @Nullable CedarUserId userId);
@@ -81,8 +89,24 @@ public interface FolderServiceSession {
   }
 
   /** Registers a stored document, with the node carrying the times the document states when given. */
+  default FolderServerArtifact createResourceWithCleanup(FolderServerArtifact artifact, CedarFolderId parentId, String jobId,
+                                                         @Nullable ArtifactCreationProvenance stated) {
+    return createResourceWithCleanup(artifact, parentId, jobId, stated, null);
+  }
+
+  /**
+   * As above, with the document given for the projection the registration commits, so that what is
+   * derived from the document survives a failure after the commit.
+   */
   FolderServerArtifact createResourceWithCleanup(FolderServerArtifact artifact, CedarFolderId parentId, String jobId,
-                                                 ArtifactCreationProvenance stated);
+                                                 @Nullable ArtifactCreationProvenance stated,
+                                                 @Nullable String projectionContent);
+
+  /**
+   * Retires the projection a registration committed, once the caller has indexed the new artifact
+   * itself. A projection that has other work to do stays.
+   */
+  void retireRegistrationProjection(CedarArtifactId artifactId);
 
   default FolderServerArtifact createDraftWithCleanup(FolderServerArtifact draft, CedarFolderId parentId,
                                                       boolean propagateSharing, String jobId) {
@@ -107,6 +131,12 @@ public interface FolderServiceSession {
                                                            Map<NodeProperty, String> updateFields,
                                                            RevisionPrecondition precondition);
 
+  /** As above, with {@code alongside} committed in the same transaction. */
+  VersionedResource<FolderServerFolder> updateFolderById(CedarFolderId folderId,
+                                                           Map<NodeProperty, String> updateFields,
+                                                           RevisionPrecondition precondition,
+                                                           GraphWrite alongside);
+
   FolderServerArtifact updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType, Map<NodeProperty, String> updateFields);
 
   ArtifactGraphUpdateResult updateArtifactById(CedarArtifactId artifactId, CedarResourceType resourceType,
@@ -124,6 +154,9 @@ public interface FolderServiceSession {
   boolean deleteFolderById(CedarFolderId folderId);
 
   boolean deleteFolderById(CedarFolderId folderId, RevisionPrecondition precondition);
+
+  /** As above, with {@code alongside} committed in the same transaction. */
+  boolean deleteFolderById(CedarFolderId folderId, RevisionPrecondition precondition, GraphWrite alongside);
 
   boolean deleteResourceById(CedarArtifactId resourceId);
 
@@ -227,6 +260,7 @@ public interface FolderServiceSession {
 
   FolderServerFolder createUserHomeFolder();
 
+  /** Links an artifact to the one it was copied from, and commits the work of showing that in search. */
   boolean setDerivedFrom(CedarArtifactId newId, CedarArtifactId oldId);
 
   boolean setOpen(CedarArtifactId id);
@@ -235,7 +269,13 @@ public interface FolderServiceSession {
 
   boolean setOpen(CedarFolderId folderId);
 
-  VersionedResource<FolderServerFolder> setOpen(CedarFolderId folderId, RevisionPrecondition precondition);
+  default VersionedResource<FolderServerFolder> setOpen(CedarFolderId folderId, RevisionPrecondition precondition) {
+    return setOpen(folderId, precondition, GraphWrite.NONE);
+  }
+
+  /** As above, with {@code alongside} committed in the same transaction. */
+  VersionedResource<FolderServerFolder> setOpen(CedarFolderId folderId, RevisionPrecondition precondition,
+                                                GraphWrite alongside);
 
   boolean setNotOpen(CedarArtifactId id);
 
@@ -243,7 +283,13 @@ public interface FolderServiceSession {
 
   boolean setNotOpen(CedarFolderId id);
 
-  VersionedResource<FolderServerFolder> setNotOpen(CedarFolderId id, RevisionPrecondition precondition);
+  default VersionedResource<FolderServerFolder> setNotOpen(CedarFolderId id, RevisionPrecondition precondition) {
+    return setNotOpen(id, precondition, GraphWrite.NONE);
+  }
+
+  /** As above, with {@code alongside} committed in the same transaction. */
+  VersionedResource<FolderServerFolder> setNotOpen(CedarFolderId id, RevisionPrecondition precondition,
+                                                   GraphWrite alongside);
 
   long getNumberOfInstances(CedarTemplateId templateId);
 

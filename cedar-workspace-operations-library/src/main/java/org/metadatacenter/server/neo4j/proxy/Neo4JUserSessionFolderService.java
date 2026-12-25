@@ -16,6 +16,7 @@ import org.metadatacenter.model.folderserver.extract.FolderServerFolderExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.request.NodeListRequest;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.SiblingNameConflictException;
 import org.metadatacenter.server.VersionedResource;
@@ -70,9 +71,15 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   @Override
   public FolderServerArtifact createResourceWithCleanup(FolderServerArtifact artifact, CedarFolderId parentId, String jobId,
-                                                        ArtifactCreationProvenance stated) {
+                                                        @Nullable ArtifactCreationProvenance stated,
+                                                        @Nullable String projectionContent) {
     artifact.setCreatedByTotal(cu.getResourceId());
-    return proxies.artifact().createResourceAsChildOfId(artifact, parentId, jobId, stated);
+    return proxies.artifact().createResourceAsChildOfId(artifact, parentId, jobId, stated, projectionContent);
+  }
+
+  @Override
+  public void retireRegistrationProjection(CedarArtifactId artifactId) {
+    proxies.artifact().retireRegistrationProjection(artifactId);
   }
 
   @Override
@@ -98,7 +105,15 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   public VersionedResource<FolderServerFolder> updateFolderById(CedarFolderId folderId,
                                                                  Map<NodeProperty, String> updateFields,
                                                                  RevisionPrecondition precondition) {
-    return proxies.folder().updateFolderById(folderId, updateFields, cu.getResourceId(), precondition);
+    return updateFolderById(folderId, updateFields, precondition, GraphWrite.NONE);
+  }
+
+  @Override
+  public VersionedResource<FolderServerFolder> updateFolderById(CedarFolderId folderId,
+                                                                 Map<NodeProperty, String> updateFields,
+                                                                 RevisionPrecondition precondition,
+                                                                 GraphWrite alongside) {
+    return proxies.folder().updateFolderById(folderId, updateFields, cu.getResourceId(), precondition, alongside);
   }
 
   @Override
@@ -139,7 +154,12 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   @Override
   public boolean deleteFolderById(CedarFolderId folderId, RevisionPrecondition precondition) {
-    return proxies.folder().deleteFolderById(folderId, precondition);
+    return deleteFolderById(folderId, precondition, GraphWrite.NONE);
+  }
+
+  @Override
+  public boolean deleteFolderById(CedarFolderId folderId, RevisionPrecondition precondition, GraphWrite alongside) {
+    return proxies.folder().deleteFolderById(folderId, precondition, alongside);
   }
 
   @Override
@@ -326,8 +346,20 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   public @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
                                                     CedarFolderId newFolderId, CedarUserId userId) {
+    return createFolderAsChildOfId(newFolder, parentFolderId, newFolderId, userId, GraphWrite.NONE);
+  }
+
+  @Override
+  public @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
+                                                    CedarFolderId newFolderId, GraphWrite alongside) {
+    return createFolderAsChildOfId(newFolder, parentFolderId, newFolderId, cu.getResourceId(), alongside);
+  }
+
+  @Override
+  public @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
+                                                    CedarFolderId newFolderId, CedarUserId userId, GraphWrite alongside) {
     newFolder.setCreatedByTotal(userId);
-    return proxies.folder().createFolderAsChildOfId(newFolder, parentFolderId, newFolderId);
+    return proxies.folder().createFolderAsChildOfId(newFolder, parentFolderId, newFolderId, alongside);
   }
 
   @Override
@@ -607,8 +639,9 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   @Override
   public VersionedResource<FolderServerFolder> setOpen(CedarFolderId folderId,
-                                                        RevisionPrecondition precondition) {
-    return proxies.folder().setOpen(folderId, precondition);
+                                                        RevisionPrecondition precondition,
+                                                        GraphWrite alongside) {
+    return proxies.folder().setOpen(folderId, precondition, alongside);
   }
 
   @Override
@@ -618,8 +651,9 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   @Override
   public VersionedResource<FolderServerFolder> setNotOpen(CedarFolderId folderId,
-                                                           RevisionPrecondition precondition) {
-    return proxies.folder().setNotOpen(folderId, precondition);
+                                                           RevisionPrecondition precondition,
+                                                           GraphWrite alongside) {
+    return proxies.folder().setNotOpen(folderId, precondition, alongside);
   }
 
   @Override

@@ -63,6 +63,15 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
 
   FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, @Nullable String jobId,
       @Nullable ArtifactCreationProvenance stated) {
+    return createResourceAsChildOfId(newResource, parentId, jobId, stated, null);
+  }
+
+  /**
+   * Registers an artifact and commits the work of making it searchable with it. A caller that cannot
+   * reach the index afterwards has still created the artifact, and the job makes it searchable later.
+   */
+  FolderServerArtifact createResourceAsChildOfId(FolderServerArtifact newResource, CedarFolderId parentId, @Nullable String jobId,
+      @Nullable ArtifactCreationProvenance stated, @Nullable String projectionContent) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
       VersionChainTransaction.lock(tx);
@@ -70,7 +79,11 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       var created = runInTransactionGetOne(tx, new CypherQueryWithParameters(
           CypherQueryBuilderArtifact.createResourceAsChildOfId(newResource),
           CypherParamBuilderArtifact.createArtifact(newResource, parentId, stated)), FolderServerArtifact.class);
-      if (created != null) ArtifactCreateCleanupOutbox.registered(tx, jobId);
+      if (created != null) {
+        if (projectionContent == null) VersionChainTransaction.enqueue(tx, created.getId(), false);
+        else VersionChainTransaction.enqueueContent(tx, created.getId(), projectionContent);
+        ArtifactCreateCleanupOutbox.registered(tx, jobId);
+      }
       return created;
     }, "registering an artifact and retiring failed-create cleanup");
   }
@@ -110,10 +123,20 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
             CypherParamBuilderResource.matchSourceAndTarget(created.getResourceId(), sourceId));
         tx.run(query.getRunnableQuery(), query.getParameterMap()).consume();
         created.setDerivedFrom(CedarUntypedArtifactId.build(sourceId.getId()));
+        VersionChainTransaction.enqueue(tx, created.getId(), false);
         ArtifactCreateCleanupOutbox.registered(tx, jobId);
       }
       return created;
     }, "registering a clone for its unchanged owner");
+  }
+
+  void retireRegistrationProjection(CedarArtifactId artifactId) {
+    initializeVersioning();
+    executeInWriteTransaction(tx -> {
+      VersionChainTransaction.lock(tx);
+      VersionChainTransaction.retireRegistrationProjection(tx, artifactId.getId());
+      return true;
+    }, "retiring the projection of a registered artifact");
   }
 
   FolderServerArtifact createDraftAsChildOfId(FolderServerArtifact draft, CedarFolderId parentId,
@@ -287,10 +310,16 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
   }
 
   public boolean setDerivedFrom(CedarArtifactId newId, CedarArtifactId oldId) {
-    String cypher = CypherQueryBuilderArtifact.setDerivedFrom();
-    CypherParameters params = CypherParamBuilderResource.matchSourceAndTarget(newId, oldId);
-    CypherQuery q = new CypherQueryWithParameters(cypher, params);
-    return executeWrite(q, "setting derivedFrom");
+    initializeVersioning();
+    var query = new CypherQueryWithParameters(CypherQueryBuilderArtifact.setDerivedFrom(),
+        CypherParamBuilderResource.matchSourceAndTarget(newId, oldId));
+    return executeInWriteTransaction(tx -> {
+      VersionChainTransaction.lock(tx);
+      if (!tx.run(query.getRunnableQuery(), query.getParameterMap()).hasNext()) return false;
+      // The registration's own projection may have been written out before this link existed.
+      VersionChainTransaction.enqueue(tx, newId.getId(), false);
+      return true;
+    }, "setting derivedFrom");
   }
 
   public long getIsBasedOnCount(CedarTemplateId templateId) {

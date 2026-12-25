@@ -12,6 +12,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
 import org.metadatacenter.model.folderserver.basic.FolderServerUser;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.AdminServiceSession;
 import org.metadatacenter.server.DefaultCategorySeedReport;
 import org.metadatacenter.server.FolderServiceSession;
@@ -127,7 +128,7 @@ public class Neo4JUserSessionAdminService extends AbstractNeo4JUserSession imple
       newUsersFolder.setUserHome(false);
 
       CedarFolderId newUsersFolderId = linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class);
-      proxies.folder().createFolderAsChildOfId(newUsersFolder, rootFolderId, newUsersFolderId);
+      proxies.folder().createFolderAsChildOfId(newUsersFolder, rootFolderId, newUsersFolderId, GraphWrite.NONE);
     }
 
     FolderServerCategory rootCategory = ensureRootCategoryExists(userId, everybody);

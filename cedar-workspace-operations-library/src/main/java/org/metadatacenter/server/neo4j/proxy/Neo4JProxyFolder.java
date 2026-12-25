@@ -16,6 +16,7 @@ import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderFolder
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderUser;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFolder;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedResource;
@@ -81,7 +82,8 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
   VersionedResource<FolderServerFolder> updateFolderById(CedarFolderId folderId,
                                                           Map<NodeProperty, String> updateFields,
                                                           CedarUserId updatedBy,
-                                                          RevisionPrecondition precondition) {
+                                                          RevisionPrecondition precondition,
+                                                          GraphWrite alongside) {
     return executeInWriteTransaction(tx -> {
       Result locked = run(tx, new CypherQueryWithParameters(
           CypherQueryBuilderFolder.lockFolderRevision(), CypherParamBuilderFolder.matchId(folderId)));
@@ -94,16 +96,18 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
         throw new RevisionConflictException(currentRevision);
       }
       CypherParameters params = CypherParamBuilderFolder.updateFolderById(folderId, updateFields, updatedBy);
-      return readVersionedFolder(run(tx, new CypherQueryWithParameters(
+      VersionedResource<FolderServerFolder> updated = readVersionedFolder(run(tx, new CypherQueryWithParameters(
           CypherQueryBuilderFolder.updateFolderById(updateFields), params)));
+      if (updated != null) alongside.writeIn(tx);
+      return updated;
     }, "updating a versioned folder");
   }
 
   boolean deleteFolderById(CedarFolderId folderId) {
-    return deleteFolderById(folderId, RevisionPrecondition.any());
+    return deleteFolderById(folderId, RevisionPrecondition.any(), GraphWrite.NONE);
   }
 
-  boolean deleteFolderById(CedarFolderId folderId, RevisionPrecondition precondition) {
+  boolean deleteFolderById(CedarFolderId folderId, RevisionPrecondition precondition, GraphWrite alongside) {
     return executeInWriteTransaction(tx -> {
       CypherQueryWithParameters lock = new CypherQueryWithParameters(
           CypherQueryBuilderFolder.lockFolderRevision(), CypherParamBuilderFolder.matchId(folderId));
@@ -119,7 +123,9 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
 
       CypherQueryWithParameters delete = new CypherQueryWithParameters(
           CypherQueryBuilderFolder.deleteEmptyFolderById(), CypherParamBuilderFolder.matchId(folderId));
-      return run(tx, delete).hasNext();
+      boolean deleted = run(tx, delete).hasNext();
+      if (deleted) alongside.writeIn(tx);
+      return deleted;
     }, "deleting a versioned empty folder");
   }
 
@@ -129,17 +135,20 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return executeInReadTransaction(tx -> readVersionedFolder(run(tx, query)), "reading a versioned folder");
   }
 
-  VersionedResource<FolderServerFolder> setOpen(CedarFolderId folderId, RevisionPrecondition precondition) {
-    return setOpenState(folderId, precondition, true);
+  VersionedResource<FolderServerFolder> setOpen(CedarFolderId folderId, RevisionPrecondition precondition,
+                                                GraphWrite alongside) {
+    return setOpenState(folderId, precondition, true, alongside);
   }
 
-  VersionedResource<FolderServerFolder> setNotOpen(CedarFolderId folderId, RevisionPrecondition precondition) {
-    return setOpenState(folderId, precondition, false);
+  VersionedResource<FolderServerFolder> setNotOpen(CedarFolderId folderId, RevisionPrecondition precondition,
+                                                   GraphWrite alongside) {
+    return setOpenState(folderId, precondition, false, alongside);
   }
 
   private VersionedResource<FolderServerFolder> setOpenState(CedarFolderId folderId,
                                                               RevisionPrecondition precondition,
-                                                              boolean open) {
+                                                              boolean open,
+                                                              GraphWrite alongside) {
     return executeInWriteTransaction(tx -> {
       CypherParameters params = CypherParamBuilderFolder.matchId(folderId);
       Result locked = run(tx, new CypherQueryWithParameters(
@@ -152,7 +161,10 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
         throw new RevisionConflictException(currentRevision);
       }
       String cypher = open ? CypherQueryBuilderFolder.setOpen() : CypherQueryBuilderFolder.setNotOpen();
-      return readVersionedFolder(run(tx, new CypherQueryWithParameters(cypher, params)));
+      VersionedResource<FolderServerFolder> changed =
+          readVersionedFolder(run(tx, new CypherQueryWithParameters(cypher, params)));
+      if (changed != null) alongside.writeIn(tx);
+      return changed;
     }, open ? "making a folder open" : "making a folder not open");
   }
 
@@ -198,11 +210,16 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
     return null;
   }
 
-  @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId, CedarFolderId newFolderId) {
+  @Nullable FolderServerFolder createFolderAsChildOfId(FolderServerFolder newFolder, @Nullable CedarFolderId parentFolderId,
+                                                       CedarFolderId newFolderId, GraphWrite alongside) {
     String cypher = CypherQueryBuilderFolder.createFolderAsChildOfId(newFolder);
     CypherParameters params = CypherParamBuilderFolder.createFolder(newFolder, parentFolderId, newFolderId);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
-    return executeWriteGetOne(q, FolderServerFolder.class);
+    return executeInWriteTransaction(tx -> {
+      FolderServerFolder created = runInTransactionGetOne(tx, q, FolderServerFolder.class);
+      if (created != null) alongside.writeIn(tx);
+      return created;
+    }, "creating a folder");
   }
 
   public boolean setOwner(CedarFolderId folderId, CedarUserId userId) {
