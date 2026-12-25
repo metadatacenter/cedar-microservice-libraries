@@ -30,7 +30,10 @@ import org.metadatacenter.server.neo4j.CypherQueryLiteral;
 import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.GraphTransactionTimeouts;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
+import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.log.CypherQueryLog;
+import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import org.metadatacenter.server.neo4j.util.Neo4JUtil;
 import org.metadatacenter.util.json.JsonMapper;
 import org.neo4j.driver.*;
@@ -44,11 +47,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -499,6 +504,67 @@ public abstract class AbstractNeo4JProxy {
     return records;
   }
 
+  /**
+   * The query's rows, without the nodes a concurrent transaction deleted while the query read them.
+   * Neo4j returns such a node with no properties, which reads as no resource at all.
+   *
+   * <p>A row of one node is an item of a listing, and is left out once the node is confirmed gone. A
+   * path, or a row of several nodes, also states how its nodes are connected, so leaving one out would
+   * misstate it. The query runs once more instead, and answers from the graph after the deletion. A
+   * node that exists without properties stays in its row, so it still fails deserialization.</p>
+   */
+  private @Nullable List<org.neo4j.driver.Record> readRecordsWithoutDeletedNodes(Session session, CypherQuery q,
+                                                                                 TransactionConfig txConfig) {
+    List<org.neo4j.driver.Record> records = executeQueryGetRecordList(session, q, txConfig);
+    if (records != null && records.stream().anyMatch(this::isConnectedRowWithAnEmptyNode)) {
+      records = executeQueryGetRecordList(session, q, txConfig);
+    }
+    if (records == null) {
+      return null;
+    }
+    Set<String> deleted = new HashSet<>();
+    for (org.neo4j.driver.Record r : records) {
+      if (isOneEmptyNode(r)) {
+        deleted.add(r.get(0).asNode().elementId());
+      }
+    }
+    if (deleted.isEmpty()) {
+      return records;
+    }
+    CypherParameters params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID_LIST, List.copyOf(deleted));
+    List<org.neo4j.driver.Record> present = executeQueryGetRecordList(session,
+        new CypherQueryWithParameters(CypherQueryBuilderResource.getEmptyNodesByElementIds(), params),
+        GraphTransactionTimeouts.request());
+    if (present != null) {
+      present.forEach(r -> deleted.remove(r.get(0).asString()));
+    }
+    return records.stream()
+        .filter(r -> !isOneEmptyNode(r) || !deleted.contains(r.get(0).asNode().elementId()))
+        .toList();
+  }
+
+  private boolean isEmptyNode(Value value) {
+    return value.type().equals(driver.defaultTypeSystem().NODE()) && value.asNode().size() == 0;
+  }
+
+  private boolean isOneEmptyNode(org.neo4j.driver.Record r) {
+    return r.size() == 1 && isEmptyNode(r.get(0));
+  }
+
+  private boolean isConnectedRowWithAnEmptyNode(org.neo4j.driver.Record r) {
+    if (r.size() > 1) {
+      return r.values().stream().anyMatch(this::isEmptyNode);
+    }
+    if (r.size() == 1 && r.get(0).type().equals(driver.defaultTypeSystem().PATH())) {
+      for (Node n : r.get(0).asPath().nodes()) {
+        if (n.size() == 0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   protected <T extends CedarResource> List<T> executeReadGetList(CypherQuery q, Class<T> type) {
     return executeReadGetList(q, type, GraphTransactionTimeouts.request());
@@ -512,7 +578,7 @@ public abstract class AbstractNeo4JProxy {
                                                                  TransactionConfig txConfig) {
     List<T> folderServerNodeList = new ArrayList<>();
     try (Session session = driver.session()) {
-      List<org.neo4j.driver.Record> records = executeQueryGetRecordList(session, q, txConfig);
+      List<org.neo4j.driver.Record> records = readRecordsWithoutDeletedNodes(session, q, txConfig);
       if (records != null) {
         for (org.neo4j.driver.Record r : records) {
           if (r.size() == 1) {
@@ -679,7 +745,7 @@ public abstract class AbstractNeo4JProxy {
 
     List<Map<String, Object>> folderServerNodeList = new ArrayList<>();
     try (Session session = driver.session()) {
-      List<org.neo4j.driver.Record> records = executeQueryGetRecordList(session, q, GraphTransactionTimeouts.request());
+      List<org.neo4j.driver.Record> records = readRecordsWithoutDeletedNodes(session, q, GraphTransactionTimeouts.request());
       if (records != null) {
         for (org.neo4j.driver.Record r : records) {
           if (r.size() == 1) {

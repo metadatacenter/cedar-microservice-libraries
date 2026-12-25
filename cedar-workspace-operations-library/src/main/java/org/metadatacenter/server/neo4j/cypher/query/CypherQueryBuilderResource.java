@@ -246,6 +246,18 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
         """;
   }
 
+  /**
+   * Which of the nodes with these internal element identifiers exist without any property. A node a
+   * concurrent transaction deleted is not among them, nor is a later node that reuses its identifier.
+   */
+  public static String getEmptyNodesByElementIds() {
+    return """
+        MATCH (node)
+        WHERE elementId(node) IN {<PH.ID_LIST>} AND size(keys(node)) = 0
+        RETURN elementId(node)
+        """;
+  }
+
   public static String getResourceTypeById() {
     return """
         MATCH (resource:<LABEL.RESOURCE> {<PROP.ID>:{<PH.ID>}})
