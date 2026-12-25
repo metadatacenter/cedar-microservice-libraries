@@ -81,7 +81,7 @@ class ElasticsearchPermissionProjectionIT {
         var document = JsonMapper.STRICT_MAPPER.readTree("""
             {"cid":"resource-1", "info":{"name":"name", "obsolete":"remove me"},
              "users":["old-viewer"], "groups":["old-group"], "computedEverybodyPermission":"read",
-             "infoFields":[{"fieldName":"preserved content"}], "possibleValues":{"valueLabels":["preserved"]}}
+             "infoFields":[{"fieldName":"preserved content"}]}
             """);
         worker.addToIndex(document, "resource-1");
         worker.addToIndex(document, "legacy-generated-id");
@@ -97,7 +97,6 @@ class ElasticsearchPermissionProjectionIT {
         var stored = JsonMapper.STRICT_MAPPER.readTree(
             client.get(new GetRequest(index, "resource-1"), RequestOptions.DEFAULT).getSourceAsString());
         assertEquals(document.get("infoFields"), stored.get("infoFields"));
-        assertEquals(document.get("possibleValues"), stored.get("possibleValues"));
         assertEquals(patch.get("users"), stored.get("users"));
         assertTrue(stored.get("groups").isEmpty());
         assertTrue(stored.get("computedEverybodyPermission").isNull());

@@ -292,9 +292,6 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         Arguments.of("*:cancer", List.of("nested", "infoFields.fieldValue")),
         Arguments.of("disease:*", List.of("nested", "infoFields.fieldName")),
         Arguments.of("disease:https://example.org/concept/A", List.of("infoFields.fieldValueUri", "https%3A%2F%2F")),
-        Arguments.of("[pv]female", List.of("possibleValues.valueLabels", "possibleValues.valueConcepts")),
-        Arguments.of("[pv]=female", List.of("possibleValues.valueLabels.keyword", "possibleValues.valueConcepts")),
-        Arguments.of("[PV]=Female", List.of("possibleValues.valueLabels.keyword", "Female")),
         Arguments.of("kidney AND liver", List.of("must", "kidney", "liver")),
         Arguments.of("kidney NOT liver", List.of("must_not", "kidney", "liver")),
         Arguments.of("disease:\"colorectal cancer\"", List.of("nested", "colorectal cancer")),
@@ -354,8 +351,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         Arguments.of("(disease:https://example.org/a_(b))", "/nested/query/bool/must/1/term/infoFields.fieldValueUri/value",
             "https%3A%2F%2Fexample.org%2Fa_%28b%29"),
         Arguments.of("disease:\"x :y\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "x :y"),
-        Arguments.of("[pv]\"blood pressure\"", "/bool/should/0/match_phrase/possibleValues.valueLabels/query",
-            "blood pressure"),
+        Arguments.of("[pv]liver", "/bool/should/0/query_string/query", "*\\[pv\\]liver*"),
         Arguments.of("+liver", "/bool/should/0/query_string/query", "*liver*"));
   }
 

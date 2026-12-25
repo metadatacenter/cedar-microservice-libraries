@@ -75,7 +75,6 @@ class IndexDocumentGraphFactsTest {
       assertEquals(NodeSharePermission.READ, batched.getComputedEverybodyPermission());
       assertEquals(List.of("category"), batched.getCategories());
       assertEquals(type == CedarResourceType.FOLDER ? null : fields, batched.getInfoFields());
-      assertEquals(null, batched.getPossibleValues());
       if (resource instanceof FolderServerInstance instance) {
         var json = JsonMapper.STRICT_MAPPER.valueToTree(batched);
         assertEquals(template, json.at("/info/schema:isBasedOn").textValue());
@@ -116,8 +115,7 @@ class IndexDocumentGraphFactsTest {
 
       assertEquals(List.of(new InfoField("Substance", "PFAS substance", "['field']", null, null)),
           document.getInfoFields());
-      assertNull(document.getPossibleValues());
-      assertFalse(JsonMapper.STRICT_MAPPER.valueToTree(document).hasNonNull("possibleValues"));
+      assertFalse(JsonMapper.STRICT_MAPPER.writeValueAsString(document).contains("epa.gov"));
     }
   }
 }

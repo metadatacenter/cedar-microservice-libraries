@@ -336,14 +336,13 @@ class ValueConstraintSearchIT {
   }
 
   @Test
-  void metadataMatchesArePermissionScopedAndDoNotImplyPossibleValues() throws Exception {
+  void metadataMatchesArePermissionScoped() throws Exception {
     var types = List.of("value-constraint");
     var owner = context(OWNER);
     assertEquals(Set.of(SPECIMEN, SPECIMEN_DRAFT), ids(owner, "identifier", types));
     // Only the descriptions contain this phrase. Only the published percentage has this version.
     assertEquals(Set.copyOf(VALUE_CONSTRAINTS), ids(owner, "\"used by the specimen protocol\"", types));
     assertEquals(Set.of(PERCENT), ids(owner, "\"1.3.3\"", types));
-    assertEquals(Set.of(), ids(owner, "[pv]=identifier", types));
     var reader = context(READER);
     assertEquals(Set.of(PERCENT), ids(reader, "\"used by the specimen protocol\"", types));
     assertEquals(Set.of(), ids(reader, "\"1.2.2\"", types));
@@ -362,7 +361,6 @@ class ValueConstraintSearchIT {
       assertEquals("value-constraint", source.at("/info/resourceType").asText());
       assertEquals(DATATYPES.get(id), source.at("/info/datatype").asText(), id);
       assertFalse(source.hasNonNull("infoFields"), id);
-      assertFalse(source.hasNonNull("possibleValues"), id);
       String withoutDatatype = raw.replace("\"datatype\":\"" + DATATYPES.get(id) + "\"", "");
       for (String rule : List.of("_valueConstraints", "datatype", "regex", "minLength", "xsd:")) {
         assertFalse(withoutDatatype.contains(rule), id + " must not carry " + rule);

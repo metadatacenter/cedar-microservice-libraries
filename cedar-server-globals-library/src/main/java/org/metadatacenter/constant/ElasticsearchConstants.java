@@ -14,10 +14,6 @@ public final class ElasticsearchConstants {
   public static final String DOCUMENT_CEDAR_ID = "cid";
   public static final String SUMMARY_TEXT = "summaryText";
   public static final String SUMMARY_RAW_TEXT = "summaryText.raw";
-  public static final String POSSIBLE_VALUES = "possibleValues";
-  public static final String VALUE_LABELS = POSSIBLE_VALUES + "." + "valueLabels";
-  public static final String VALUE_LABELS_KEYWORD = VALUE_LABELS + "." + "keyword";
-  public static final String VALUE_CONCEPTS = POSSIBLE_VALUES + "." + "valueConcepts";
   public static final String USERS = "users";
   public static final String GROUPS = "groups";
   public static final String CATEGORIES = "categories";
@@ -47,10 +43,6 @@ public final class ElasticsearchConstants {
   public static final String TEMPLATE_ID = "templateId";
   public static final String ANY_STRING = "_any_";
   public static final String FIELD_NAME_VALUE_SEPARATOR = ":";
-  public static final String POSSIBLE_VALUES_PREFIX = "[pv]";
-  public static final String POSSIBLE_VALUES_EXACT_MATCH_PREFIX = "[pv]=";
-  public static final String POSSIBLE_VALUES_PREFIX_ENCODED = "_pv_";
-  public static final String POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED = "_pv_exact_";
 
 
 }

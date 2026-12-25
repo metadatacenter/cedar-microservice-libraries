@@ -2,7 +2,6 @@ package org.metadatacenter.server.search.elasticsearch.worker;
 
 import org.metadatacenter.server.search.util.SearchPhaseEvent;
 
-import java.util.Locale;
 
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
@@ -685,20 +684,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     boolean quoted = term instanceof QuotedFieldQueryNode;
     if (value.isEmpty()) throw invalidQuery("A search term must not be empty", null);
     if (fieldName == null || fieldName.isEmpty()) {
-      if (value.startsWith(POSSIBLE_VALUES_PREFIX_ENCODED)) {
-        boolean exact = value.startsWith(POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED);
-        String prefix = exact ? POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED : POSSIBLE_VALUES_PREFIX_ENCODED;
-        String literal = value.substring(prefix.length());
-        if (literal.isEmpty()) throw invalidQuery("A possible-value search requires a value", null);
-        if (exact) return QueryBuilders.boolQuery()
-            .should(QueryBuilders.termQuery(VALUE_LABELS_KEYWORD, literal))
-            .should(QueryBuilders.termQuery(VALUE_CONCEPTS, literal));
-        if (quoted) return QueryBuilders.boolQuery()
-            .should(QueryBuilders.matchPhraseQuery(VALUE_LABELS, literal))
-            .should(QueryBuilders.matchPhraseQuery(VALUE_CONCEPTS, literal));
-        CharSequence text = term.getText().subSequence(prefix.length(), term.getText().length());
-        return QueryBuilders.queryStringQuery(queryPattern(text)).field(VALUE_LABELS).field(VALUE_CONCEPTS);
-      }
       if (quoted) return QueryBuilders.boolQuery()
           .should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", value).boost(10))
           .should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, value));
@@ -738,7 +723,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     query = encodeWildcards(query);
     query = escapeDoubleQuotesInFieldName(query);
     query = escapeForwardSlashes(query);
-    query = preprocessPossibleValuesQuery(query);
     query = escapeSpecialSymbols(query);
     return query;
   }
@@ -857,34 +841,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       escaped = c == '\\' && !escaped;
     }
     return result.toString();
-  }
-
-  /**
-   * Preprocess possible values queries
-   *
-   * Syntax used for possible values queries:
-   * Partial match syntax
-   * [pv]term
-   * [pv]"term1 term2"
-   * Exact match syntax (full match between the query and the value in the index, ignoring case):
-   * [pv]=term, [pv]="term"
-   * [pv]="term1 term2"
-   */
-  private String preprocessPossibleValuesQuery(String query) {
-    // Convert to lower case [PV] -> [pv]
-    query = query.replace(POSSIBLE_VALUES_PREFIX.toUpperCase(Locale.ROOT), POSSIBLE_VALUES_PREFIX);
-    if (query.contains(POSSIBLE_VALUES_PREFIX)) {
-      // Translates [pv]"Not available" -> "[pv]Not available", so that the query is not identified as a boolean query
-      // Also [pv]="Not available" -> "[pv]=Not available"
-      query = query.replace(POSSIBLE_VALUES_EXACT_MATCH_PREFIX + "\"", "\"" + POSSIBLE_VALUES_EXACT_MATCH_PREFIX);
-      query = query.replace(POSSIBLE_VALUES_PREFIX + "\"", "\"" + POSSIBLE_VALUES_PREFIX);
-
-      // [pv]=term -> _pv_exact_term
-      query = query.replace(POSSIBLE_VALUES_EXACT_MATCH_PREFIX, POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED);
-      // [pv]term -> _pv_term
-      query = query.replace(POSSIBLE_VALUES_PREFIX, POSSIBLE_VALUES_PREFIX_ENCODED);
-    }
-    return query;
   }
 
   private String escapeSpecialSymbols(String query) {

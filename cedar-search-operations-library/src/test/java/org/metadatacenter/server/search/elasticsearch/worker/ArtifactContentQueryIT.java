@@ -100,12 +100,6 @@ class ArtifactContentQueryIT {
     index("hyphen", List.of(), false, "2-Dimensional Electrophoresis", "corpus 2-Dimensional Electrophoresis");
     index("tie-z", List.of(), false, "Paging tie", "Paging tie");
     index("tie-a", List.of(), false, "Paging tie", "Paging tie");
-    index("pv-word", List.of(), false);
-    index("pv-substring", List.of(), false);
-    client.update(new org.opensearch.action.update.UpdateRequest(INDEX, "pv-word").doc(Map.of(
-        "possibleValues", Map.of("valueLabels", List.of("Rad", "Yes", "Not available")))), RequestOptions.DEFAULT);
-    client.update(new org.opensearch.action.update.UpdateRequest(INDEX, "pv-substring").doc(Map.of(
-        "possibleValues", Map.of("valueLabels", List.of("Radiation", "Yes indeed", "Not always available")))), RequestOptions.DEFAULT);
     indexSharing("owner-private", "owner", List.of(key("owner")), null);
     indexSharing("reader-owned", "reader", List.of(key("reader")), null);
     for (ResourceRole role : List.of(ResourceRole.VIEWER, ResourceRole.EDITOR, ResourceRole.MANAGER))
@@ -200,14 +194,7 @@ class ArtifactContentQueryIT {
         c("Notes:Rad\\*", "rad-word"),
         c("Notes: Rad", "rad-word"),
         c("Notes: AND \"Rad\"", "rad-word"),
-        c("[pv]Rad", "pv-word"),
-        c("[pv]rad*", "pv-word", "pv-substring"),
-        c("[pv]\"rad*\"", "pv-word"),
-        c("[pv]=YES", "pv-word"),
-        c("[pv]=\"Yes\"", "pv-word"),
-        c("[pv]\"Not available\"", "pv-word"),
-        c("[pv]=\"Not available\"", "pv-word"),
-        c("[pv]Yes AND NOT [pv]=\"Yes indeed\"", "pv-word"));
+        c("[pv]Rad"));
     return cases.stream().flatMap(test -> Stream.of(false, true).flatMap(wrapped ->
         Stream.of("owner", "reader").flatMap(user -> Stream.of(false, true).map(deep -> Arguments.of(
             wrapped ? "corpus AND (" + test.query + ")" : test.query, user, deep,

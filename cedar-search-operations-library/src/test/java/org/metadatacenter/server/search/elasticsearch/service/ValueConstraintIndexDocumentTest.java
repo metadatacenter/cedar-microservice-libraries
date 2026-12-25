@@ -74,7 +74,6 @@ class ValueConstraintIndexDocumentTest {
         assertNull(document.getComputedEverybodyPermission());
         assertEquals(List.of("category-specimens"), document.getCategories());
         assertNull(document.getInfoFields());
-        assertNull(document.getPossibleValues());
         assertNull(document.getInfo().getDatatype(), "a definition stating no datatype records none");
       }
       verify(extractors.constructed().get(0), times(2)).storedConstraintDatatype(ID, null, true);
@@ -167,6 +166,15 @@ class ValueConstraintIndexDocumentTest {
         assertInstanceOf(FolderServerValueConstraintExtract.class, hit.getInfoExtract());
     assertNull(result.getDatatype());
     assertFalse(JsonMapper.STRICT_MAPPER.valueToTree(result).has("datatype"));
+  }
+
+  /** Documents indexed before the possible values were dropped still carry them, and read back without them. */
+  @Test
+  void aHitThatStillHoldsPossibleValuesReadsBack() throws Exception {
+    String hitJson = "{\"cid\":\"" + ID + "\",\"info\":{\"@id\":\"" + ID + "\",\"resourceType\":\"value-constraint\","
+        + "\"schema:name\":\"Specimen identifier\"},\"possibleValues\":{\"valueLabels\":[\"Yes\"],\"valueConcepts\":[]}}";
+    IndexedDocumentDocument hit = JsonMapper.TOLERANT_MAPPER.readValue(hitJson, IndexedDocumentDocument.class);
+    assertEquals("Specimen identifier", hit.getInfoExtract().getName());
   }
 
   /**
