@@ -120,7 +120,7 @@ class ValueConstraintSearchProbeIT {
 
   // Read only the mapped revisions and fields that the empty-inventory plan would create.
   // The artifact server and Neo4j are outside this benchmark. The template extractor stub
-  // models a standalone field with one nested name and no legacy OWL value-set URI.
+  // models a standalone field with one nested name.
   private static Corpus readPlan(RestHighLevelClient client, Path file) throws Exception {
     List<Document> fields = new ArrayList<>();
     List<Document> domains = new ArrayList<>();
@@ -129,11 +129,11 @@ class ValueConstraintSearchProbeIT {
     int maxSize = 0;
     try (var input = JSON.createParser(file.toFile());
          var ignored = mockConstruction(TemplateInstanceContentExtractor.class, withSettings().stubOnly(),
-             (extractor, context) -> when(extractor.generateSchemaContent(any(), any(), anyBoolean()))
+             (extractor, context) -> when(extractor.generateInfoFields(any(), any(), anyBoolean()))
                  .thenAnswer(invocation -> {
                    FolderServerField field = invocation.getArgument(0);
                    var info = new InfoField(field.getName(), null, "['field']", null, null);
-                   return new TemplateInstanceContentExtractor.SchemaContent(List.of(info), List.of());
+                   return List.of(info);
                  }))) {
       var service = new NodeIndexingService(mock(CedarConfig.class, RETURNS_DEEP_STUBS), "unused", client);
       assertEquals(JsonToken.START_OBJECT, input.nextToken());

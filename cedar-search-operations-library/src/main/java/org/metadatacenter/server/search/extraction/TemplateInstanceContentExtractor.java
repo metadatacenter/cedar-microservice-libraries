@@ -145,28 +145,12 @@ public class TemplateInstanceContentExtractor {
     else if (folderServerNode.getType().equals(CedarResourceType.TEMPLATE) ||
         folderServerNode.getType().equals(CedarResourceType.ELEMENT) ||
         folderServerNode.getType().equals(CedarResourceType.FIELD)) {
-      return generateSchemaContent(folderServerNode, requestContext, isIndexRegenerationTask).infoFields();
+      return generateSchemaFields(folderServerNode, requestContext, isIndexRegenerationTask);
     }
     else {
       throw new CedarProcessingException("The artifact must be an Instance, a Template, an Element, or a Field, but it is a "
           + folderServerNode.getType().name());
     }
-  }
-
-  /**
-   * Extracts value set URIs from a template field.
-   */
-  public List<String> generateValueSetsURIs(FileSystemResource folderServerNode, CedarRequestContext requestContext)
-    throws CedarProcessingException {
-
-    if (!folderServerNode.getType().equals(CedarResourceType.FIELD)) {
-      throw new CedarProcessingException(
-          "The artifact must be a Template Field, but it is a " + folderServerNode.getType().name());
-    }
-    return generateSchemaContent(folderServerNode, requestContext).valueSetURIs();
-  }
-
-  public record SchemaContent(List<InfoField> infoFields, List<String> valueSetURIs) {
   }
 
   /** Both views come from the same reads. A null template means typed coverage is unknown. */
@@ -261,36 +245,23 @@ public class TemplateInstanceContentExtractor {
     }
   }
 
-  /** Fetch and parse a schema once for both its searchable fields and its possible-value sources. */
-  public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext)
-      throws CedarProcessingException {
-    return generateSchemaContent(resource, requestContext, false);
-  }
-
   /**
-   * As {@link #generateSchemaContent(FileSystemResource, CedarRequestContext)}, except that a rebuild of
-   * the index throws {@link ArtifactContentMissingException} for a schema the artifact server does not hold.
+   * The searchable fields of a template, an element or a field. A rebuild of the index throws
+   * {@link ArtifactContentMissingException} for a schema the artifact server does not hold.
    */
-  public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext,
-                                             boolean isIndexRegenerationTask) throws CedarProcessingException {
-    if (resource.getType() != CedarResourceType.TEMPLATE && resource.getType() != CedarResourceType.ELEMENT
-        && resource.getType() != CedarResourceType.FIELD) {
-      throw new CedarProcessingException("The artifact must be a Template, an Element, or a Field, but it is a "
-          + resource.getType().name());
-    }
+  private List<InfoField> generateSchemaFields(FileSystemResource resource, CedarRequestContext requestContext,
+                                               boolean isIndexRegenerationTask) throws CedarProcessingException {
     Optional<JsonNode> schema = extractionUtils.getArtifactById(resource.getId(), resource.getType(), requestContext);
     if (schema.isEmpty()) {
-      return new SchemaContent(noContentFor(resource.getId(), isIndexRegenerationTask), List.of());
+      return noContentFor(resource.getId(), isIndexRegenerationTask);
     }
     List<InfoField> fields = new ArrayList<>();
-    List<String> valueSets = new ArrayList<>();
     for (TemplateNode node : templateContentExtractor.getTemplateNodes(schema.get(), resource.getType())) {
       if (node.getType() == CedarResourceType.FIELD) {
         fields.add(new InfoField(node.getName(), node.getPrefLabel(), node.generatePathBracketNotation(), null, null));
-        valueSets.addAll(node.getValueSetURIs());
       }
     }
-    return new SchemaContent(fields, valueSets);
+    return fields;
   }
 
   /**

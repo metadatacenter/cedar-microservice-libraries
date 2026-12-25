@@ -5,28 +5,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.metadatacenter.bridge.CedarDataServices;
 import org.metadatacenter.bridge.PathInfoBuilder;
 import org.metadatacenter.config.CedarConfig;
-import org.metadatacenter.config.environment.CedarEnvironmentVariable;
-import org.metadatacenter.config.environment.CedarEnvironmentVariableProvider;
-import org.metadatacenter.constant.OntologyAndValueSetConstants;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.id.CedarArtifactId;
 import org.metadatacenter.id.CedarFilesystemResourceId;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.ResourceVersion;
-import org.metadatacenter.model.SystemComponent;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerSchemaArtifact;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.IndexingDocumentDocument;
-import org.metadatacenter.search.PossibleValues;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker.DocumentVersion;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker.PermissionPatch;
 import org.metadatacenter.server.search.extraction.TemplateInstanceContentExtractor;
-import org.metadatacenter.server.search.extraction.ValueSetsExtractor;
 import org.metadatacenter.server.search.util.IndexRebuildRegistry;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
@@ -46,7 +40,6 @@ public class NodeIndexingService extends AbstractIndexingService {
 
   private final ElasticsearchIndexingWorker indexWorker;
   public final TemplateInstanceContentExtractor instanceContentExtractor;
-  private final @Nullable String nciCADSRValueSetsOntologyFilePath;
 
   /**
    * How often a document is assembled again because another writer changed it meanwhile. Each round
@@ -71,12 +64,6 @@ public class NodeIndexingService extends AbstractIndexingService {
   private volatile @Nullable ElasticsearchIndexingWorker mirrorWorker;
 
   NodeIndexingService(CedarConfig cedarConfig, String indexName, RestHighLevelClient client) {
-    Map<String, String> environment = CedarEnvironmentVariableProvider.getFor(SystemComponent.SERVER_RESOURCE);
-
-    String ontologyFolder = environment.get(CedarEnvironmentVariable.CEDAR_CADSR_ONTOLOGIES_FOLDER.getName());
-    nciCADSRValueSetsOntologyFilePath = ontologyFolder == null || ontologyFolder.isBlank() ? null
-        : java.nio.file.Path.of(ontologyFolder, OntologyAndValueSetConstants.CADSR_VALUE_SETS_ONTOLOGY_FILE).toString();
-
     indexWorker = new ElasticsearchIndexingWorker(indexName, client);
     instanceContentExtractor = new TemplateInstanceContentExtractor(cedarConfig);
     this.indexName = indexName;
@@ -153,14 +140,6 @@ public class NodeIndexingService extends AbstractIndexingService {
     });
   }
 
-  public void readValueSets() throws CedarProcessingException {
-    if (nciCADSRValueSetsOntologyFilePath != null && !nciCADSRValueSetsOntologyFilePath.isEmpty()) {
-      ValueSetsExtractor.getInstance().loadValueSetsOntology(nciCADSRValueSetsOntologyFilePath);
-    } else {
-      throw new CedarProcessingException("No path configured for value set ontology");
-    }
-  }
-
   public IndexingDocumentDocument createIndexDocument(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
                                                       @Nullable CedarNodeMaterializedCategories categories, CedarRequestContext requestContext,
                                                       boolean isIndexRegenerationTask) throws CedarProcessingException {
@@ -206,16 +185,7 @@ public class NodeIndexingService extends AbstractIndexingService {
     ir.setMaterializedPermissions(permissions);
     ir.setMaterializedCategories(categories);
     ir.setSummaryText(getSummaryText(node));
-    if (node.getType() == CedarResourceType.FIELD) {
-      var content = instanceContentExtractor.generateSchemaContent(node, requestContext,
-          isIndexRegenerationTask);
-      ir.setInfoFields(content.infoFields());
-      PossibleValues possibleValues = ValueSetsExtractor.getInstance()
-          .extractPossibleValues(content.valueSetURIs(), nciCADSRValueSetsOntologyFilePath);
-      if (!possibleValues.getValueLabels().isEmpty() || !possibleValues.getValueConcepts().isEmpty()) {
-        ir.setPossibleValues(possibleValues);
-      }
-    } else if (node.getType() == CedarResourceType.INSTANCE) {
+    if (node.getType() == CedarResourceType.INSTANCE) {
       var content = instanceContentExtractor.generateInstanceContent(node, requestContext, isIndexRegenerationTask);
       ir.setInfoFields(content.infoFields());
       String template = content.template();
@@ -224,7 +194,8 @@ public class NodeIndexingService extends AbstractIndexingService {
         ir.setBooleanAnswers(content.answers());
       }
     } else if (node.getType() == CedarResourceType.TEMPLATE
-        || node.getType() == CedarResourceType.ELEMENT) {
+        || node.getType() == CedarResourceType.ELEMENT
+        || node.getType() == CedarResourceType.FIELD) {
       ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
     } else if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
       // Only the datatype of the definition is recorded, so search can return it and filter on it. The rules

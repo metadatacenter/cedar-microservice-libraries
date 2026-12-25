@@ -454,38 +454,20 @@ class TemplateInstanceContentExtractorTest {
         error.getMessage());
   }
 
-  @ParameterizedTest
-  @EnumSource(value = CedarResourceType.class, mode = EnumSource.Mode.EXCLUDE, names = "FIELD")
-  void valueSetExtractionRejectsEveryNonFieldResourceType(CedarResourceType type) {
-    FileSystemResource resource = resource(type, "resource-1");
-
-    CedarProcessingException error = assertThrows(CedarProcessingException.class,
-        () -> extractor.generateValueSetsURIs(resource, requestContext));
-
-    assertEquals("The artifact must be a Template Field, but it is a " + type.name(), error.getMessage());
-  }
-
+  /** A field's value sets add nothing to what search reads from it, and the schema is read once. */
   @Test
-  void fieldNamesAndValueSetsComeFromOneReadOfTheSameSchema() throws Exception {
+  void aStandaloneFieldIsIndexedByItsNamesFromOneRead() throws Exception {
     ObjectNode standalone = field("field-1", "Field", "Preferred field", false, "https://example.org/vs/one");
     when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
         .thenReturn(Optional.of(standalone));
-    var content = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext);
-    assertEquals("Field", content.infoFields().get(0).getFieldName());
-    assertEquals("Preferred field", content.infoFields().get(0).getFieldPrefLabel());
-    assertEquals(List.of("https://example.org/vs/one"), content.valueSetURIs());
+
+    List<InfoField> output = extractor.generateInfoFields(resource(CedarResourceType.FIELD, "field-1"), requestContext,
+        false);
+
+    assertEquals(1, output.size());
+    assertEquals("Field", output.get(0).getFieldName());
+    assertEquals("Preferred field", output.get(0).getFieldPrefLabel());
     verify(extractionUtils, times(1)).getArtifactById("field-1", CedarResourceType.FIELD, requestContext);
-  }
-
-  @Test
-  void extractsValueSetsFromStandaloneField() throws Exception {
-    ObjectNode standalone = field("field-1", "Field", null, false,
-        "https://example.org/vs/one", "https://example.org/vs/two");
-    when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext)).thenReturn(Optional.of(standalone));
-
-    List<String> output = extractor.generateValueSetsURIs(resource(CedarResourceType.FIELD, "field-1"), requestContext);
-
-    assertEquals(List.of("https://example.org/vs/one", "https://example.org/vs/two"), output);
   }
 
   /**
@@ -528,12 +510,12 @@ class TemplateInstanceContentExtractorTest {
   }
 
   @Test
-  void aFieldAbsentFromTheArtifactServerContributesNoValueSets() throws Exception {
+  void aFieldAbsentFromTheArtifactServerIsIndexedWithoutItsContent() throws Exception {
     when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
         .thenReturn(Optional.empty());
 
-    assertEquals(List.of(),
-        extractor.generateValueSetsURIs(resource(CedarResourceType.FIELD, "field-1"), requestContext));
+    assertEquals(List.of(), extractor.generateInfoFields(resource(CedarResourceType.FIELD, "field-1"), requestContext,
+        false));
   }
 
   @Test

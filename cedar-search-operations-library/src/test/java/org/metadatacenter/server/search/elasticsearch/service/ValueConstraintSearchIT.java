@@ -503,8 +503,7 @@ class ValueConstraintSearchIT {
   private static IndexingDocumentDocument document(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
                                                    CedarNodeMaterializedCategories categories) throws Exception {
     try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) -> {
-      when(extractor.generateSchemaContent(any(), any(), anyBoolean()))
-          .thenReturn(new TemplateInstanceContentExtractor.SchemaContent(List.of(), List.of()));
+      when(extractor.generateInfoFields(any(), any(), anyBoolean())).thenReturn(List.of());
       when(extractor.storedConstraintDatatype(any(), any(), anyBoolean()))
           .thenAnswer(invocation -> DATATYPES.get(invocation.<String>getArgument(0)));
     })) {

@@ -55,7 +55,6 @@ public final class CedarTestEnvironment {
     put(env, CEDAR_ADMIN_USER_PASSWORD, "adminPassword");
     put(env, CEDAR_ADMIN_USER_API_KEY, "1234");
     put(env, CEDAR_CADSR_ADMIN_USER_API_KEY, "5678");
-    put(env, CEDAR_CADSR_ONTOLOGIES_FOLDER, "/tmp/cadsr-ontologies");
 
     put(env, CEDAR_NEO4J_HOST, "127.0.0.1");
     put(env, CEDAR_NEO4J_BOLT_PORT, "7687");

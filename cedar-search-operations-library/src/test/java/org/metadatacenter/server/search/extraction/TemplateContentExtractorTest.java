@@ -1,7 +1,6 @@
 package org.metadatacenter.server.search.extraction;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,10 +22,9 @@ class TemplateContentExtractorTest {
   private final TemplateContentExtractor extractor = new TemplateContentExtractor();
 
   @Test
-  void extractsFieldIdentityLabelsPathAndValueSets() throws Exception {
+  void extractsFieldIdentityLabelsAndPath() throws Exception {
     ObjectNode schema = MAPPER.createObjectNode();
-    schema.set("diagnosis", field("field-1", "Diagnosis", "Preferred diagnosis", false,
-        "https://example.org/vs/one", "https://example.org/vs/two"));
+    schema.set("diagnosis", field("field-1", "Diagnosis", "Preferred diagnosis", false));
 
     List<TemplateNode> nodes = extractor.getTemplateNodes(schema);
 
@@ -39,7 +37,6 @@ class TemplateContentExtractorTest {
     assertEquals(List.of("diagnosis"), node.getPath());
     assertEquals("diagnosis", node.generatePathDotNotation());
     assertEquals("['diagnosis']", node.generatePathBracketNotation());
-    assertEquals(List.of("https://example.org/vs/one", "https://example.org/vs/two"), node.getValueSetURIs());
   }
 
   @Test
@@ -66,12 +63,12 @@ class TemplateContentExtractorTest {
 
   /**
    * A bound field names its value constraint by identity and version. The reference is not a child: the
-   * field remains the only node, and its searchable value sets come from the effective rules it stores.
+   * field remains the only node.
    */
   @Test
   void aBoundFieldIsOneFieldNodeAndItsBindingIsNotAChild() throws Exception {
     String source = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
-    ObjectNode bound = field("field-bound", "Specimen ID at collection", null, false, "https://example.org/vs/one");
+    ObjectNode bound = field("field-bound", "Specimen ID at collection", null, false);
     bound.putObject("_valueConstraintRef").put("id", source).put("version", "1.2.2");
     ObjectNode schema = MAPPER.createObjectNode();
     schema.set("collection", bound);
@@ -81,11 +78,10 @@ class TemplateContentExtractorTest {
     assertEquals(1, nodes.size());
     assertEquals("field-bound", nodes.get(0).getId());
     assertEquals(CedarResourceType.FIELD, nodes.get(0).getType());
-    assertEquals(List.of("https://example.org/vs/one"), nodes.get(0).getValueSetURIs());
   }
 
   @Test
-  void explicitAnswersInABoundFieldAreNotLegacyOwlValueSetReferences() throws Exception {
+  void explicitAnswersInABoundFieldAreNotChildren() throws Exception {
     ObjectNode bound = field("field-bound", "Smoking status", null, false);
     bound.putObject("_valueConstraintRef")
         .put("id", "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001")
@@ -97,7 +93,6 @@ class TemplateContentExtractorTest {
     List<TemplateNode> nodes = extractor.getTemplateNodes(bound, CedarResourceType.FIELD);
     assertEquals(1, nodes.size());
     assertEquals("Smoking status", nodes.get(0).getName());
-    assertEquals(List.of(), nodes.get(0).getValueSetURIs());
   }
 
   /** An object typed as a value constraint is never a field or an element of the schema holding it. */
@@ -161,22 +156,6 @@ class TemplateContentExtractorTest {
   }
 
   @Test
-  void skipsMalformedAndEmptyValueSetEntriesButRetainsValidOnes() throws Exception {
-    ObjectNode schema = MAPPER.createObjectNode();
-    ObjectNode constrained = field("field-1", "Constrained", null, false);
-    ArrayNode valueSets = (ArrayNode) constrained.get("_valueConstraints").get("valueSets");
-    valueSets.addObject();
-    valueSets.addObject().putNull("uri");
-    valueSets.addObject().put("uri", "");
-    valueSets.addObject().put("uri", "https://example.org/vs/valid");
-    schema.set("constrained", constrained);
-
-    List<TemplateNode> nodes = extractor.getTemplateNodes(schema);
-
-    assertEquals(List.of("https://example.org/vs/valid"), nodes.get(0).getValueSetURIs());
-  }
-
-  @Test
   void missingItemsInArrayShapedContainerDoesNotManufactureNodes() throws Exception {
     ObjectNode schema = MAPPER.createObjectNode();
     schema.putObject("broken-array").putNull("items");
@@ -198,7 +177,7 @@ class TemplateContentExtractorTest {
   @ParameterizedTest
   @EnumSource(value = CedarResourceType.class, names = {"ELEMENT", "FIELD"})
   void templateNodeAcceptsOnlySchemaComponentTypes(CedarResourceType type) throws Exception {
-    TemplateNode node = new TemplateNode("id", "name", "label", List.of("path"), type, true, List.of());
+    TemplateNode node = new TemplateNode("id", "name", "label", List.of("path"), type, true);
 
     assertEquals(type, node.getType());
     assertEquals(type == CedarResourceType.FIELD, node.isTemplateFieldNode());
@@ -209,12 +188,12 @@ class TemplateContentExtractorTest {
   @EnumSource(value = CedarResourceType.class, mode = EnumSource.Mode.EXCLUDE, names = {"ELEMENT", "FIELD"})
   void templateNodeRejectsNonComponentTypes(CedarResourceType type) {
     CedarProcessingException error = assertThrows(CedarProcessingException.class,
-        () -> new TemplateNode("id", "name", "label", List.of("path"), type, false, List.of()));
+        () -> new TemplateNode("id", "name", "label", List.of("path"), type, false));
 
     assertEquals("Invalid node type: " + type.name(), error.getMessage());
   }
 
-  private static ObjectNode field(String id, String name, String prefLabel, boolean array, String... valueSetUris) {
+  private static ObjectNode field(String id, String name, String prefLabel, boolean array) {
     ObjectNode field = MAPPER.createObjectNode();
     field.put("@id", id);
     field.put("@type", CedarResourceType.FIELD.getAtType());
@@ -224,14 +203,7 @@ class TemplateContentExtractorTest {
     if (prefLabel != null) {
       field.put("skos:prefLabel", prefLabel);
     }
-    if (valueSetUris.length > 0) {
-      ArrayNode valueSets = field.putObject("_valueConstraints").putArray("valueSets");
-      for (String uri : valueSetUris) {
-        valueSets.addObject().put("uri", uri);
-      }
-    } else {
-      field.putObject("_valueConstraints").putArray("valueSets");
-    }
+    field.putObject("_valueConstraints").putArray("valueSets");
     if (!array) {
       return field;
     }

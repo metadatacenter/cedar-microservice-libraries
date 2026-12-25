@@ -1,5 +1,6 @@
 package org.metadatacenter.server.search.elasticsearch.service;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.metadatacenter.config.CedarConfig;
@@ -11,6 +12,7 @@ import org.metadatacenter.search.InfoField;
 import org.metadatacenter.search.IndexedDocumentDocument.BooleanAnswer;
 import org.metadatacenter.id.CedarTemplateId;
 import org.metadatacenter.server.FolderServiceSession;
+import org.metadatacenter.server.search.extraction.ExtractionUtils;
 import org.metadatacenter.server.search.extraction.TemplateInstanceContentExtractor;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
@@ -20,6 +22,7 @@ import org.metadatacenter.util.json.JsonMapper;
 import org.opensearch.client.RestHighLevelClient;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -35,8 +38,6 @@ class IndexDocumentGraphFactsTest {
       when(extractor.generateInstanceContent(any(), any(), anyBoolean())).thenReturn(
           new TemplateInstanceContentExtractor.InstanceContent(fields, template,
               List.of(new BooleanAnswer("/answer", List.of(false)))));
-      when(extractor.generateSchemaContent(any(), any(), anyBoolean())).thenReturn(
-          new TemplateInstanceContentExtractor.SchemaContent(fields, List.of()));
     })) {
       var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
       when(config.getServers().getArtifact().getBase()).thenReturn("http://127.0.0.1:1");
@@ -68,7 +69,7 @@ class IndexDocumentGraphFactsTest {
       verifyNoInteractions(folders);
       assertEquals("parent", batched.getInfo().getParentFolderId());
       // The document carries the access and categories search filters by, and the content of
-      // every artifact but a folder. A field with no value set carries no possible values.
+      // every artifact but a folder.
       assertEquals(List.of("user|viewer", "user|editor", "user|manager"), batched.getUsers());
       assertEquals(List.of("group|viewer", "group|editor"), batched.getGroups());
       assertEquals(NodeSharePermission.READ, batched.getComputedEverybodyPermission());
@@ -88,6 +89,35 @@ class IndexDocumentGraphFactsTest {
         assertNull(batched.getBooleanTemplate());
         assertNull(batched.getBooleanAnswers());
       }
+    }
+  }
+
+  /** A field that lists an EPA value set is found by its own names. The list's values stay out of the document. */
+  @Test
+  void aFieldThatListsAnEpaValueSetIsIndexedByItsNamesAlone() throws Exception {
+    String id = "https://repo.metadatacenter.org/template-fields/substance";
+    var stored = JsonMapper.STRICT_MAPPER.readTree("""
+        {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/TemplateField",
+         "schema:name": "Substance", "skos:prefLabel": "PFAS substance",
+         "_valueConstraints": {"ontologies": [], "classes": [], "branches": [], "literals": [],
+           "valueSets": [{"uri": "https://cdxapps.epa.gov/oms-substance-registry-services/substance-list-details/477",
+             "vsCollection": "EPA-PFAS", "name": "PFAS substances", "numTerms": 3, "sourceSystem": "epa"}]}}
+        """.formatted(id));
+    try (var reads = mockConstruction(ExtractionUtils.class, (extraction, context) ->
+        when(extraction.getArtifactById(id, CedarResourceType.FIELD, null)).thenReturn(Optional.of(stored)))) {
+      var service = new NodeIndexingService(mock(CedarConfig.class, RETURNS_DEEP_STUBS), "index",
+          mock(RestHighLevelClient.class));
+      var field = new FolderServerField();
+      field.setId(id);
+      field.setName("Substance");
+      var document = service.createIndexDocumentWithParent(field,
+          new CedarNodeMaterializedPermissions(field.getResourceId(), NodeSharePermission.READ),
+          new CedarNodeMaterializedCategories(id), null, "parent");
+
+      assertEquals(List.of(new InfoField("Substance", "PFAS substance", "['field']", null, null)),
+          document.getInfoFields());
+      assertNull(document.getPossibleValues());
+      assertFalse(JsonMapper.STRICT_MAPPER.valueToTree(document).hasNonNull("possibleValues"));
     }
   }
 }
