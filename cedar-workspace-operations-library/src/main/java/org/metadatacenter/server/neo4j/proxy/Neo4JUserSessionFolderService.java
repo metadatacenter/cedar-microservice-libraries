@@ -17,6 +17,7 @@ import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract
 import org.metadatacenter.model.request.NodeListRequest;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.RevisionPrecondition;
+import org.metadatacenter.server.SiblingNameConflictException;
 import org.metadatacenter.server.VersionedResource;
 import org.metadatacenter.server.neo4j.AbstractNeo4JUserSession;
 import org.metadatacenter.server.neo4j.Neo4jConfig;
@@ -34,6 +35,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession implements FolderServiceSession {
+
+  /** How many people sharing one display name get a home folder before the name counts as unusable. */
+  private static final int MAX_HOMES_PER_DISPLAY_NAME = 1000;
 
   private Neo4JUserSessionFolderService(CedarConfig cedarConfig, Neo4JProxies proxies, @Nullable CedarUser cu,
                                         @Nullable String globalRequestId, @Nullable String localRequestId) {
@@ -523,11 +527,15 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     return proxies.folder().findHomeFolderOf(userId);
   }
 
+  /**
+   * Creates the caller's home folder, named after the caller. Two people can share a display name while
+   * the folders of the users folder cannot, so a name already taken is followed by the first free number,
+   * as in "Jane Smith (2)".
+   */
   @Override
   public FolderServerFolder createUserHomeFolder() {
     CedarUserId userId = cu.getResourceId();
     Neo4jConfig config = proxies.config;
-    FolderServerFolder currentUserHomeFolder;
     FolderServerFolder usersFolder = findFolderByPath(config.getUsersFolderPath());
     if (usersFolder == null) {
       throw new IllegalStateException("The users folder " + config.getUsersFolderPath() + " does not exist");
@@ -537,21 +545,32 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
     if (name == null || description == null) {
       throw new IllegalStateException("The user " + cu.getId() + " has no display name or home folder description");
     }
-    FolderServerFolder newUserHome = new FolderServerFolder();
-    newUserHome.setName(name);
-    newUserHome.setDescription(description);
-    newUserHome.setRoot(false);
-    newUserHome.setSystem(false);
-    newUserHome.setUserHome(true);
-    newUserHome.setCreatedByTotal(userId);
-    newUserHome.setHomeOf(userId.getId());
-    CedarFolderId newHomeFolderId = linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class);
-    FolderServerFolder created = createFolderAsChildOfId(newUserHome, usersFolder.getResourceId(), newHomeFolderId);
-    if (created == null) {
-      throw new IllegalStateException("The home folder of " + userId.getId() + " could not be created");
+    for (int ordinal = 1; ordinal <= MAX_HOMES_PER_DISPLAY_NAME; ordinal++) {
+      FolderServerFolder newUserHome = new FolderServerFolder();
+      newUserHome.setName(ordinal == 1 ? name : name + " (" + ordinal + ")");
+      newUserHome.setDescription(description);
+      newUserHome.setRoot(false);
+      newUserHome.setSystem(false);
+      newUserHome.setUserHome(true);
+      newUserHome.setCreatedByTotal(userId);
+      newUserHome.setHomeOf(userId.getId());
+      CedarFolderId newHomeFolderId = linkedDataUtil.buildNewLinkedDataIdObject(CedarFolderId.class);
+      try {
+        FolderServerFolder created = createFolderAsChildOfId(newUserHome, usersFolder.getResourceId(), newHomeFolderId);
+        if (created == null) {
+          throw new IllegalStateException("The home folder of " + userId.getId() + " could not be created");
+        }
+        return created;
+      } catch (SiblingNameConflictException taken) {
+        // The folder holding the name can be this user's own, created by a sign-in running beside this one.
+        FolderServerFolder ownHome = findHomeFolderOf();
+        if (ownHome != null) {
+          return ownHome;
+        }
+      }
     }
-    currentUserHomeFolder = created;
-    return created;
+    throw new IllegalStateException("The home folder of " + userId.getId() + " could not be created: "
+        + MAX_HOMES_PER_DISPLAY_NAME + " folders already carry the user's display name");
   }
 
   @Override

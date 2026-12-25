@@ -37,9 +37,18 @@ import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.user.CedarUserUIPreferences;
 import org.metadatacenter.util.CedarUserNameUtil;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The graph objects every deployment starts from, created by the bootstrap and by a user's first
@@ -222,6 +231,66 @@ public class WorkspaceBootstrapIntegrationTest {
 
     Assertions.assertEquals(home.getId(), again.getId());
     Assertions.assertEquals(homesBefore + 1, folders.getUserHomeFolderCount());
+  }
+
+  /** Folder names are unique in the users folder regardless of case, and people's names are not. */
+  @Test
+  public void peopleWhoShareADisplayNameEachGetAHomeFolder() throws Exception {
+    String shared = "Namesake" + UUID.randomUUID();
+    CedarUser first = newUser(shared);
+    CedarUser second = newUser(shared);
+    CedarUser third = newUser(shared.toUpperCase(Locale.ROOT));
+
+    FolderServerFolder firstHome = provisionHome(first);
+    FolderServerFolder secondHome = provisionHome(second);
+    FolderServerFolder thirdHome = provisionHome(third);
+
+    Assertions.assertEquals(shared + " Bootstrap", firstHome.getName());
+    Assertions.assertEquals(shared + " Bootstrap (2)", secondHome.getName());
+    Assertions.assertEquals(shared.toUpperCase(Locale.ROOT) + " Bootstrap (3)", thirdHome.getName());
+    Assertions.assertEquals(first.getId(), firstHome.getHomeOf());
+    Assertions.assertEquals(second.getId(), secondHome.getHomeOf());
+    Assertions.assertEquals(second.getId(), secondHome.getOwnedBy());
+    Assertions.assertEquals(secondHome.getId(),
+        CedarDataServices.getInstance().getNeoUserService().findUser(second.getResourceId()).getHomeFolderId());
+    Assertions.assertEquals(secondHome.getId(),
+        foldersOf(CedarRequestContextFactory.fromUser(second)).ensureUserHomeExists().getId(),
+        "A later sign-in finds the numbered folder");
+  }
+
+  /** A numbered name must not give one person two homes when their first requests arrive together. */
+  @Test
+  public void firstRequestsArrivingTogetherCreateOneHomeFolder() throws Exception {
+    String shared = "Simultaneous" + UUID.randomUUID();
+    provisionHome(newUser(shared));
+    CedarUser user = newUser(shared);
+    CedarDataServices.getInstance().getNeoUserService().createUser(user);
+    long homesBefore = foldersOf(adminContext).getUserHomeFolderCount();
+    int requests = 8;
+    CyclicBarrier together = new CyclicBarrier(requests);
+    Set<String> homes = new HashSet<>();
+
+    try (ExecutorService pool = Executors.newFixedThreadPool(requests)) {
+      List<Future<FolderServerFolder>> answers = new ArrayList<>();
+      for (int i = 0; i < requests; i++) {
+        FolderServiceSession folders = foldersOf(CedarRequestContextFactory.fromUser(user));
+        answers.add(pool.submit(() -> {
+          together.await(30, TimeUnit.SECONDS);
+          return folders.createUserHomeFolder();
+        }));
+      }
+      for (Future<FolderServerFolder> answer : answers) {
+        homes.add(answer.get(60, TimeUnit.SECONDS).getId());
+      }
+    }
+
+    Assertions.assertEquals(1, homes.size());
+    Assertions.assertEquals(homesBefore + 1, foldersOf(adminContext).getUserHomeFolderCount());
+  }
+
+  private static FolderServerFolder provisionHome(CedarUser user) throws Exception {
+    CedarDataServices.getInstance().getNeoUserService().createUser(user);
+    return foldersOf(CedarRequestContextFactory.fromUser(user)).ensureUserHomeExists();
   }
 
   /**
