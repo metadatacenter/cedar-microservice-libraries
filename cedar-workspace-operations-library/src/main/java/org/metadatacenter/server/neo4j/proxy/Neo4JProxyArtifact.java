@@ -17,10 +17,12 @@ import org.metadatacenter.server.neo4j.CypherQuery;
 import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderArtifact;
+import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderFilesystemResource;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderResource;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderArtifact;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderCategory;
+import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFilesystemResourcePermission;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
@@ -106,9 +108,11 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       ArtifactCreateCleanupOutbox.requireRegistration(tx, jobId, clone.getId());
       // Ownership transfers take these same node locks. Check after locking, and hold them through
       // registration so a transfer cannot land between the ownership check and the new OWNS arc.
-      for (String id : java.util.stream.Stream.of(sourceId.getId(), parentId.getId()).sorted().toList()) {
-        var locked = tx.run("MATCH (n {_id:$id}) SET n._cedarAclRevision=coalesce(n._cedarAclRevision,1) "
-            + "RETURN n._cedarAclRevision AS revision", Map.of("id", id));
+      for (CedarFilesystemResourceId id : java.util.stream.Stream.<CedarFilesystemResourceId>of(sourceId, parentId)
+          .sorted(java.util.Comparator.comparing(CedarFilesystemResourceId::getId)).toList()) {
+        var locked = run(tx, new CypherQueryWithParameters(
+            CypherQueryBuilderFilesystemResourcePermission.lockPermissions(),
+            CypherParamBuilderFilesystemResource.matchFilesystemResource(id)));
         if (readLockedRevision(locked).isEmpty()) return null;
       }
       var owners = tx.run("MATCH (u:User {_id:$owner})-[:OWNS]->(s:Artifact {_id:$source}), "

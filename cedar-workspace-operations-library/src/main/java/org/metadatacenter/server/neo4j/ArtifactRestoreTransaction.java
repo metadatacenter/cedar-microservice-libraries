@@ -9,10 +9,13 @@ public final class ArtifactRestoreTransaction {
 
   public enum GraphDecision { READY, SUPERSEDED, RESTORED, UNKNOWN }
 
-  /** This node survives removal of an outbox job, so preparation never locks a disappearing job. */
+  /**
+   * This node survives removal of an outbox job, so preparation never locks a disappearing job. The time
+   * of the last use lets the outbox remove the node once its artifact is deleted.
+   */
   public static void lockResource(Transaction tx, String resourceId) {
     tx.run("MERGE (m:CedarArtifactRestoreLock {resourceId: $resourceId}) "
-        + "SET m.lockVersion = coalesce(m.lockVersion, 0) + 1", Map.of("resourceId", resourceId)).consume();
+        + "SET m.lockVersion = coalesce(m.lockVersion, 0) + 1, m.lockedAt = timestamp()", Map.of("resourceId", resourceId)).consume();
   }
 
   public static boolean lock(Transaction tx, String jobId) {
