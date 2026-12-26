@@ -25,6 +25,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.rest.context.CedarRequestContextFactory;
+import org.metadatacenter.server.CallerGroup;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.GroupAdministrationRefusedException;
 import org.metadatacenter.server.GroupCallerMembership;
@@ -598,6 +599,11 @@ public class WorkspacePermissionIntegrationTest {
     Assertions.assertEquals(new GroupCallerMembership(false, false), adminGroups.findCallerMembership(group.getResourceId()));
     Assertions.assertNull(user1Groups.findCallerMembership(CedarGroupId.build(
         cedarConfig.getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.GROUP))), "a missing group has no membership");
+
+    Assertions.assertTrue(user1Groups.findCallerGroups().contains(new CallerGroup(group.getId(), true, true)));
+    Assertions.assertTrue(user2Groups.findCallerGroups().contains(new CallerGroup(group.getId(), true, false)));
+    Assertions.assertTrue(adminGroups.findCallerGroups().stream().noneMatch(own -> own.id().equals(group.getId())),
+        "administering every group is a system permission, not a relationship to this one");
 
     assertAdministrationRefused(group.getResourceId(),
         () -> user2Groups.updateGroupById(group.getResourceId(), Map.of(NodeProperty.DESCRIPTION, "by a member")));

@@ -74,5 +74,8 @@ public interface GroupServiceSession {
   /** Returns only this session's caller's relationships, or null if the group does not exist. */
   GroupCallerMembership findCallerMembership(CedarGroupId groupId);
 
+  /** The groups this session's caller belongs to or administers, ordered by identifier. */
+  List<CallerGroup> findCallerGroups();
+
   long getGroupCount();
 }

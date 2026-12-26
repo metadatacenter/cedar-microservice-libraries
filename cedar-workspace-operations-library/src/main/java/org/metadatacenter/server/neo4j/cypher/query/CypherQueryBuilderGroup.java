@@ -155,6 +155,18 @@ public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
         """;
   }
 
+  /** The groups the caller has either relationship to, each once, without reading a roster. */
+  public static String getCallerGroups() {
+    return """
+        MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})-[:<REL.MEMBEROF>|<REL.ADMINISTERS>]->(group:<LABEL.GROUP>)
+        WITH DISTINCT user, group
+        RETURN group.<PROP.ID> AS id,
+               EXISTS { MATCH (user)-[:<REL.MEMBEROF>]->(group) } AS member,
+               EXISTS { MATCH (user)-[:<REL.ADMINISTERS>]->(group) } AS administrator
+        ORDER BY group.<PROP.ID>
+        """;
+  }
+
   /** Acquires the aggregate lock and returns the revision that must still match If-Match. */
   public static String lockGroupMembership() {
     return """

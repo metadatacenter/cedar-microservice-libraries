@@ -7,6 +7,7 @@ import org.metadatacenter.id.CedarGroupId;
 import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
+import org.metadatacenter.server.CallerGroup;
 import org.metadatacenter.server.GroupAdministrationRefusedException;
 import org.metadatacenter.server.GroupServiceSession;
 import org.metadatacenter.server.GroupCallerMembership;
@@ -198,5 +199,10 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   @Override
   public GroupCallerMembership findCallerMembership(CedarGroupId groupId) {
     return proxies.group().findCallerMembership(groupId, cu.getResourceId());
+  }
+
+  @Override
+  public List<CallerGroup> findCallerGroups() {
+    return proxies.group().findCallerGroups(cu.getResourceId());
   }
 }
