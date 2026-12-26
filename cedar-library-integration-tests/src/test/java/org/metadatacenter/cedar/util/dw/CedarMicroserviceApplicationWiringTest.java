@@ -112,6 +112,16 @@ class CedarMicroserviceApplicationWiringTest {
   }
 
   @Test
+  void aLongAddressWithALongTokenIsRead() throws Exception {
+    HttpResponse<String> answer = CLIENT.send(HttpRequest.newBuilder(URI.create(uri() + "?q=" + "a".repeat(8000)))
+        .header("Authorization", "Bearer " + "t".repeat(7000))
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"probe\"}")).build(), HttpResponse.BodyHandlers.ofString());
+
+    assertEquals(200, answer.statusCode(), "nginx passes on a request this size: " + answer.body());
+  }
+
+  @Test
   void theSharedHealthChecksAreRegistered() {
     Set<String> names = server.getEnvironment().healthChecks().getNames();
 

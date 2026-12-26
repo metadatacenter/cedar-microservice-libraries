@@ -8,6 +8,7 @@ import io.dropwizard.configuration.EnvironmentVariableSubstitutor;
 import io.dropwizard.configuration.SubstitutingSourceProvider;
 import io.dropwizard.jetty.ConnectorFactory;
 import io.dropwizard.jetty.HttpConnectorFactory;
+import io.dropwizard.util.DataSize;
 import io.dropwizard.core.server.DefaultServerFactory;
 import io.dropwizard.core.setup.Bootstrap;
 import io.dropwizard.core.setup.Environment;
@@ -213,6 +214,7 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
         (HttpConnectorFactory) serverFactory.getApplicationConnectors().get(0);
     applicationConnector.setPort(getApplicationHttpPort(configuration));
     configureIdentifierPaths(applicationConnector, environment);
+    admitForwardedHeaders(applicationConnector);
     HttpConnectorFactory adminConnector = (HttpConnectorFactory) serverFactory.getAdminConnectors().get(0);
     adminConnector.setPort(getApplicationAdminPort(configuration));
     // The admin connector answers /metrics and /threads to anyone who reaches it — no credentials, a
@@ -272,6 +274,15 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     environment.servlets().addFilter("CedarEncodedIdentifierServlet", new EncodedIdentifierPathFilter.ServletGuard())
         .addMappingForUrlPatterns(EnumSet.allOf(DispatcherType.class), false, "/*");
     environment.jersey().register(EncodedIdentifierPathFilter.class);
+  }
+
+  /**
+   * Reads every request nginx passes on. nginx admits an address of up to 8 KB and headers of up to 32 KB, and adds
+   * its forwarding headers. The server's own limit of 8 KB covers the address and the headers together, so a long
+   * search with a bearer token passed nginx and was refused here with an HTML page.
+   */
+  static void admitForwardedHeaders(HttpConnectorFactory connector) {
+    connector.setMaxRequestHeaderSize(DataSize.kibibytes(40));
   }
 
   static UriCompliance cedarUriCompliance() {
