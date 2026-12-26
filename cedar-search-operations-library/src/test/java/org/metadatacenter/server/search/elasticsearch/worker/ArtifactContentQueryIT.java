@@ -103,6 +103,12 @@ class ArtifactContentQueryIT {
     index("cde-same-words", List.of(field("Status of Patient (5)", "Patient", "Vital")), false,
         "Patient Vital Status", "corpus Patient Vital Status 5");
     index("cde-question", List.of(field("Tumor [size]: mm", "Is the tumor (primary) known?", "Yes")), false);
+    index("email", List.of(), false, "Contact", "corpus write to help-desk@example.org for access");
+    index("url", List.of(), false, "Protocol", "corpus see https://example.org/guide/part-1?x=2 for the protocol");
+    index("p-value", List.of(field("5", "5", "p<0.05")), false, "Significance p<0.05", "corpus grown 50% in C++");
+    index("japanese", List.of(), false, "臨床試験", "corpus 臨床試験");
+    index("x".repeat(400), List.of(field("Notes", "Notes", "w".repeat(40000))), false, "Long description",
+        "corpus " + "word ".repeat(9000) + "finalword");
     index("tie-z", List.of(), false, "Paging tie", "Paging tie");
     index("tie-a", List.of(), false, "Paging tie", "Paging tie");
     indexSharing("owner-private", "owner", List.of(key("owner")), null);
@@ -127,7 +133,7 @@ class ArtifactContentQueryIT {
                             String name, String summary) throws Exception {
     client.index(new IndexRequest(INDEX).id(id).source(Map.of(
         "cid", id, "summaryText", summary, "infoFields", fields,
-        "info", Map.of("resourceType", "instance", "schema:name", name),
+        "info", Map.of("resourceType", "instance", "schema:name", name, "schema:description", summary),
         "users", hidden ? List.of(key("owner")) : List.of(key("owner"), key("reader")))), RequestOptions.DEFAULT);
   }
   private static String key(String user) { return CedarNodeMaterializedPermissions.getKey(user, ResourceRole.VIEWER); }
@@ -200,6 +206,27 @@ class ArtifactContentQueryIT {
         c("Notes: Rad", "rad-word"),
         c("Notes: AND \"Rad\"", "rad-word"),
         c("[pv]Rad"),
+        c("[pv](Rad OR Astronomy)"),
+        c("help-desk@example.org", "email"),
+        c("desk@example.org", "email"),
+        c("https://example.org/guide/part-1?x=2", "url"),
+        c("\"https://example.org/guide/part-1?x=2\"", "url"),
+        c("(https://example.org/guide/part-1?x=2)", "url"),
+        c("<https://example.org/guide/part-1?x=2>", "url"),
+        c("see=https://example.org/guide/part-1?x=2", "url"),
+        c("<https://example.org/guide/part-3>"),
+        c("https://example.org/guide/part-3"),
+        c("\"see https://example.org/guide/part-1?x=2 for\"", "url"),
+        c("\"see https://example.org/guide/part-3 for\""),
+        c("p<0.05", "p-value"),
+        c("50%", "p-value"),
+        c("Moles/volume", "slash"),
+        c("Moles/mass"),
+        c("臨床", "japanese"),
+        c("試験臨床"),
+        c("5:p<0.05", "p-value"),
+        c("Units:Moles/volume", "slash"),
+        c("finalword", "x".repeat(400)),
         c("\"Patient Vital Status (5)\":", "cde-status"),
         c("\"Patient Vital Status \\(5\\)\":", "cde-status"),
         c("\"Patient Vital Status (5)\":Alive", "cde-status"),

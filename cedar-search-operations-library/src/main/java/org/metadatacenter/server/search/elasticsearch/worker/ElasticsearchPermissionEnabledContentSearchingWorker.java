@@ -36,6 +36,7 @@ import org.opensearch.common.unit.TimeValue;
 import org.opensearch.index.query.BoolQueryBuilder;
 import org.opensearch.index.query.QueryBuilder;
 import org.opensearch.index.query.QueryBuilders;
+import org.opensearch.index.query.QueryStringQueryBuilder;
 import org.opensearch.search.SearchHit;
 import org.opensearch.search.SearchHits;
 import org.opensearch.search.builder.PointInTimeBuilder;
@@ -52,6 +53,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -188,7 +190,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
     } catch (OpenSearchStatusException e) {
-      if (e.status() == RestStatus.BAD_REQUEST) {
+      if (refusesTheQuery(e)) {
         throw invalidQuery("The search query is too complex or malformed", e);
       }
       throw e;
@@ -271,7 +273,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
     } catch (OpenSearchStatusException e) {
-      if (e.status() == RestStatus.BAD_REQUEST) {
+      if (refusesTheQuery(e)) {
         throw invalidQuery("The search query is too complex or malformed", e);
       }
       throw e;
@@ -370,7 +372,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         throw new CedarProcessingException("The continuation cannot be resumed. Start the walk again!", e)
             .badRequest();
       }
-      if (e.status() == RestStatus.BAD_REQUEST) {
+      if (refusesTheQuery(e)) {
         throw invalidQuery("The search query is too complex or malformed", e);
       }
       throw e;
@@ -619,6 +621,12 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return keyword.length() >= 2 && keyword.startsWith("\"") && keyword.endsWith("\"");
   }
 
+  /** OpenSearch reports a query with more clauses than it allows as a failure of its own, not as a bad request. */
+  private static boolean refusesTheQuery(OpenSearchStatusException e) {
+    return e.status() == RestStatus.BAD_REQUEST || e.getDetailedMessage().contains("too_many_nested_clauses")
+        || e.getDetailedMessage().contains("too_many_clauses");
+  }
+
   private CedarProcessingException invalidQuery(String message, @Nullable Exception cause) {
     CedarProcessingException error = new CedarProcessingException(message, cause);
     error.badRequest();
@@ -672,10 +680,44 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return pattern.toString();
   }
 
+  private static boolean isStar(CharSequence text, int index) {
+    return text.charAt(index) == '*' && !UnescapedCharSequence.wasEscaped(text, index);
+  }
+
   private boolean hasWildcard(CharSequence text) {
     for (int i = 0; i < text.length(); i++)
       if ((text.charAt(i) == '*' || text.charAt(i) == '?') && !UnescapedCharSequence.wasEscaped(text, i)) return true;
     return false;
+  }
+
+  /** A term with a letter or digit that also holds punctuation, or that is written without spaces between words. */
+  private static final Pattern SPLIT_BY_ANALYSIS = Pattern.compile(
+      "[\\p{L}\\p{N}][^\\p{L}\\p{N}\\p{M}]|[^\\p{L}\\p{N}\\p{M}][\\p{L}\\p{N}]|[\\p{IsHan}\\p{IsHiragana}]");
+
+  private static final Pattern ENCODED_URL = Pattern.compile("https?%3A%2F%2F\\S*+");
+
+  private static boolean isEncodedUrl(String value) {
+    return ENCODED_URL.matcher(value).matches();
+  }
+
+  /**
+   * Web addresses are encoded to keep their punctuation out of the grammar, while names, descriptions and answers hold
+   * them as written. An address the caller typed in an encoded form that cannot be decoded stays as it is.
+   */
+  private static String decodeUrls(String text) {
+    return ENCODED_URL.matcher(text).replaceAll(match -> {
+      try {
+        return Matcher.quoteReplacement(URLDecoder.decode(match.group(), StandardCharsets.UTF_8));
+      } catch (IllegalArgumentException malformed) {
+        return Matcher.quoteReplacement(match.group());
+      }
+    });
+  }
+
+  private static QueryBuilder phraseInNameOrSummary(String phrase) {
+    return QueryBuilders.boolQuery()
+        .should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", phrase).boost(10))
+        .should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, phrase));
   }
 
   private QueryBuilder rewriteTermQuery(FieldQueryNode term) throws CedarProcessingException {
@@ -684,22 +726,25 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     boolean quoted = term instanceof QuotedFieldQueryNode;
     if (value.isEmpty()) throw invalidQuery("A search term must not be empty", null);
     if (fieldName == null || fieldName.isEmpty()) {
-      if (quoted) return QueryBuilders.boolQuery()
-          .should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", value).boost(10))
-          .should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, value));
+      if (quoted || isEncodedUrl(value)) return phraseInNameOrSummary(decodeUrls(value));
       String pattern = queryPattern(term.getText());
-      if (!hasWildcard(term.getText())) pattern = "*" + pattern + "*";
+      boolean wildcard = hasWildcard(term.getText());
+      if (!wildcard) pattern = "*" + pattern + "*";
       BoolQueryBuilder matches = QueryBuilders.boolQuery()
           .should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME + ".raw").boost(10))
           .should(QueryBuilders.queryStringQuery(pattern).field(SUMMARY_RAW_TEXT));
-      // Text analysis splits a code such as atlas-1611 into adjacent terms. A wildcard
-      // containing the hyphen cannot match those terms. Also search that word sequence,
-      // without broadening explicit wildcards or other query syntax.
-      if (value.matches("[\\p{L}\\p{N}]+(?:-[\\p{L}\\p{N}]+)+")) {
-        matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", value).boost(10));
-        matches.should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, value));
+      // Text analysis splits a term such as atlas-1611, a/b or an email address into adjacent words, drops
+      // punctuation at either end, and splits Chinese and Japanese text into characters. No pattern that holds
+      // the whole term can match those words, so also search for the word sequence. An escaped wildcard is
+      // excluded, because the caller asked for that exact character.
+      if (!wildcard && SPLIT_BY_ANALYSIS.matcher(value).find() && value.indexOf('*') < 0 && value.indexOf('?') < 0) {
+        matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", decodeUrls(value)).boost(10));
+        matches.should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, decodeUrls(value)));
       }
       return matches;
+    }
+    if (fieldName.equals(ANSWER_FIELD) || fieldName.equals(WHOLE_ANSWER_FIELD)) {
+      return rewriteAnswerQuery(term.getText(), value, quoted, fieldName.equals(WHOLE_ANSWER_FIELD));
     }
     BoolQueryBuilder fields = QueryBuilders.boolQuery();
     if (!fieldName.equals("*") || UnescapedCharSequence.wasEscaped(term.getField(), 0)) {
@@ -709,21 +754,81 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       fields.must(QueryBuilders.queryStringQuery(pattern).field(INFO_FIELDS_FIELD_NAME).field(INFO_FIELDS_FIELD_PREFERRED_LABEL));
     }
     if (quoted || !value.equals("*") || UnescapedCharSequence.wasEscaped(term.getText(), 0)) {
-      if (value.startsWith("http%3A%2F%2F") || value.startsWith("https%3A%2F%2F"))
+      if (isEncodedUrl(value))
         fields.must(QueryBuilders.termQuery(INFO_FIELDS_FIELD_VALUE_URI, value));
       else if (!quoted && hasWildcard(term.getText()))
         fields.must(QueryBuilders.queryStringQuery(queryPattern(term.getText())).field(INFO_FIELDS_FIELD_VALUE));
-      else fields.must(QueryBuilders.matchPhraseQuery(INFO_FIELDS_FIELD_VALUE, value));
+      else fields.must(QueryBuilders.matchPhraseQuery(INFO_FIELDS_FIELD_VALUE, decodeUrls(value)));
     }
     return QueryBuilders.nestedQuery(INFO_FIELDS, fields, ScoreMode.None);
+  }
+
+  /**
+   * Match the answers that a value constraint or a field lists. A whole answer is compared without regard to case. Its
+   * identifier is compared exactly. A word or a phrase matches anywhere in an answer, and an answer that is only
+   * punctuation, such as "++", has no words, so the whole answer is tried as well.
+   */
+  private QueryBuilder rewriteAnswerQuery(CharSequence text, String value, boolean quoted, boolean whole) {
+    if (!whole && !quoted && hasWildcard(text)) {
+      QueryStringQueryBuilder pattern = QueryBuilders.queryStringQuery(queryPattern(text)).field(VALUE_LABELS);
+      // The identifiers of one vocabulary share most of their address, so a pattern open at both ends, such as *us*,
+      // would match them all. A pattern with one fixed end, such as *C67147, can name an identifier.
+      return isStar(text, 0) && isStar(text, text.length() - 1) ? pattern : pattern.field(VALUE_CONCEPTS);
+    }
+    BoolQueryBuilder matches = QueryBuilders.boolQuery()
+        .should(QueryBuilders.termQuery(VALUE_LABELS_KEYWORD, decodeUrls(value)))
+        .should(QueryBuilders.termQuery(VALUE_CONCEPTS, value));
+    return whole ? matches : matches.should(QueryBuilders.matchPhraseQuery(VALUE_LABELS, decodeUrls(value)));
   }
 
   private String preprocessQuery(String query) throws CedarProcessingException {
     query = encodeUrls(query);
     query = encodeWildcards(query);
     query = escapeQuotedFieldNames(query);
-    query = escapeSlashesAndBrackets(query);
+    query = markAnswerSearches(query);
+    query = escapeOrdinaryPunctuation(query);
     return query;
+  }
+
+  /** What a caller types before an answer, in either case. An equals sign after it asks for the whole answer. */
+  private static final String ANSWER_PREFIX = "[pv]";
+  /** The fields that carry an answer search through the parser. They are private-use characters, so no field has them. */
+  private static final String ANSWER_FIELD = "\uE000";
+  private static final String WHOLE_ANSWER_FIELD = "\uE001";
+
+  /**
+   * Turn the prefix of an answer search into a field name the parser reads.
+   * <p>
+   * [pv]female, [pv]"eye and orbit" and [pv](male OR female) match the words of an answer. [pv]=female and
+   * [pv]="Eye and Orbit" match a whole answer. Inside quotes or a word the prefix is ordinary text.
+   */
+  private String markAnswerSearches(String query) throws CedarProcessingException {
+    StringBuilder result = new StringBuilder();
+    boolean insideQuotes = false;
+    boolean termStart = true;
+    for (int i = 0; i < query.length(); i++) {
+      char c = query.charAt(i);
+      if (c == '\\' && i + 1 < query.length()) {
+        result.append(c).append(query.charAt(++i));
+        termStart = false;
+      } else if (termStart && !insideQuotes && query.regionMatches(true, i, ANSWER_PREFIX, 0, ANSWER_PREFIX.length())) {
+        int answer = i + ANSWER_PREFIX.length();
+        boolean whole = query.startsWith("=", answer);
+        if (whole) answer++;
+        if (answer >= query.length() || Character.isWhitespace(query.charAt(answer)) || query.charAt(answer) == ')') {
+          throw invalidQuery("Type an answer directly after " + ANSWER_PREFIX + (whole ? "=" : ""), null);
+        }
+        result.append(whole ? WHOLE_ANSWER_FIELD : ANSWER_FIELD).append(':');
+        i = answer - 1;
+        termStart = false;
+      } else {
+        if (c == '"') insideQuotes = !insideQuotes;
+        result.append(c);
+        termStart = !insideQuotes && (Character.isWhitespace(c) || c == '('
+            || termStart && (c == '+' || c == '-' || c == '!'));
+      }
+    }
+    return result.toString();
   }
 
   private String encodeWildcards(String query) {
@@ -770,15 +875,17 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   /**
+   * A web address runs to the first character no address may hold. The quantifier is possessive, so matching a long
+   * address uses no stack.
+   */
+  private static final Pattern URL = Pattern.compile("https?://[^\\s\"\\\\<>\\[\\]{}|^`]++");
+
+  /**
    * Encode URLs
    */
   private String encodeUrls(String query) throws CedarProcessingException {
 
-    final String URL_REGEX = "(((https?)://)" +
-        "(%[0-9A-Fa-f]{2}|[-()_.!~*';/?:@&=+$,#A-Za-z0-9])+)" +
-        "([).!';/?:,][[:blank:]])?";
-
-    Matcher matcher = Pattern.compile(URL_REGEX).matcher(query);
+    Matcher matcher = URL.matcher(query);
     StringBuffer processedQuery = new StringBuffer();
     while (matcher.find()) {
       String matchString = query.substring(matcher.start(), matcher.end());
@@ -847,17 +954,46 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return result.toString();
   }
 
-  /** Slashes and square brackets are ordinary text in a CEDAR search. Escape each one the caller did not. */
-  private String escapeSlashesAndBrackets(String query) {
+  /** Punctuation the query parser gives a meaning CEDAR does not offer, such as ranges, boosts and fuzzy matches. */
+  private static final String ORDINARY_PUNCTUATION = "/[]{}<>=^~@";
+
+  /**
+   * Punctuation that CEDAR search gives no meaning is ordinary text, so escape each character the caller did not. A
+   * comparison that starts a field's value, such as age:>5 or age: (>5), is left for the parser to refuse: read as
+   * text it would match the number itself. An answer can start with one, as &lt;18 does. The parser takes a number
+   * for a value even before a colon, so escape a field name that is one.
+   */
+  private String escapeOrdinaryPunctuation(String query) {
     StringBuilder result = new StringBuilder();
-    boolean escaped = false;
+    boolean insideQuotes = false;
+    boolean valueStart = false;
     for (int i = 0; i < query.length(); i++) {
       char c = query.charAt(i);
-      if ((c == '/' || c == '[' || c == ']') && !escaped) result.append('\\');
+      if (c == '\\' && i + 1 < query.length()) {
+        result.append(c).append(query.charAt(++i));
+        valueStart = false;
+        continue;
+      }
+      if (c == '"') insideQuotes = !insideQuotes;
+      char previous = i == 0 ? ' ' : query.charAt(i - 1);
+      boolean comparison = valueStart && "<>=".indexOf(c) >= 0;
+      if (ORDINARY_PUNCTUATION.indexOf(c) >= 0 && !comparison
+          || !insideQuotes && startsNumericFieldName(query, i, previous)) {
+        result.append('\\');
+      }
       result.append(c);
-      escaped = c == '\\' && !escaped;
+      valueStart = !insideQuotes && (c == ':'
+          ? previous != ANSWER_FIELD.charAt(0) && previous != WHOLE_ANSWER_FIELD.charAt(0)
+          : valueStart && (Character.isWhitespace(c) || c == '('));
     }
     return result.toString();
+  }
+
+  private static boolean startsNumericFieldName(String query, int start, char previous) {
+    if (!Character.isWhitespace(previous) && "(+-!".indexOf(previous) < 0) return false;
+    int end = start;
+    while (end < query.length() && (Character.isDigit(query.charAt(end)) || query.charAt(end) == '.')) end++;
+    return end > start && end < query.length() && query.charAt(end) == ':';
   }
 
   private String removeEnclosingQuotes(String query) {

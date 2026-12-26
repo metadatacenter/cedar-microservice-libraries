@@ -29,6 +29,7 @@ import org.metadatacenter.model.request.SearchSharingFilter;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.IndexingDocumentDocument;
+import org.metadatacenter.search.PossibleValues;
 import org.metadatacenter.server.search.elasticsearch.worker.DeepSearchPage;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
@@ -61,6 +62,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,8 +86,8 @@ import static org.mockito.Mockito.when;
  * builds it and written through the rebuild's bulk path, so what is searched here is what a rebuilt
  * index holds. A value constraint must appear wherever its kind is in scope, including an unfiltered
  * search, and never where a narrower filter leaves it out. Counts, order and pages must agree across
- * the ordinary, deep and continued searches, and a grant change must reach the hit without the rules of
- * the definition ever entering the index.
+ * the ordinary, deep and continued searches, and a grant change must reach the hit. Of a definition's rules,
+ * only its datatype and the answers it lists enter the index.
  */
 @Tag("integration")
 class ValueConstraintSearchIT {
@@ -110,6 +112,12 @@ class ValueConstraintSearchIT {
   /** The datatype each stored definition states, which the index records and nothing else of the rules. */
   private static final Map<String, String> DATATYPES = Map.of(SPECIMEN, "xsd:string", SPECIMEN_DRAFT, "xsd:string",
       PERCENT, "xsd:decimal", VIABILITY, "iri");
+  /** The answers the coded definition lists, the last of them far down a long list, and those a field lists itself. */
+  private static final Map<String, PossibleValues> ANSWERS = Map.of(
+      VIABILITY, new PossibleValues(Stream.concat(Stream.of("Former Smoker", "Eye and Orbit", "++"),
+          IntStream.rangeClosed(1, 7000).mapToObj(i -> "Listed answer " + i)).collect(Collectors.toSet()),
+          Set.of("https%3A%2F%2Fexample.org%2Fterms%23C67147", "urn:cadsr:2563278")),
+      FIELD, new PossibleValues(Set.of("Smoker", "Eye and Orbit Anatomic Site", ">9000"), Set.of()));
   private static final List<String> OTHERS = List.of(FOLDER, FIELD, ELEMENT, TEMPLATE);
   /** Folders first, then by name; equal names fall back to the identifier. */
   private static final List<String> BY_NAME = List.of(FOLDER, PERCENT, FIELD, ELEMENT, SPECIMEN, SPECIMEN_DRAFT,
@@ -348,12 +356,97 @@ class ValueConstraintSearchIT {
     assertEquals(Set.of(), ids(reader, "\"1.2.2\"", types));
   }
 
+  static Stream<Arguments> answerQueries() {
+    return Stream.of(
+        Arguments.of("[pv]smoker", Set.of(VIABILITY, FIELD)),
+        Arguments.of("[pv]=smoker", Set.of(FIELD)),
+        Arguments.of("[PV]=\"FORMER smoker\"", Set.of(VIABILITY)),
+        Arguments.of("[pv]\"eye and orbit\"", Set.of(VIABILITY, FIELD)),
+        Arguments.of("[pv]=\"Eye and Orbit\"", Set.of(VIABILITY)),
+        Arguments.of("[pv]\"orbit and eye\"", Set.of()),
+        Arguments.of("[pv]smok*", Set.of(VIABILITY, FIELD)),
+        Arguments.of("[pv]sm?ker", Set.of(VIABILITY, FIELD)),
+        Arguments.of("[pv]smoke", Set.of()),
+        Arguments.of("[pv]\"++\"", Set.of(VIABILITY)),
+        Arguments.of("[pv]=\"Listed answer 7000\"", Set.of(VIABILITY)),
+        Arguments.of("[pv]=\"Listed answer 7001\"", Set.of()),
+        Arguments.of("[pv]=https://example.org/terms#C67147", Set.of(VIABILITY)),
+        Arguments.of("[pv]\"https://example.org/terms#C67147\"", Set.of(VIABILITY)),
+        Arguments.of("[pv]*C67147", Set.of(VIABILITY)),
+        Arguments.of("[pv]*term*", Set.of()),
+        Arguments.of("[pv]>9000", Set.of(FIELD)),
+        Arguments.of("[pv]=>9000", Set.of(FIELD)),
+        Arguments.of("[pv]=\"urn:cadsr:2563278\"", Set.of(VIABILITY)),
+        Arguments.of("[pv](former AND orbit)", Set.of(VIABILITY)),
+        Arguments.of("[pv]smoker AND [pv]site", Set.of(FIELD)),
+        Arguments.of("[pv]smoker NOT [pv]=smoker", Set.of(VIABILITY)),
+        Arguments.of("viability AND [pv]smoker", Set.of(VIABILITY)),
+        Arguments.of("(viability OR [pv]=smoker)", Set.of(VIABILITY, FIELD)));
+  }
+
+  /** Every path finds the constraint and the field that list an answer, and counts only what its reader may open. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("answerQueries")
+  void aConstraintAndAFieldAreFoundByTheAnswersTheyList(String query, Set<String> expected) throws Exception {
+    for (String actor : List.of(OWNER, READER)) {
+      Set<String> visible = actor.equals(OWNER) ? expected : Set.of();
+      assertEquals(visible, ids(context(actor), query, List.of()), actor);
+      SearchResponseResult deep = worker.searchDeep(context(actor), query, List.of(), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0, ModifiedDateRange.ALL,
+          SearchSharingFilter.ALL);
+      assertEquals(visible, Set.copyOf(hitIds(deep)), actor + " deep");
+      assertEquals(visible.size(), deep.getTotalCount(), actor + " deep");
+      DeepSearchPage walk = worker.searchDeepPage(context(actor), query, List.of(), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, null, null, ModifiedDateRange.ALL,
+          SearchSharingFilter.ALL);
+      assertEquals(visible, Set.copyOf(hitIds(walk.result())), actor + " continuation");
+    }
+    assertEquals(expected.contains(VIABILITY) ? Set.of(VIABILITY) : Set.of(),
+        ids(context(OWNER), query, List.of("value-constraint")));
+  }
+
+  /** Listed answers answer a search for an answer alone, so an ordinary search finds what it always found. */
+  @Test
+  void anOrdinarySearchDoesNotMatchListedAnswers() throws Exception {
+    for (String query : List.of("smoker", "\"Former Smoker\"", "\"Listed answer 7000\"", "smok*", ":smoker",
+        "https://example.org/terms#C67147", "\"[pv]smoker\"")) {
+      assertEquals(Set.of(), ids(context(OWNER), query, List.of()), query);
+    }
+  }
+
+  /** A grant lets its reader find the constraint by an answer, and a revocation takes that away with the count. */
+  @Test
+  void anAnswerMatchFollowsAGrantAndItsRevocation() throws Exception {
+    var types = List.<String>of();
+    try {
+      CedarNodeMaterializedPermissions granted = initialPermissions(VIABILITY);
+      granted.setUserRole(READER, ResourceRole.VIEWER);
+      project(VIABILITY, granted);
+      assertEquals(Set.of(VIABILITY), ids(context(READER), "[pv]=\"Former Smoker\"", types),
+          "a permission projection keeps the listed answers");
+      assertEquals(Set.of(VIABILITY), ids(context(READER), "[pv]smoker", types), "the unshared field stays hidden");
+    } finally {
+      project(VIABILITY, initialPermissions(VIABILITY));
+    }
+    assertEquals(Set.of(), ids(context(READER), "[pv]=\"Former Smoker\"", types));
+    assertEquals(Set.of(VIABILITY), ids(context(OWNER), "[pv]=\"Former Smoker\"", types));
+  }
+
+  /** Answers are matched and never returned, so a long list adds nothing to a page of results. */
+  @Test
+  void aHitNeverBringsBackTheListedAnswers() throws Exception {
+    SearchResponseResult result = worker.search(context(OWNER), "[pv]=\"Former Smoker\"", List.of(),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0,
+        ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+    assertFalse(result.getHits().get(0).getSourceAsMap().containsKey("possibleValues"));
+  }
+
   /**
    * The index holds graph metadata and permission facts for a constraint and, of its rules, only the datatype it
-   * states, which search returns and filters on.
+   * states and the answers it lists.
    */
   @Test
-  void theIndexedDocumentHoldsNoRuleContentBeyondTheDatatype() throws Exception {
+  void theIndexedDocumentHoldsNoOtherRuleContent() throws Exception {
     for (String id : VALUE_CONSTRAINTS) {
       String raw = client.get(new GetRequest(INDEX, id), RequestOptions.DEFAULT).getSourceAsString();
       JsonNode source = JsonMapper.STRICT_MAPPER.readTree(raw);
@@ -361,6 +454,7 @@ class ValueConstraintSearchIT {
       assertEquals("value-constraint", source.at("/info/resourceType").asText());
       assertEquals(DATATYPES.get(id), source.at("/info/datatype").asText(), id);
       assertFalse(source.hasNonNull("infoFields"), id);
+      assertEquals(ANSWERS.containsKey(id), source.has("possibleValues"), id);
       String withoutDatatype = raw.replace("\"datatype\":\"" + DATATYPES.get(id) + "\"", "");
       for (String rule : List.of("_valueConstraints", "datatype", "regex", "minLength", "xsd:")) {
         assertFalse(withoutDatatype.contains(rule), id + " must not carry " + rule);
@@ -496,14 +590,15 @@ class ValueConstraintSearchIT {
 
   /**
    * Builds the document a rebuild builds. The artifact-content extractor is replaced, so a value
-   * constraint proves that the indexer confirms its stored definition and reads only its datatype from it.
+   * constraint proves that the indexer confirms its stored definition and reads only its datatype and listed answers from it.
    */
   private static IndexingDocumentDocument document(FileSystemResource node, CedarNodeMaterializedPermissions permissions,
                                                    CedarNodeMaterializedCategories categories) throws Exception {
     try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) -> {
-      when(extractor.generateInfoFields(any(), any(), anyBoolean())).thenReturn(List.of());
-      when(extractor.storedConstraintDatatype(any(), any(), anyBoolean()))
-          .thenAnswer(invocation -> DATATYPES.get(invocation.<String>getArgument(0)));
+      when(extractor.generateSchemaContent(any(), any(), anyBoolean())).thenReturn(
+          new TemplateInstanceContentExtractor.SchemaContent(List.of(), ANSWERS.get(node.getId())));
+      when(extractor.storedConstraint(any(), any(), anyBoolean())).thenReturn(
+          new TemplateInstanceContentExtractor.StoredConstraint(DATATYPES.get(node.getId()), ANSWERS.get(node.getId())));
     })) {
       CedarConfig config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
       NodeIndexingService service = new NodeIndexingService(config, INDEX, client);
@@ -511,7 +606,7 @@ class ValueConstraintSearchIT {
           null, PARENT);
       if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
         TemplateInstanceContentExtractor extractor = extractors.constructed().get(0);
-        verify(extractor).storedConstraintDatatype(node.getId(), null, true);
+        verify(extractor).storedConstraint(node.getId(), null, true);
         verifyNoMoreInteractions(extractor);
       }
       return document;
