@@ -95,7 +95,7 @@ class ElasticsearchManagementServiceTest {
     List<IndicesAliasesRequest.AliasActions> actions = requestCaptor.getValue().getAliasActions();
     assertEquals(2, actions.size());
     assertEquals(IndicesAliasesRequest.AliasActions.Type.REMOVE, actions.get(0).actionType());
-    assertArrayEquals(new String[]{"*"}, actions.get(0).indices());
+    assertArrayEquals(new String[]{"cedar-search-*"}, actions.get(0).indices());
     assertArrayEquals(new String[]{"cedar-search"}, actions.get(0).aliases());
     assertFalse(actions.get(0).mustExist());
     assertEquals(IndicesAliasesRequest.AliasActions.Type.ADD, actions.get(1).actionType());
