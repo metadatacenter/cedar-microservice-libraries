@@ -20,6 +20,7 @@ import org.neo4j.driver.Session;
 import org.neo4j.driver.TransactionConfig;
 import org.neo4j.driver.TransactionWork;
 import org.neo4j.driver.Value;
+import org.neo4j.driver.exceptions.ClientException;
 import org.neo4j.driver.internal.InternalNode;
 import org.neo4j.driver.internal.InternalPath;
 import org.neo4j.driver.internal.InternalRecord;
@@ -31,11 +32,12 @@ import org.neo4j.driver.types.Node;
 import org.neo4j.driver.types.Path;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -131,6 +133,34 @@ class ConcurrentDeletionReadTest {
     }
   }
 
+  /** Neo4j fails a query outright when the deleted node is one it still has to test or walk through. */
+  @Test
+  void aReadThatFailsOnADeletedNodeIsReadAgain() throws Exception {
+    var failures = List.of(deletedDuringRead(), deletedDuringRead());
+    assertEquals(List.of("f1", "f2", "f3"), firstFailing(failures).executeReadGetList(PATH, FolderServerFolder.class)
+        .stream().map(FolderServerFolder::getId).toList());
+    assertEquals("f1", firstFailing(failures).executeReadGetOne(FOLDERS, FolderServerFolder.class).getId());
+    assertEquals(3, firstFailing(failures).executeReadGetLong(new CypherQueryLiteral("MATCH (n:Folder) RETURN count(n)")));
+    assertEquals(3, firstFailing(failures).<Integer>executeInReadTransaction(
+        tx -> tx.run(FOLDERS.getRunnableQuery()).list().size(), "counting folders"));
+  }
+
+  @Test
+  void aReadThatKeepsFailingOnDeletedNodesFails() throws Exception {
+    var failures = Stream.generate(ConcurrentDeletionReadTest::deletedDuringRead).limit(5).toList();
+    assertThrows(RuntimeException.class, () -> firstFailing(failures).executeReadGetList(PATH, FolderServerFolder.class));
+  }
+
+  @Test
+  void aReadThatFailsForAnotherReasonIsNotRepeated() throws Exception {
+    var failures = List.of(new ClientException("Neo.ClientError.Statement.SyntaxError", "Invalid input"));
+    assertThrows(RuntimeException.class, () -> firstFailing(failures).executeReadGetList(PATH, FolderServerFolder.class));
+  }
+
+  private static ClientException deletedDuringRead() {
+    return new ClientException("Neo.ClientError.Statement.EntityNotFound", "Node 7 was unexpectedly deleted");
+  }
+
   /**
    * The rows the query reads when these folders are deleted between its match and its read. The rows are
    * read first, then the folders are deleted, and their nodes lose their properties in the rows.
@@ -166,13 +196,26 @@ class ConcurrentDeletionReadTest {
   }
 
   /** A reader whose first query answers these rows. Every later query reads the graph. */
-  @SuppressWarnings("unchecked")
   private static Probe firstReading(List<Record> rows) throws ReflectiveOperationException {
-    AtomicBoolean answered = new AtomicBoolean();
+    return answering(List.of(rows));
+  }
+
+  /** A reader whose first queries fail like this. Every later query reads the graph. */
+  private static Probe firstFailing(List<ClientException> failures) throws ReflectiveOperationException {
+    return answering(failures);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Probe answering(List<?> firstAnswers) throws ReflectiveOperationException {
+    var answers = new ArrayDeque<Object>(firstAnswers);
     Session session = mock(Session.class);
     when(session.readTransaction(any(TransactionWork.class), any(TransactionConfig.class))).thenAnswer(call -> {
-      if (answered.compareAndSet(false, true)) {
-        return rows;
+      Object answer = answers.poll();
+      if (answer instanceof ClientException failure) {
+        throw failure;
+      }
+      if (answer != null) {
+        return answer;
       }
       try (Session graph = driver.session()) {
         return graph.readTransaction(call.<TransactionWork<Object>>getArgument(0), call.getArgument(1));

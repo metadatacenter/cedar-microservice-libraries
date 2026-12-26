@@ -73,6 +73,11 @@ public abstract class AbstractNeo4JProxy {
 
   protected static final Logger log = LoggerFactory.getLogger(AbstractNeo4JProxy.class);
 
+  /** The code Neo4j gives a query that matched a node which another transaction then deleted. */
+  private static final String DELETED_DURING_READ = "Neo.ClientError.Statement.EntityNotFound";
+
+  private static final int MAX_READ_ATTEMPTS = 5;
+
   protected AbstractNeo4JProxy(Neo4JProxies proxies, CedarConfig cedarConfig) {
     this.proxies = proxies;
     this.cedarConfig = cedarConfig;
@@ -216,7 +221,7 @@ public abstract class AbstractNeo4JProxy {
   /** Runs caller-supplied work against one consistent read transaction. */
   protected <T> T executeInReadTransaction(Function<Transaction, T> work, String eventDescription) {
     try (Session session = driver.session()) {
-      return session.readTransaction(work::apply, GraphTransactionTimeouts.request());
+      return readPastDeletions(session, work::apply, GraphTransactionTimeouts.request());
     } catch (ClientException ex) {
       log.error("Error while " + eventDescription, ex);
       throw new RuntimeException("Error while " + eventDescription + ": " + ex.getMessage(), ex);
@@ -374,6 +379,24 @@ public abstract class AbstractNeo4JProxy {
     return null;
   }
 
+  /**
+   * Runs a read, and runs it again when Neo4j reports that a node the query matched was deleted before
+   * the query finished with it. A read changes nothing, so the next one answers from the graph after the
+   * deletion. The attempts are limited, since each further deletion can fail another read.
+   */
+  private <R extends @Nullable Object> R readPastDeletions(Session session, TransactionWork<R> work,
+                                                           TransactionConfig txConfig) {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return session.readTransaction(work, txConfig);
+      } catch (ClientException ex) {
+        if (attempt == MAX_READ_ATTEMPTS || !DELETED_DURING_READ.equals(ex.code())) {
+          throw ex;
+        }
+      }
+    }
+  }
+
   private org.neo4j.driver.@Nullable Record executeQueryGetRecord(Session session, CypherQuery q) {
     org.neo4j.driver.Record record = null;
     CypherQueryLog queryLog = null;
@@ -382,7 +405,7 @@ public abstract class AbstractNeo4JProxy {
         final String runnableQuery = qp.getRunnableQuery();
         final Map<String, Object> parameterMap = qp.getParameterMap();
         queryLog = prepareQueryLog("getRecord", qp);
-        record = session.readTransaction(tx -> {
+        record = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery, parameterMap);
           return result.hasNext() ? result.next() : null;
         }, GraphTransactionTimeouts.request());
@@ -390,7 +413,7 @@ public abstract class AbstractNeo4JProxy {
       case CypherQueryLiteral literal -> {
         final String runnableQuery = literal.getRunnableQuery();
         queryLog = prepareQueryLog("getRecord", literal);
-        record = session.readTransaction(tx -> {
+        record = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery);
           return result.hasNext() ? result.next() : null;
         }, GraphTransactionTimeouts.request());
@@ -476,7 +499,7 @@ public abstract class AbstractNeo4JProxy {
         final String runnableQuery = qp.getRunnableQuery();
         final Map<String, Object> parameterMap = qp.getParameterMap();
         queryLog = prepareQueryLog("getRecordList", qp);
-        records = session.readTransaction(tx -> {
+        records = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery, parameterMap);
           List<org.neo4j.driver.Record> nodes = new ArrayList<>();
           while (result.hasNext()) {
@@ -488,7 +511,7 @@ public abstract class AbstractNeo4JProxy {
       case CypherQueryLiteral literal -> {
         final String runnableQuery = literal.getRunnableQuery();
         queryLog = prepareQueryLog("getRecordList", literal);
-        records = session.readTransaction(tx -> {
+        records = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery);
           List<org.neo4j.driver.Record> nodes = new ArrayList<>();
           while (result.hasNext()) {
