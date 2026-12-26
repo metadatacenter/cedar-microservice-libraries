@@ -98,6 +98,11 @@ class ArtifactContentQueryIT {
     index("slash", List.of(field("Units", "Units", "Moles/volume")), false,
         "Moles/volume in Dried blood spot", "corpus Moles/volume in Dried blood spot");
     index("hyphen", List.of(), false, "2-Dimensional Electrophoresis", "corpus 2-Dimensional Electrophoresis");
+    index("cde-status", List.of(field("Patient Vital Status (5)", "Vital Status", "Alive")), false);
+    index("cde-other-status", List.of(field("Patient Vital Status (2847330)", "Vital Status", "Alive")), false);
+    index("cde-same-words", List.of(field("Status of Patient (5)", "Patient", "Vital")), false,
+        "Patient Vital Status", "corpus Patient Vital Status 5");
+    index("cde-question", List.of(field("Tumor [size]: mm", "Is the tumor (primary) known?", "Yes")), false);
     index("tie-z", List.of(), false, "Paging tie", "Paging tie");
     index("tie-a", List.of(), false, "Paging tie", "Paging tie");
     indexSharing("owner-private", "owner", List.of(key("owner")), null);
@@ -194,7 +199,15 @@ class ArtifactContentQueryIT {
         c("Notes:Rad\\*", "rad-word"),
         c("Notes: Rad", "rad-word"),
         c("Notes: AND \"Rad\"", "rad-word"),
-        c("[pv]Rad"));
+        c("[pv]Rad"),
+        c("\"Patient Vital Status (5)\":", "cde-status"),
+        c("\"Patient Vital Status \\(5\\)\":", "cde-status"),
+        c("\"Patient Vital Status (5)\":Alive", "cde-status"),
+        c("\"Patient Vital Status (5)\":Dead"),
+        c("\"Patient Vital Status (5)\": OR \"Patient Vital Status (2847330)\":", "cde-status", "cde-other-status"),
+        c("\"Vital Status\": NOT \"Patient Vital Status (5)\":", "cde-other-status"),
+        c("\"Tumor [size]: mm\":Yes", "cde-question"),
+        c("\"Is the tumor (primary) known?\":Yes", "cde-question"));
     return cases.stream().flatMap(test -> Stream.of(false, true).flatMap(wrapped ->
         Stream.of("owner", "reader").flatMap(user -> Stream.of(false, true).map(deep -> Arguments.of(
             wrapped ? "corpus AND (" + test.query + ")" : test.query, user, deep,

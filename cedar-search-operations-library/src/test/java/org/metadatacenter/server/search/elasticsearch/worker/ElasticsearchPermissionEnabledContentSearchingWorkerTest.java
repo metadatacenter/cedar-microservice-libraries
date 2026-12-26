@@ -352,6 +352,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
             "https%3A%2F%2Fexample.org%2Fa_%28b%29"),
         Arguments.of("disease:\"x :y\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "x :y"),
         Arguments.of("[pv]liver", "/bool/should/0/query_string/query", "*\\[pv\\]liver*"),
+        Arguments.of("\\[pv\\]liver", "/bool/should/0/query_string/query", "*\\[pv\\]liver*"),
         Arguments.of("+liver", "/bool/should/0/query_string/query", "*liver*"));
   }
 
@@ -403,6 +404,65 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
     var compiled = textQuery();
     assertEquals(clauses, compiled.at(pointer).size(), compiled::toString);
+  }
+
+  /**
+   * Everything between the quotes of a field name is the name. Punctuation that the query grammar
+   * reads as syntax elsewhere, such as the parentheses in the name of every caDSR CDE, stays part of
+   * it, and so does punctuation the caller already escaped.
+   */
+  static Stream<Arguments> quotedFieldNames() {
+    return Stream.of(
+        Arguments.of("Patient Vital Status (5)", "Patient Vital Status \\(5\\)"),
+        Arguments.of("Patient Vital Status \\(5\\)", "Patient Vital Status \\(5\\)"),
+        Arguments.of("(Vital) Status", "\\(Vital\\) Status"),
+        Arguments.of("Unmatched (paren", "Unmatched \\(paren"),
+        Arguments.of("Size [mm]", "Size \\[mm\\]"),
+        Arguments.of("Size \\[mm\\]", "Size \\[mm\\]"),
+        Arguments.of("Range {a TO b}", "Range \\{a TO b\\}"),
+        Arguments.of("Tumor: size", "Tumor\\: size"),
+        Arguments.of("Is the patient alive?", "Is the patient alive\\?"),
+        Arguments.of("Dose * weight", "Dose \\* weight"),
+        Arguments.of("Yes/No", "Yes\\/No"),
+        Arguments.of("Yes OR No AND NOT Maybe", "Yes OR No AND NOT Maybe"),
+        Arguments.of("Blood && plasma || !serum", "Blood \\&\\& plasma \\|\\| \\!serum"),
+        Arguments.of("+Rh - type", "\\+Rh \\- type"),
+        Arguments.of("Mass ~ m^2", "Mass \\~ m\\^2"),
+        Arguments.of("Score < 5 > 2 = x", "Score < 5 > 2 = x"),
+        Arguments.of("Étude µg 体重 \uD83E\uDDEC", "Étude µg 体重 \uD83E\uDDEC"),
+        Arguments.of("Known as \\\"HER2\\\" status", "Known as \\\"HER2\\\" status"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("quotedFieldNames")
+  void aQuotedFieldNameIsOneNameWhateverPunctuationItHolds(String name, String expected) throws Exception {
+    for (String value : List.of("", "Alive", "\"Alive (now)\"")) {
+      for (String query : List.of("\"" + name + "\":" + value, "(\"" + name + "\":" + value + ")")) {
+        executeSearch(query, null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+
+        var fields = textQuery().at("/nested/query/bool/must");
+        assertEquals("\"" + expected + "\"", fields.at("/0/query_string/query").asText(), textQuery()::toString);
+        assertEquals(value.isEmpty() ? 1 : 2, fields.size(), textQuery()::toString);
+        assertEquals(value.replace("\"", ""), fields.at("/1/match_phrase/infoFields.fieldValue/query").asText(),
+            textQuery()::toString);
+      }
+    }
+  }
+
+  @Test
+  void onlyTheQuotedTextBeforeAColonIsAFieldName() throws Exception {
+    executeSearch("\"Vital Status (5)\":\"Dead (all)\" AND \"Vital Status (6)\":Alive AND \": (note)\"", null,
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+
+    var clauses = textQuery().at("/bool/must");
+    assertEquals(3, clauses.size(), clauses::toString);
+    String name = "/nested/query/bool/must/0/query_string/query";
+    String value = "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query";
+    assertEquals("\"Vital Status \\(5\\)\"", clauses.get(0).at(name).asText());
+    assertEquals("Dead (all)", clauses.get(0).at(value).asText());
+    assertEquals("\"Vital Status \\(6\\)\"", clauses.get(1).at(name).asText());
+    assertEquals("Alive", clauses.get(1).at(value).asText());
+    assertEquals(": (note)", clauses.get(2).at("/bool/should/0/match_phrase/info.schema:name.raw/query").asText());
   }
 
   @Test

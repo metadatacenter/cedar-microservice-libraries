@@ -721,9 +721,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   private String preprocessQuery(String query) throws CedarProcessingException {
     query = encodeUrls(query);
     query = encodeWildcards(query);
-    query = escapeDoubleQuotesInFieldName(query);
-    query = escapeForwardSlashes(query);
-    query = escapeSpecialSymbols(query);
+    query = escapeQuotedFieldNames(query);
+    query = escapeSlashesAndBrackets(query);
     return query;
   }
 
@@ -806,47 +805,59 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   /**
-   * If the field name is enclosed in double quotes and (optionally) white spaces, encode them
+   * Turn each quoted field name into one escaped term that keeps its quotes.
    * <p>
    * Example 1: "title":"A nice study" -> \"title\":"A nice study"
-   * Example 2: "study title":"A nice study" -> \"study\ title\":"A nice study"
+   * Example 2: "study title (5)":"A nice study" -> \"study\ title\ \(5\)\":"A nice study"
    */
-  private String escapeDoubleQuotesInFieldName(String query) {
-    // The following regex will find all field names between double quotes, assuming that the field name itself does
-    // not contain any quotes. Example:
-    //    Input query: "studyidA":"aaa aaa" "studyid B":"bbb bbb" "study id C":"ccc ccc"
-    //    Match 1: "studyidA":
-    //    Match 2: "studyid B":
-    //    Match 3: "study id C":
-    Matcher matcherQuotesFieldName = Pattern.compile("\"([^\"]*)\":").matcher(query);
-    String processedQuery = query;
-    while (matcherQuotesFieldName.find()) {
-      String matchString = query.substring(matcherQuotesFieldName.start(), matcherQuotesFieldName.end());
-      // Escape quotes
-      String replacement = matchString.replace("\"", "\\\"");
-      // Escape white spaces (if there are any). Example: \"study id\": -> \"study\ id\"
-      replacement = replacement.replaceAll("\\s+", "\\\\ ");
-      processedQuery = processedQuery.replace(matchString, replacement);
-    }
-    return processedQuery;
-  }
-
-  private String escapeForwardSlashes(String query) {
+  private String escapeQuotedFieldNames(String query) {
     StringBuilder result = new StringBuilder();
-    boolean escaped = false;
     for (int i = 0; i < query.length(); i++) {
-      char c = query.charAt(i);
-      if (c == '/' && !escaped) result.append('\\');
-      result.append(c);
-      escaped = c == '\\' && !escaped;
+      int closingQuote = query.charAt(i) == '"' ? closingQuote(query, i) : -1;
+      if (closingQuote >= 0) {
+        String quoted = query.substring(i, closingQuote + 1);
+        result.append(query.startsWith(":", closingQuote + 1)
+            ? "\\\"" + escapeFieldName(removeEnclosingQuotes(quoted)) + "\\\"" : quoted);
+        i = closingQuote;
+      } else {
+        result.append(query.charAt(i));
+        if (query.charAt(i) == '\\' && i + 1 < query.length()) result.append(query.charAt(++i));
+      }
     }
     return result.toString();
   }
 
-  private String escapeSpecialSymbols(String query) {
-    query = query.replace("[", "\\[");
-    query = query.replace("]", "\\]");
-    return query;
+  private int closingQuote(String query, int openingQuote) {
+    for (int i = openingQuote + 1; i < query.length(); i++) {
+      if (query.charAt(i) == '\\') i++;
+      else if (query.charAt(i) == '"') return i;
+    }
+    return -1;
+  }
+
+  /** Escape everything but letters and digits, so none of it is read as syntax, and keep the caller's own escapes. */
+  private String escapeFieldName(String name) {
+    StringBuilder result = new StringBuilder();
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      if (c == '\\' && i + 1 < name.length()) result.append(c).append(name.charAt(++i));
+      else if (Character.isLetterOrDigit(c)) result.append(c);
+      else result.append('\\').append(c);
+    }
+    return result.toString();
+  }
+
+  /** Slashes and square brackets are ordinary text in a CEDAR search. Escape each one the caller did not. */
+  private String escapeSlashesAndBrackets(String query) {
+    StringBuilder result = new StringBuilder();
+    boolean escaped = false;
+    for (int i = 0; i < query.length(); i++) {
+      char c = query.charAt(i);
+      if ((c == '/' || c == '[' || c == ']') && !escaped) result.append('\\');
+      result.append(c);
+      escaped = c == '\\' && !escaped;
+    }
+    return result.toString();
   }
 
   private String removeEnclosingQuotes(String query) {
