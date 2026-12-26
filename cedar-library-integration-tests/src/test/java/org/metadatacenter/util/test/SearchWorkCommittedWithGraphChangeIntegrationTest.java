@@ -28,7 +28,9 @@ import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Session;
+import org.neo4j.driver.Transaction;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -171,6 +173,36 @@ public class SearchWorkCommittedWithGraphChangeIntegrationTest {
     FolderServerFolder kept = folders.findFolderById(id);
     Assertions.assertEquals("Kept as it was", kept.getName());
     Assertions.assertNotEquals(Boolean.TRUE, kept.isOpen());
+  }
+
+  /** A caller that tells another reader of its write may do so only when that reader can see it. */
+  @Test
+  public void aFolderChangeReportsItsCommitOnceTheWriteCanBeRead() {
+    String marker = UUID.randomUUID().toString();
+    List<Long> readable = new ArrayList<>();
+    GraphWrite reporting = new GraphWrite() {
+      @Override
+      public void writeIn(Transaction transaction) {
+        probe(marker).writeIn(transaction);
+      }
+
+      @Override
+      public void afterCommit() {
+        readable.add(probes(marker));
+      }
+    };
+    CedarFolderId id = newFolderId();
+    folders.createFolderAsChildOfId(folder("Reported"), home, id, reporting);
+    folders.updateFolderById(id, Map.of(NodeProperty.NAME, "Reported, renamed"), RevisionPrecondition.any(), reporting);
+    folders.setOpen(id, RevisionPrecondition.any(), reporting);
+    folders.setNotOpen(id, RevisionPrecondition.any(), reporting);
+    folders.deleteFolderById(id, RevisionPrecondition.any(), reporting);
+    Assertions.assertEquals(List.of(1L, 2L, 3L, 4L, 5L), readable);
+
+    folders.deleteFolderById(id, RevisionPrecondition.any(), reporting);
+    Assertions.assertThrows(RevisionConflictException.class, () -> folders.updateFolderById(home,
+        Map.of(NodeProperty.NAME, "Refused"), RevisionPrecondition.exact(99), reporting));
+    Assertions.assertEquals(5, readable.size(), "a change that was not made reports nothing");
   }
 
   private static CedarArtifactId registered(String name) {

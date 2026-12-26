@@ -116,12 +116,8 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
               userIds, viewerUserIds, editorUserIds, managerUserIds,
               groupIds, viewerGroupIds, editorGroupIds, managerGroupIds,
               finalEverybodyPermission, currentRevision));
-      VersionedResourcePermissions replaced = readVersionedPermissions(run(tx, replace));
-      if (replaced != null) {
-        alongside.writeIn(tx);
-      }
-      return replaced;
-    }, "replacing versioned resource permissions");
+      return readVersionedPermissions(run(tx, replace));
+    }, alongside, "replacing versioned resource permissions");
   }
 
   VersionedResourcePermissions transferOwnership(CedarFilesystemResourceId resourceId,
@@ -146,12 +142,8 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
       params.put(ParameterPlaceholder.CURRENT_REVISION, currentRevision);
       CypherQueryWithParameters transfer = new CypherQueryWithParameters(
           CypherQueryBuilderFilesystemResourcePermission.transferOwnership(), params);
-      VersionedResourcePermissions transferred = readVersionedPermissions(run(tx, transfer));
-      if (transferred != null) {
-        alongside.writeIn(tx);
-      }
-      return transferred;
-    }, "transferring resource ownership");
+      return readVersionedPermissions(run(tx, transfer));
+    }, alongside, "transferring resource ownership");
   }
 
   private Result run(Transaction tx, CypherQueryWithParameters query) {

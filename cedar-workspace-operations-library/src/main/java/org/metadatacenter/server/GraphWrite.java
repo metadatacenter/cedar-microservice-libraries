@@ -17,4 +17,12 @@ public interface GraphWrite {
 
   /** Runs this write in the transaction of the change, after the change itself succeeded. */
   void writeIn(Transaction transaction);
+
+  /**
+   * Runs once the transaction that holds the write has committed, and not at all if it did not. Another reader
+   * cannot see the write before then, so this is the place to tell one that it is there. The change has already
+   * taken effect, so this must not throw.
+   */
+  default void afterCommit() {
+  }
 }

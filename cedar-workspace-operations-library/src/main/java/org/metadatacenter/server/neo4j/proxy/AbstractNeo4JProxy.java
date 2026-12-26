@@ -17,6 +17,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.result.ResultTuple;
 import org.metadatacenter.server.logging.AppLogger;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.SiblingNameConflictException;
 import org.metadatacenter.server.logging.filter.LoggingContext;
@@ -216,6 +217,25 @@ public abstract class AbstractNeo4JProxy {
       }
       throw new RuntimeException("Error while " + eventDescription + ": " + ex.getMessage(), ex);
     }
+  }
+
+  /**
+   * Runs a change and the write a caller added to it in one transaction, then tells the caller's write that both
+   * have committed. Work that answers null or false changed nothing, so nothing is written with it.
+   */
+  protected <T> T executeInWriteTransaction(Function<Transaction, T> change, GraphWrite alongside,
+                                            String eventDescription) {
+    T result = executeInWriteTransaction(tx -> {
+      T changed = change.apply(tx);
+      if (hasChanged(changed)) alongside.writeIn(tx);
+      return changed;
+    }, eventDescription);
+    if (hasChanged(result)) alongside.afterCommit();
+    return result;
+  }
+
+  private static boolean hasChanged(@Nullable Object result) {
+    return result != null && !Boolean.FALSE.equals(result);
   }
 
   /** Runs caller-supplied work against one consistent read transaction. */
