@@ -34,6 +34,13 @@ public class IndexedDocumentDocument {
 
   public void setBooleanAnswers(List<BooleanAnswer> answers) { booleanAnswers = answers; }
 
+  private @Nullable PossibleValues possibleValues;
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable PossibleValues getPossibleValues() { return possibleValues; }
+
+  public void setPossibleValues(@Nullable PossibleValues possibleValues) { this.possibleValues = possibleValues; }
+
   protected @Nullable NodeSharePermission computedEverybodyPermission;
 
   protected List<String> users;

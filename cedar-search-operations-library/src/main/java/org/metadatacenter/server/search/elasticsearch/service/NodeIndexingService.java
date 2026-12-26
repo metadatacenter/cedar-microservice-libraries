@@ -196,12 +196,15 @@ public class NodeIndexingService extends AbstractIndexingService {
     } else if (node.getType() == CedarResourceType.TEMPLATE
         || node.getType() == CedarResourceType.ELEMENT
         || node.getType() == CedarResourceType.FIELD) {
-      ir.setInfoFields(instanceContentExtractor.generateInfoFields(node, requestContext, isIndexRegenerationTask));
+      var content = instanceContentExtractor.generateSchemaContent(node, requestContext, isIndexRegenerationTask);
+      ir.setInfoFields(content.infoFields());
+      ir.setPossibleValues(content.answers());
     } else if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
-      // Only the datatype of the definition is recorded, so search can return it and filter on it. The rules
-      // stay out of infoFields, which is left unset as for folders.
-      info.setDatatype(instanceContentExtractor.storedConstraintDatatype(node.getId(), requestContext,
-          isIndexRegenerationTask));
+      // Search returns the datatype and filters on it, and matches the listed answers. The other rules stay out
+      // of the document, and infoFields is left unset as for folders.
+      var stored = instanceContentExtractor.storedConstraint(node.getId(), requestContext, isIndexRegenerationTask);
+      info.setDatatype(stored.datatype());
+      ir.setPossibleValues(stored.answers());
     }
     return ir;
   }

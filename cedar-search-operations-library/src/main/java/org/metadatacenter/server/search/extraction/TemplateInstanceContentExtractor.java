@@ -9,6 +9,7 @@ import org.metadatacenter.model.ModelNodeNames;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.InfoField;
+import org.metadatacenter.search.PossibleValues;
 import org.metadatacenter.search.IndexedDocumentDocument.BooleanAnswer;
 import org.metadatacenter.server.search.extraction.model.FieldValue;
 import org.metadatacenter.server.search.extraction.model.TemplateNode;
@@ -80,27 +81,25 @@ public class TemplateInstanceContentExtractor {
   }
 
   /**
-   * A rebuild needs a matching stored definition before it can recreate a search hit. The
-   * definition's rules stay out of the search document. Only a confirmed absence is skippable.
+   * What search records of a stored value constraint. Nothing else of the definition enters the search document.
+   *
+   * @param datatype what {@code _valueConstraints.datatype} states, for search to return and filter on
+   * @param answers  the answers the definition lists one by one, for search to match
    */
-  public void verifyStoredConstraint(String id, CedarRequestContext requestContext) throws CedarProcessingException {
-    storedConstraintDatatype(id, requestContext, true);
+  public record StoredConstraint(@Nullable String datatype, @Nullable PossibleValues answers) {
+    private static final StoredConstraint UNREAD = new StoredConstraint(null, null);
   }
 
   /**
-   * The datatype a stored value constraint states under {@code _valueConstraints.datatype}, which its search
-   * document records so that search can return it and filter on it. Nothing else of the definition enters the
-   * search document.
+   * Reads what the search document of a value constraint records from its stored definition.
    *
    * <p>A rebuild needs a matching stored definition before it can recreate a search hit: a definition the artifact
    * server does not hold throws {@link ArtifactContentMissingException}, and one with another identity or type is
    * refused. A live write indexes the graph's facts whatever the read answers, so there a definition that can not
-   * be read, or that does not match, is indexed without a datatype and the failure is logged.
-   *
-   * @return the datatype, or null when the definition states none or a live write could not read it
+   * be read, or that does not match, is indexed without its datatype and answers and the failure is logged.
    */
-  public @Nullable String storedConstraintDatatype(String id, CedarRequestContext requestContext,
-                                                   boolean isIndexRegenerationTask) throws CedarProcessingException {
+  public StoredConstraint storedConstraint(String id, CedarRequestContext requestContext,
+                                           boolean isIndexRegenerationTask) throws CedarProcessingException {
     Optional<JsonNode> body;
     try {
       body = extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext);
@@ -108,15 +107,17 @@ public class TemplateInstanceContentExtractor {
       if (isIndexRegenerationTask) {
         throw unreadable;
       }
-      log.warn("The value constraint could not be read, so it is indexed without its datatype:" + id, unreadable);
-      return null;
+      log.warn("The value constraint could not be read, so it is indexed without its datatype and answers:" + id,
+          unreadable);
+      return StoredConstraint.UNREAD;
     }
     if (body.isEmpty()) {
       if (isIndexRegenerationTask) {
         throw new ArtifactContentMissingException(id);
       }
-      log.warn("The value constraint is not in the artifact server, so it is indexed without its datatype:" + id);
-      return null;
+      log.warn("The value constraint is not in the artifact server, so it is indexed without its datatype and"
+          + " answers:" + id);
+      return StoredConstraint.UNREAD;
     }
     JsonNode definition = body.get();
     if (!id.equals(definition.path("@id").textValue())
@@ -125,32 +126,13 @@ public class TemplateInstanceContentExtractor {
         throw new CedarProcessingException("Expected a value constraint with identifier " + id);
       }
       log.warn("The artifact server answered another artifact for the value constraint, so it is indexed without its "
-          + "datatype:" + id);
-      return null;
+          + "datatype and answers:" + id);
+      return StoredConstraint.UNREAD;
     }
-    JsonNode datatype = definition.path(ModelNodeNames.VALUE_CONSTRAINTS).path("datatype");
-    return datatype.isTextual() && !datatype.textValue().isBlank() ? datatype.textValue() : null;
-  }
-
-  /**
-   * Generates a list of InfoField objects with information for fields and (when appropriate) their values.
-   */
-  public List<InfoField> generateInfoFields(FileSystemResource folderServerNode,
-                                            CedarRequestContext requestContext, boolean isIndexRegenerationTask)
-      throws CedarProcessingException {
-
-    if (folderServerNode.getType().equals(CedarResourceType.INSTANCE)) {
-      return generateInstanceContent(folderServerNode, requestContext, isIndexRegenerationTask).infoFields();
-    }
-    else if (folderServerNode.getType().equals(CedarResourceType.TEMPLATE) ||
-        folderServerNode.getType().equals(CedarResourceType.ELEMENT) ||
-        folderServerNode.getType().equals(CedarResourceType.FIELD)) {
-      return generateSchemaFields(folderServerNode, requestContext, isIndexRegenerationTask);
-    }
-    else {
-      throw new CedarProcessingException("The artifact must be an Instance, a Template, an Element, or a Field, but it is a "
-          + folderServerNode.getType().name());
-    }
+    JsonNode rules = definition.path(ModelNodeNames.VALUE_CONSTRAINTS);
+    JsonNode datatype = rules.path("datatype");
+    return new StoredConstraint(datatype.isTextual() && !datatype.textValue().isBlank() ? datatype.textValue() : null,
+        ListedAnswers.of(rules));
   }
 
   /** Both views come from the same reads. A null template means typed coverage is unknown. */
@@ -246,22 +228,39 @@ public class TemplateInstanceContentExtractor {
   }
 
   /**
-   * The searchable fields of a template, an element or a field. A rebuild of the index throws
+   * What search records of a template, an element or a field.
+   *
+   * @param infoFields the names of its fields
+   * @param answers    the answers a field lists one by one, or null for a field that lists none. A template or an
+   *                   element records none, since its answers belong to the fields inside it
+   */
+  public record SchemaContent(List<InfoField> infoFields, @Nullable PossibleValues answers) {}
+
+  /**
+   * Reads the searchable content of a template, an element or a field. A rebuild of the index throws
    * {@link ArtifactContentMissingException} for a schema the artifact server does not hold.
    */
-  private List<InfoField> generateSchemaFields(FileSystemResource resource, CedarRequestContext requestContext,
-                                               boolean isIndexRegenerationTask) throws CedarProcessingException {
-    Optional<JsonNode> schema = extractionUtils.getArtifactById(resource.getId(), resource.getType(), requestContext);
-    if (schema.isEmpty()) {
-      return noContentFor(resource.getId(), isIndexRegenerationTask);
+  public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext,
+                                             boolean isIndexRegenerationTask) throws CedarProcessingException {
+    CedarResourceType type = resource.getType();
+    if (type != CedarResourceType.TEMPLATE && type != CedarResourceType.ELEMENT && type != CedarResourceType.FIELD) {
+      throw new CedarProcessingException("The artifact must be a Template, an Element, or a Field, but it is a "
+          + type.name());
     }
+    Optional<JsonNode> stored = extractionUtils.getArtifactById(resource.getId(), type, requestContext);
+    if (stored.isEmpty()) {
+      return new SchemaContent(noContentFor(resource.getId(), isIndexRegenerationTask), null);
+    }
+    JsonNode schema = stored.get();
     List<InfoField> fields = new ArrayList<>();
-    for (TemplateNode node : templateContentExtractor.getTemplateNodes(schema.get(), resource.getType())) {
+    for (TemplateNode node : templateContentExtractor.getTemplateNodes(schema, type)) {
       if (node.getType() == CedarResourceType.FIELD) {
         fields.add(new InfoField(node.getName(), node.getPrefLabel(), node.generatePathBracketNotation(), null, null));
       }
     }
-    return fields;
+    // Some stored templates and elements carry value constraints of their own, which nothing applies.
+    return new SchemaContent(fields, type == CedarResourceType.FIELD
+        ? ListedAnswers.of(schema.path(ModelNodeNames.VALUE_CONSTRAINTS)) : null);
   }
 
   /**

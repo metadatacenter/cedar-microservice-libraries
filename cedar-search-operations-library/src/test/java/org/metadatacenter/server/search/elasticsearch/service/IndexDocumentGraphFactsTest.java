@@ -9,6 +9,7 @@ import org.metadatacenter.model.folderserver.basic.*;
 import org.metadatacenter.model.folderserver.extract.FolderServerFolderExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.search.InfoField;
+import org.metadatacenter.search.PossibleValues;
 import org.metadatacenter.search.IndexedDocumentDocument.BooleanAnswer;
 import org.metadatacenter.id.CedarTemplateId;
 import org.metadatacenter.server.FolderServiceSession;
@@ -23,6 +24,7 @@ import org.opensearch.client.RestHighLevelClient;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -33,8 +35,10 @@ class IndexDocumentGraphFactsTest {
   void supplyingTheParentPreservesTheCompleteDocumentAndReadsNoGraph(CedarResourceType type) throws Exception {
     String template = "https://example.org/templates/probe";
     var fields = List.of(new InfoField("Field", "Preferred", "['Field']", "value", "urn:value"));
+    var answers = new PossibleValues(Set.of("Former Smoker"), Set.of());
     try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) -> {
-      when(extractor.generateInfoFields(any(), any(), anyBoolean())).thenReturn(fields);
+      when(extractor.generateSchemaContent(any(), any(), anyBoolean())).thenReturn(
+          new TemplateInstanceContentExtractor.SchemaContent(fields, type == CedarResourceType.FIELD ? answers : null));
       when(extractor.generateInstanceContent(any(), any(), anyBoolean())).thenReturn(
           new TemplateInstanceContentExtractor.InstanceContent(fields, template,
               List.of(new BooleanAnswer("/answer", List.of(false)))));
@@ -75,6 +79,7 @@ class IndexDocumentGraphFactsTest {
       assertEquals(NodeSharePermission.READ, batched.getComputedEverybodyPermission());
       assertEquals(List.of("category"), batched.getCategories());
       assertEquals(type == CedarResourceType.FOLDER ? null : fields, batched.getInfoFields());
+      assertEquals(type == CedarResourceType.FIELD ? answers : null, batched.getPossibleValues());
       if (resource instanceof FolderServerInstance instance) {
         var json = JsonMapper.STRICT_MAPPER.valueToTree(batched);
         assertEquals(template, json.at("/info/schema:isBasedOn").textValue());
@@ -115,6 +120,7 @@ class IndexDocumentGraphFactsTest {
 
       assertEquals(List.of(new InfoField("Substance", "PFAS substance", "['field']", null, null)),
           document.getInfoFields());
+      assertNull(document.getPossibleValues());
       assertFalse(JsonMapper.STRICT_MAPPER.writeValueAsString(document).contains("epa.gov"));
     }
   }

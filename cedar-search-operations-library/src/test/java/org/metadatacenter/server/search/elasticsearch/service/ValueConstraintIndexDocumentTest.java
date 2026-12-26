@@ -10,10 +10,12 @@ import org.metadatacenter.model.ResourceVersion;
 import org.metadatacenter.model.folderserver.extract.FolderServerValueConstraintExtract;
 import org.metadatacenter.search.IndexedDocumentDocument;
 import org.metadatacenter.search.IndexingDocumentDocument;
+import org.metadatacenter.search.PossibleValues;
 import org.metadatacenter.util.TrustedByUtil;
 import org.metadatacenter.util.json.JsonMapper;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.search.extraction.TemplateInstanceContentExtractor;
+import org.metadatacenter.server.search.extraction.TemplateInstanceContentExtractor.StoredConstraint;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
@@ -21,6 +23,7 @@ import org.metadatacenter.server.security.model.permission.resource.ResourceRole
 import org.opensearch.client.RestHighLevelClient;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,16 +39,17 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * The stored body must exist on rebuild. The index contains graph metadata and permission
- * facts only, without the private definition or the values it allows.
+ * The stored body must exist on rebuild. The index holds graph metadata, permission facts, the datatype and the
+ * answers the definition lists. A search result never returns the answers.
  */
 class ValueConstraintIndexDocumentTest {
 
   private static final String ID = "https://repo.metadatacenter.orgx/value-constraints/10000000-0000-4000-8000-000000000001";
 
   @Test
-  void bothRebuildPathsVerifyExistenceButOnlyIndexMetadata() throws Exception {
-    try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class)) {
+  void bothRebuildPathsIndexGraphFactsAndTheListedAnswers() throws Exception {
+    var answers = new PossibleValues(Set.of("Former Smoker"), Set.of("https%3A%2F%2Fexample.org%2Fformer"));
+    try (var extractors = extractorsStoring(new StoredConstraint(null, answers))) {
       var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
       when(config.getServers().getArtifact().getBase()).thenReturn("http://127.0.0.1:1");
       var service = new NodeIndexingService(config, "index", mock(RestHighLevelClient.class));
@@ -75,15 +79,16 @@ class ValueConstraintIndexDocumentTest {
         assertEquals(List.of("category-specimens"), document.getCategories());
         assertNull(document.getInfoFields());
         assertNull(document.getInfo().getDatatype(), "a definition stating no datatype records none");
+        assertEquals(answers, document.getPossibleValues());
       }
-      verify(extractors.constructed().get(0), times(2)).storedConstraintDatatype(ID, null, true);
+      verify(extractors.constructed().get(0), times(2)).storedConstraint(ID, null, true);
       verifyNoMoreInteractions(extractors.constructed().get(0));
     }
   }
 
   @Test
   void aPublicGrantOnAValueConstraintIsProjectedLikeAnyArtifacts() throws Exception {
-    try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class)) {
+    try (var extractors = extractorsStoring(new StoredConstraint(null, null))) {
       var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
       when(config.getServers().getArtifact().getBase()).thenReturn("http://127.0.0.1:1");
       var service = new NodeIndexingService(config, "index", mock(RestHighLevelClient.class));
@@ -94,7 +99,7 @@ class ValueConstraintIndexDocumentTest {
           new CedarNodeMaterializedCategories(ID), null, null);
 
       assertEquals(NodeSharePermission.READ, document.getComputedEverybodyPermission());
-      verify(extractors.constructed().get(0), times(1)).storedConstraintDatatype(ID, null, true);
+      verify(extractors.constructed().get(0), times(1)).storedConstraint(ID, null, true);
       verifyNoMoreInteractions(extractors.constructed().get(0));
     }
   }
@@ -106,8 +111,8 @@ class ValueConstraintIndexDocumentTest {
   @Test
   void theStoredDatatypeIsRecordedAndReturnedBySearch() throws Exception {
     try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) ->
-        when(extractor.storedConstraintDatatype(org.mockito.ArgumentMatchers.eq(ID), org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("xsd:decimal"))) {
+        when(extractor.storedConstraint(org.mockito.ArgumentMatchers.eq(ID), org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(new StoredConstraint("xsd:decimal", null)))) {
       var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
       var service = new NodeIndexingService(config, "index", mock(RestHighLevelClient.class));
       FolderServerValueConstraint constraint = constraint();
@@ -132,8 +137,8 @@ class ValueConstraintIndexDocumentTest {
         assertEquals("xsd:decimal", result.getDatatype());
         assertEquals("xsd:decimal", JsonMapper.STRICT_MAPPER.valueToTree(result).path("datatype").asText());
       }
-      verify(extractors.constructed().get(0)).storedConstraintDatatype(ID, null, false);
-      verify(extractors.constructed().get(0)).storedConstraintDatatype(ID, null, true);
+      verify(extractors.constructed().get(0)).storedConstraint(ID, null, false);
+      verify(extractors.constructed().get(0)).storedConstraint(ID, null, true);
     }
   }
 
@@ -168,13 +173,15 @@ class ValueConstraintIndexDocumentTest {
     assertFalse(JsonMapper.STRICT_MAPPER.valueToTree(result).has("datatype"));
   }
 
-  /** Documents indexed before the possible values were dropped still carry them, and read back without them. */
+  /** Listed answers are matched and never returned. A document without any leaves the property out. */
   @Test
-  void aHitThatStillHoldsPossibleValuesReadsBack() throws Exception {
+  void aSearchResultDoesNotCarryTheListedAnswers() throws Exception {
     String hitJson = "{\"cid\":\"" + ID + "\",\"info\":{\"@id\":\"" + ID + "\",\"resourceType\":\"value-constraint\","
         + "\"schema:name\":\"Specimen identifier\"},\"possibleValues\":{\"valueLabels\":[\"Yes\"],\"valueConcepts\":[]}}";
     IndexedDocumentDocument hit = JsonMapper.TOLERANT_MAPPER.readValue(hitJson, IndexedDocumentDocument.class);
     assertEquals("Specimen identifier", hit.getInfoExtract().getName());
+    assertFalse(JsonMapper.STRICT_MAPPER.writeValueAsString(hit.getInfoExtract()).contains("Yes"));
+    assertFalse(JsonMapper.STRICT_MAPPER.valueToTree(new IndexingDocumentDocument(ID)).has("possibleValues"));
   }
 
   /**
@@ -184,7 +191,7 @@ class ValueConstraintIndexDocumentTest {
    */
   @Test
   void aStoredValueConstraintDocumentReadsBackAsATypedSearchResult() throws Exception {
-    try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class)) {
+    try (var extractors = extractorsStoring(new StoredConstraint(null, null))) {
       var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
       when(config.getServers().getArtifact().getBase()).thenReturn("http://127.0.0.1:1");
       var service = new NodeIndexingService(config, "index", mock(RestHighLevelClient.class));
@@ -206,6 +213,12 @@ class ValueConstraintIndexDocumentTest {
       TrustedByUtil.decorateWithTrustedBy(result, hit.getInfo().getParentFolderId(), java.util.Map.of(folder, "Lab"));
       assertEquals("Lab", result.getTrustedBy());
     }
+  }
+
+  private static org.mockito.MockedConstruction<TemplateInstanceContentExtractor> extractorsStoring(StoredConstraint stored) {
+    return mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) ->
+        when(extractor.storedConstraint(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(stored));
   }
 
   private static FolderServerValueConstraint constraint() {

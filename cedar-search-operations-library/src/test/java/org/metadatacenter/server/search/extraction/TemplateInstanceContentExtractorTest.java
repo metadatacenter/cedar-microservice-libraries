@@ -17,9 +17,11 @@ import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.InfoField;
+import org.metadatacenter.search.PossibleValues;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -443,14 +445,14 @@ class TemplateInstanceContentExtractorTest {
 
   @ParameterizedTest
   @EnumSource(value = CedarResourceType.class, mode = EnumSource.Mode.EXCLUDE,
-      names = {"INSTANCE", "TEMPLATE", "ELEMENT", "FIELD"})
+      names = {"TEMPLATE", "ELEMENT", "FIELD"})
   void rejectsResourceTypesThatCannotSupplySearchFields(CedarResourceType type) {
     FileSystemResource resource = resource(type, "resource-1");
 
     CedarProcessingException error = assertThrows(CedarProcessingException.class,
-        () -> extractor.generateInfoFields(resource, requestContext, false));
+        () -> extractor.generateSchemaContent(resource, requestContext, false));
 
-    assertEquals("The artifact must be an Instance, a Template, an Element, or a Field, but it is a " + type.name(),
+    assertEquals("The artifact must be a Template, an Element, or a Field, but it is a " + type.name(),
         error.getMessage());
   }
 
@@ -461,13 +463,74 @@ class TemplateInstanceContentExtractorTest {
     when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
         .thenReturn(Optional.of(standalone));
 
-    List<InfoField> output = extractor.generateInfoFields(resource(CedarResourceType.FIELD, "field-1"), requestContext,
-        false);
+    var content = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext, false);
+    List<InfoField> output = content.infoFields();
 
+    assertNull(content.answers());
     assertEquals(1, output.size());
     assertEquals("Field", output.get(0).getFieldName());
     assertEquals("Preferred field", output.get(0).getFieldPrefLabel());
     verify(extractionUtils, times(1)).getArtifactById("field-1", CedarResourceType.FIELD, requestContext);
+  }
+
+  /** A live write still indexes a value constraint whose definition is absent or is another artifact, without its rules. */
+  @Test
+  void aLiveWriteRecordsNothingOfAMissingOrOtherDefinition() throws Exception {
+    String id = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000002";
+    when(extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.empty())
+        .thenReturn(Optional.of(MAPPER.readTree("""
+            {"@id": "https://repo.metadatacenter.org/value-constraints/other",
+             "@type": "https://schema.metadatacenter.org/core/ValueConstraint",
+             "_valueConstraints": {"datatype": "iri", "values": [{"type": "class", "termLabel": "Hidden"}]}}""")));
+
+    for (int read = 0; read < 2; read++) {
+      assertEquals(new TemplateInstanceContentExtractor.StoredConstraint(null, null),
+          extractor.storedConstraint(id, requestContext, false));
+    }
+  }
+
+  /** A field records the answers its own document lists. A template records none, even when it carries constraints. */
+  @Test
+  void onlyAStandaloneFieldRecordsTheAnswersItLists() throws Exception {
+    ObjectNode listing = field("field-1", "Smoking", null, false);
+    ((ObjectNode) listing.get("_valueConstraints")).putArray("literals").addObject().put("label", "Former Smoker");
+    ObjectNode template = templateWith("smoking", listing);
+    template.set("_valueConstraints", listing.get("_valueConstraints").deepCopy());
+    when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
+        .thenReturn(Optional.of(listing));
+    when(extractionUtils.getArtifactById(TEMPLATE_ID, CedarResourceType.TEMPLATE, requestContext))
+        .thenReturn(Optional.of(template));
+
+    var field = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext, false);
+    var templateContent = extractor.generateSchemaContent(resource(CedarResourceType.TEMPLATE, TEMPLATE_ID),
+        requestContext, false);
+
+    assertEquals(new PossibleValues(Set.of("Former Smoker"), Set.of()), field.answers());
+    assertEquals(List.of("Smoking"), field.infoFields().stream().map(InfoField::getFieldName).toList());
+    assertNull(templateContent.answers());
+    assertEquals(List.of("Smoking"), templateContent.infoFields().stream().map(InfoField::getFieldName).toList());
+  }
+
+  /** The datatype and the answers come from one read. A live write that cannot read the definition records neither. */
+  @Test
+  void aStoredConstraintGivesItsDatatypeAndListedAnswers() throws Exception {
+    String id = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+    var definition = MAPPER.readTree("""
+        {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/ValueConstraint",
+         "_valueConstraints": {"datatype": "iri", "values": [
+           {"type": "class", "sourceAcronym": "NCIT", "termIri": "https://example.org/former", "termType": "class",
+            "termLabel": "Former Smoker"}]}}
+        """.formatted(id));
+    when(extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.of(definition))
+        .thenThrow(new CedarProcessingException("artifact store offline"));
+
+    assertEquals(new TemplateInstanceContentExtractor.StoredConstraint("iri",
+        new PossibleValues(Set.of("Former Smoker"), Set.of("https%3A%2F%2Fexample.org%2Fformer"))),
+        extractor.storedConstraint(id, requestContext, false));
+    assertEquals(new TemplateInstanceContentExtractor.StoredConstraint(null, null),
+        extractor.storedConstraint(id, requestContext, false));
   }
 
   /**
@@ -482,10 +545,8 @@ class TemplateInstanceContentExtractorTest {
     when(extractionUtils.getArtifactById(TEMPLATE_ID, CedarResourceType.TEMPLATE, requestContext))
         .thenReturn(Optional.empty());
 
-    List<InfoField> output = extractor.generateInfoFields(
-        resource(CedarResourceType.TEMPLATE, TEMPLATE_ID), requestContext, false);
-
-    assertEquals(List.of(), output);
+    assertEquals(new TemplateInstanceContentExtractor.SchemaContent(List.of(), null), extractor.generateSchemaContent(
+        resource(CedarResourceType.TEMPLATE, TEMPLATE_ID), requestContext, false));
   }
 
   @Test
@@ -514,8 +575,8 @@ class TemplateInstanceContentExtractorTest {
     when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
         .thenReturn(Optional.empty());
 
-    assertEquals(List.of(), extractor.generateInfoFields(resource(CedarResourceType.FIELD, "field-1"), requestContext,
-        false));
+    assertEquals(new TemplateInstanceContentExtractor.SchemaContent(List.of(), null), extractor.generateSchemaContent(
+        resource(CedarResourceType.FIELD, "field-1"), requestContext, false));
   }
 
   @Test
@@ -531,14 +592,14 @@ class TemplateInstanceContentExtractorTest {
         .thenThrow(outage)
         .thenReturn(Optional.of(definition));
 
-    assertThrows(ArtifactContentMissingException.class, () -> extractor.verifyStoredConstraint(id, requestContext));
+    assertThrows(ArtifactContentMissingException.class, () -> extractor.storedConstraint(id, requestContext, true));
     for (int i = 0; i < 2; i++) {
       var mismatch = assertThrows(CedarProcessingException.class,
-          () -> extractor.verifyStoredConstraint(id, requestContext));
+          () -> extractor.storedConstraint(id, requestContext, true));
       assertEquals(CedarProcessingException.class, mismatch.getClass());
     }
-    assertEquals(outage, assertThrows(CedarProcessingException.class, () -> extractor.verifyStoredConstraint(id, requestContext)));
-    extractor.verifyStoredConstraint(id, requestContext);
+    assertEquals(outage, assertThrows(CedarProcessingException.class, () -> extractor.storedConstraint(id, requestContext, true)));
+    extractor.storedConstraint(id, requestContext, true);
   }
 
   /**
@@ -551,7 +612,13 @@ class TemplateInstanceContentExtractorTest {
     when(extractionUtils.getArtifactById("artifact-1", type, requestContext)).thenReturn(Optional.empty());
 
     ArtifactContentMissingException error = assertThrows(ArtifactContentMissingException.class,
-        () -> extractor.generateInfoFields(resource(type, "artifact-1"), requestContext, true));
+        () -> {
+          if (type == CedarResourceType.INSTANCE) {
+            extractor.generateInstanceContent(resource(type, "artifact-1"), requestContext, true);
+          } else {
+            extractor.generateSchemaContent(resource(type, "artifact-1"), requestContext, true);
+          }
+        });
 
     assertEquals("artifact-1", error.getArtifactId());
   }
@@ -570,7 +637,8 @@ class TemplateInstanceContentExtractorTest {
   }
 
   private List<InfoField> generateInstanceFields(boolean regeneration) throws CedarProcessingException {
-    return extractor.generateInfoFields(resource(CedarResourceType.INSTANCE, INSTANCE_ID), requestContext, regeneration);
+    return extractor.generateInstanceContent(resource(CedarResourceType.INSTANCE, INSTANCE_ID), requestContext,
+        regeneration).infoFields();
   }
 
   private void stubArtifacts(ObjectNode template, ObjectNode instance) throws CedarProcessingException {
