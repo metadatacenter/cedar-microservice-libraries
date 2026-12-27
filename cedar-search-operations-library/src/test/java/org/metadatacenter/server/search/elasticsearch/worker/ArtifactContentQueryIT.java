@@ -278,6 +278,15 @@ class ArtifactContentQueryIT {
   }
 
   @Test
+  void optionalNameRankingDoesNotRejectLongQuotedPhrases() throws Exception {
+    for (String phrase : List.of("ab ".repeat(1300), "界".repeat(400), "ß".repeat(600))) {
+      String query = "\"" + phrase + "\"";
+      assertEquals(List.of(), names(query, null));
+      assertEquals(List.of(), names(query, List.of("foldersFirst")));
+    }
+  }
+
+  @Test
   void aSearchWithoutASortPutsTheNameThatWasTypedFirst() throws Exception {
     for (String query : List.of("rankprobe protocol", "\"Rankprobe protocol\"", "RANKPROBE PROTOCOL")) {
       List<String> ids = names(query, null);
