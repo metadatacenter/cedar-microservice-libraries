@@ -587,6 +587,15 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertTrue(sorted.get(2).has("cid"), sorted::toString);
   }
 
+  @Test
+  void aLongPhraseStillFiltersWithoutExpandingTheNameRanking() throws Exception {
+    executeSearch("\"" + "ab ".repeat(1300) + "\"", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+    var query = new ObjectMapper().readTree(capturedQuery()).at("/query/bool");
+    assertTrue(query.path("should").isMissingNode(), query::toString);
+    assertTrue(query.toString().contains("match_phrase"), query::toString);
+  }
+
   /** Ranking is asked for by naming no sort. A sorted search has no use for the clauses that rank. */
   @Test
   void aTextSearchWithoutASortRanksTheNameThatWasTypedFirst() throws Exception {

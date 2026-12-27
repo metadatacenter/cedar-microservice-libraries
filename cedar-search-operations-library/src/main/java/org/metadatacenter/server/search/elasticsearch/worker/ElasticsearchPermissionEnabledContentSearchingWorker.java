@@ -24,6 +24,7 @@ import org.metadatacenter.server.security.model.permission.resource.ResourceRole
 import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
 import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
+import org.metadatacenter.util.http.NameLength;
 import org.opensearch.OpenSearchException;
 import org.opensearch.OpenSearchStatusException;
 import org.opensearch.action.search.CreatePitRequest;
@@ -633,9 +634,15 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   private static void rankByName(BoolQueryBuilder mainQuery, String query) {
     String typed = query.strip();
     if (enclosedByQuotes(typed)) typed = removeEnclosingQuotes(typed).strip();
-    if (typed.isEmpty()) return;
+    // A longer phrase can match the summary. Do not expand it into a Boolean clause per word
+    // just to rank a name that cannot be that long.
+    if (typed.isEmpty() || typed.length() > NameLength.MAX) return;
     addRank(mainQuery, QueryBuilders.termQuery(INFO_SCHEMA_NAME_SORT, typed), 1000);
-    addRank(mainQuery, QueryBuilders.prefixQuery(INFO_SCHEMA_NAME_SORT, typed), 200);
+    // OpenSearch builds its prefix automaton from at most 1,000 normalized bytes. A non-ASCII
+    // code point may take four UTF-8 bytes or fold to as many as four ASCII characters.
+    if (typed.codePoints().map(c -> c < 128 ? 1 : 4).sum() <= 1000) {
+      addRank(mainQuery, QueryBuilders.prefixQuery(INFO_SCHEMA_NAME_SORT, typed), 200);
+    }
     addRank(mainQuery, QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, typed), 100);
     addRank(mainQuery, QueryBuilders.matchQuery(INFO_SCHEMA_NAME_WORDS, typed).operator(Operator.AND), 50);
   }
