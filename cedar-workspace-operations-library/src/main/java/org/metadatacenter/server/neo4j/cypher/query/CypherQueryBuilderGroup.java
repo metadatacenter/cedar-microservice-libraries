@@ -167,6 +167,28 @@ public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
         """;
   }
 
+  /** The names of the group's administrators, without their identifiers or email addresses. */
+  public static String getGroupAdministrators() {
+    return """
+        MATCH (user:<LABEL.USER>)-[:<REL.ADMINISTERS>]->(group:<LABEL.GROUP> {<PROP.ID>:{<PH.ID>}})
+        WITH DISTINCT user
+        RETURN user.<PROP.FIRST_NAME> AS firstName, user.<PROP.LAST_NAME> AS lastName
+        ORDER BY firstName, lastName, user.<PROP.ID>
+        """;
+  }
+
+  /** Ends one user's membership and advances the revision, once the caller has locked the group. */
+  public static String endMembership() {
+    return """
+        MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})
+              -[membership:<REL.MEMBEROF>]->(group:<LABEL.GROUP> {<PROP.ID>:{<PH.ID>}})
+        DELETE membership
+        WITH DISTINCT group
+        SET group._cedarMembershipRevision = coalesce(group._cedarMembershipRevision, 1) + 1
+        RETURN group._cedarMembershipRevision AS revision
+        """;
+  }
+
   /** Acquires the aggregate lock and returns the revision that must still match If-Match. */
   public static String lockGroupMembership() {
     return """

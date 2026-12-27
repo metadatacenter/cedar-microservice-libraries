@@ -28,7 +28,9 @@ import org.metadatacenter.rest.context.CedarRequestContextFactory;
 import org.metadatacenter.server.CallerGroup;
 import org.metadatacenter.server.FolderServiceSession;
 import org.metadatacenter.server.GroupAdministrationRefusedException;
+import org.metadatacenter.server.GroupAdministrator;
 import org.metadatacenter.server.GroupCallerMembership;
+import org.metadatacenter.server.GroupDeparture;
 import org.metadatacenter.server.GroupServiceSession;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
@@ -632,6 +634,51 @@ public class WorkspacePermissionIntegrationTest {
         Map.of(NodeProperty.DESCRIPTION, "by the built-in administrator")));
     Assertions.assertEquals("by the built-in administrator",
         user1Groups.findGroupById(group.getResourceId()).getDescription());
+  }
+
+  @Test
+  public void aMemberSeesWhoRunsAGroupAndCanLeaveIt() throws Exception {
+    GroupServiceSession user1Groups = CedarDataServices.getInstance().getGroupServiceSession(user1Context);
+    GroupServiceSession user2Groups = CedarDataServices.getInstance().getGroupServiceSession(user2Context);
+    GroupServiceSession adminGroups = CedarDataServices.getInstance().getGroupServiceSession(
+        CedarRequestContextFactory.fromUser(TestAuthUtil.getAdminUser(cedarConfig)));
+    FolderServerGroup group = user1Groups.createGroup("group-to-leave", "");
+    CedarGroupId groupId = group.getResourceId();
+    List<GroupAdministrator> run = List.of(new GroupAdministrator(user1.getFirstName(), user1.getLastName()));
+
+    Assertions.assertNull(user2Groups.findGroupAdministrators(groupId), "someone outside the group is told no names");
+    Assertions.assertEquals(GroupDeparture.NOT_A_MEMBER, user2Groups.leaveGroup(groupId));
+
+    CedarGroupUsersRequest membership = new CedarGroupUsersRequest();
+    membership.getUsers().add(new CedarGroupUserRequest(new ResourcePermissionUser(user1.getId()), true, true));
+    membership.getUsers().add(new CedarGroupUserRequest(new ResourcePermissionUser(user2.getId()), false, true));
+    Assertions.assertFalse(user1Groups.updateGroupUsers(groupId, membership).isError());
+    long joined = user1Groups.findVersionedGroupUsers(groupId).revision();
+
+    Assertions.assertEquals(run, user2Groups.findGroupAdministrators(groupId), "a member sees who runs the group");
+    Assertions.assertEquals(run, user1Groups.findGroupAdministrators(groupId));
+    Assertions.assertEquals(run, adminGroups.findGroupAdministrators(groupId));
+
+    Assertions.assertEquals(GroupDeparture.ADMINISTRATOR, user1Groups.leaveGroup(groupId));
+    Assertions.assertEquals(joined, user1Groups.findVersionedGroupUsers(groupId).revision(), "a refusal changes nothing");
+    Assertions.assertEquals(GroupDeparture.LEFT, user2Groups.leaveGroup(groupId));
+    Assertions.assertEquals(new GroupCallerMembership(false, false), user2Groups.findCallerMembership(groupId));
+    Assertions.assertEquals(new GroupCallerMembership(true, true), user1Groups.findCallerMembership(groupId));
+    Assertions.assertNull(user2Groups.findGroupAdministrators(groupId), "someone who left is told no names");
+    Assertions.assertEquals(joined + 1, user1Groups.findVersionedGroupUsers(groupId).revision());
+    Assertions.assertThrows(RevisionConflictException.class,
+        () -> user1Groups.updateGroupUsers(groupId, membership, RevisionPrecondition.exact(joined)),
+        "a roster read before the member left must not put them back");
+    Assertions.assertEquals(GroupDeparture.NOT_A_MEMBER, user2Groups.leaveGroup(groupId), "leaving twice changes nothing");
+    Assertions.assertEquals(joined + 1, user1Groups.findVersionedGroupUsers(groupId).revision());
+
+    CedarGroupId everybody = user2Groups.findGroups().stream()
+        .filter(candidate -> candidate.getSpecialGroup() != null).findFirst().orElseThrow().getResourceId();
+    Assertions.assertEquals(GroupDeparture.BUILT_IN, user2Groups.leaveGroup(everybody));
+    Assertions.assertNull(user2Groups.findGroupAdministrators(everybody), "everyone belongs to the built-in group");
+    CedarGroupId missing = CedarGroupId.build(cedarConfig.getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.GROUP));
+    Assertions.assertEquals(GroupDeparture.NO_SUCH_GROUP, user2Groups.leaveGroup(missing));
+    Assertions.assertNull(user1Groups.findGroupAdministrators(missing));
   }
 
   private static void assertAdministrationRefused(CedarGroupId groupId, org.junit.jupiter.api.function.Executable write) {
