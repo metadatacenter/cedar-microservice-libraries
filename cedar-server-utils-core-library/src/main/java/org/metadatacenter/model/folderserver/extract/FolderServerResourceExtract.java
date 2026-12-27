@@ -48,6 +48,8 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
 
   protected @Nullable Boolean isOpenImplicitly;
 
+  protected @Nullable Boolean isShared;
+
   protected DOIGroup doiDataGroup;
 
   protected FolderServerResourceExtract(CedarResourceType resourceType) {
@@ -178,6 +180,15 @@ public abstract class FolderServerResourceExtract extends AbstractCedarResourceE
 
   public void setIsOpenImplicitly(Boolean openImplicitly) {
     isOpenImplicitly = openImplicitly;
+  }
+
+  /** Whether a role was given to anyone on the resource itself, or null where the listing does not say. */
+  public @Nullable Boolean getIsShared() {
+    return isShared;
+  }
+
+  public void setIsShared(Boolean isShared) {
+    this.isShared = isShared;
   }
 
   @JsonProperty(NodeProperty.Label.DOI)

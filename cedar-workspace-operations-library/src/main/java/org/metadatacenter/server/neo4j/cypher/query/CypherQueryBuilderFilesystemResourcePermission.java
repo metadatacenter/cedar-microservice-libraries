@@ -118,7 +118,11 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
           resource:<LABEL.FOLDER> AND (coalesce(resource.<PROP.IS_ROOT>, false)
             OR coalesce(resource.<PROP.IS_SYSTEM>, false)
             OR coalesce(resource.<PROP.IS_USER_HOME>, false)) AS protectedFolder,
-          EXISTS { MATCH (user)-[:OWNS]->(resource) } AS owner, role
+          EXISTS { MATCH (user)-[:OWNS]->(resource) } AS owner, role,
+          EXISTS {
+            MATCH (principal)-[:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(resource)
+            WHERE principal:<LABEL.USER> OR principal:<LABEL.GROUP>
+          } AS shared
         """;
   }
 

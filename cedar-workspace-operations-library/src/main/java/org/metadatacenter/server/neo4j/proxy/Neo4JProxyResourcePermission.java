@@ -207,7 +207,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         var context = new ResourceAccessContext(
             CedarResourceType.forValue(row.get("resourceType").asString()),
             row.get("protectedFolder").asBoolean());
-        access.put(row.get("id").asString(), new ResourceAccess(authority, context));
+        access.put(row.get("id").asString(), new ResourceAccess(authority, context, row.get("shared").asBoolean()));
       }
       return access;
     }, "reading current search permissions");

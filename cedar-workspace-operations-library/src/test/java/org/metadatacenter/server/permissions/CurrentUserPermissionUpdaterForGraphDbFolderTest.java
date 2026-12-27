@@ -167,7 +167,7 @@ class CurrentUserPermissionUpdaterForGraphDbFolderTest {
 
     CurrentUserPermissionUpdaterForGraphDbFolder.updateFromAccess(new ResourceAccess(
             new ResourceAuthority(ResourceRole.MANAGER, false),
-            new ResourceAccessContext(CedarResourceType.FOLDER, false)),
+            new ResourceAccessContext(CedarResourceType.FOLDER, false), false),
         new CedarUser(), folder);
 
     assertEquals(ResourceRole.MANAGER, embedded.getRole());
@@ -183,7 +183,7 @@ class CurrentUserPermissionUpdaterForGraphDbFolderTest {
 
     CurrentUserPermissionUpdaterForGraphDbFolder.updateFromAccess(new ResourceAccess(
             new ResourceAuthority(ResourceRole.MANAGER, false),
-            new ResourceAccessContext(CedarResourceType.FOLDER, true)),
+            new ResourceAccessContext(CedarResourceType.FOLDER, true), false),
         new CedarUser(), folder);
 
     assertTrue(embedded.isCanRead());
