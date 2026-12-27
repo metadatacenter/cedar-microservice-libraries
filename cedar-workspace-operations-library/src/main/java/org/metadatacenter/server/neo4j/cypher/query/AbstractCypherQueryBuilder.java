@@ -178,11 +178,22 @@ public abstract class AbstractCypherQueryBuilder {
     return sb.toString();
   }
 
+  /**
+   * A text with its accents taken off, so that "étude" sorts among the names beginning with e. A text of plain ASCII
+   * has none to take off. Only the marks that Latin, Greek and Cyrillic letters carry are removed, because the marks of
+   * other scripts can be vowels.
+   */
+  private static String withoutAccents(String text) {
+    return "CASE WHEN " + text + " =~ '[ -~]*' THEN " + text
+        + " ELSE reduce(plain = '', c IN split(normalize(" + text + ", NFD), '') |"
+        + " CASE WHEN c =~ '[\\\\u0300-\\\\u036F]' THEN plain ELSE plain + c END) END";
+  }
+
   private static String getCaseInsensitiveSortExpression(String nodeAlias, String fieldName) {
     StringBuilder sb = new StringBuilder();
     if (QuerySortOptions.isTextual(fieldName)) {
       if (DEFAULT_SORT_FIELD.getName().equals(fieldName)) {
-        sb.append(nodeAlias).append(".").append(QuerySortOptions.getFieldName(fieldName));
+        sb.append(withoutAccents(nodeAlias + "." + QuerySortOptions.getFieldName(fieldName)));
       } else {
         sb.append(" toLower(").append(nodeAlias).append(".").append(QuerySortOptions.getFieldName(fieldName)).append(")");
       }

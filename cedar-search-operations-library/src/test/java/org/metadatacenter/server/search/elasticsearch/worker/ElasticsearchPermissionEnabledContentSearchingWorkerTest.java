@@ -50,6 +50,7 @@ import java.util.List;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import org.mockito.ArgumentCaptor;
 
@@ -580,9 +581,42 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     var sorted = new ObjectMapper().readTree(capturedQuery()).get("sort");
 
     assertEquals("[{\"_score\":{\"order\":\"desc\"}},{\"cid\":{\"order\":\"asc\"}}]", unsorted.toString());
-    assertEquals(2, sorted.size(), sorted::toString);
-    assertTrue(sorted.get(0).has("info.schema:name"), sorted::toString);
-    assertTrue(sorted.get(1).has("cid"), sorted::toString);
+    assertEquals(3, sorted.size(), sorted::toString);
+    assertTrue(sorted.get(0).has("info.schema:name.sort"), sorted::toString);
+    assertTrue(sorted.get(1).has("info.schema:name"), sorted::toString);
+    assertTrue(sorted.get(2).has("cid"), sorted::toString);
+  }
+
+  /** Ranking is asked for by naming no sort. A sorted search has no use for the clauses that rank. */
+  @Test
+  void aTextSearchWithoutASortRanksTheNameThatWasTypedFirst() throws Exception {
+    executeSearch(" \"Site Metadata\" ", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+    var ranked = new ObjectMapper().readTree(capturedQuery());
+    executeSearch("Site Metadata", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0);
+    var sorted = new ObjectMapper().readTree(capturedQuery());
+
+    List<String> clauses = new ArrayList<>();
+    double previous = Double.MAX_VALUE;
+    for (var clause : ranked.at("/query/bool/should")) {
+      var score = clause.get("constant_score");
+      String kind = score.get("filter").fieldNames().next();
+      var named = score.get("filter").get(kind).properties().iterator().next();
+      clauses.add(kind + " " + named.getKey() + " " + named.getValue().path(kind.startsWith("match") ? "query" : "value").asText());
+      assertTrue(score.get("boost").asDouble() < previous, ranked::toString);
+      previous = score.get("boost").asDouble();
+    }
+    assertEquals(List.of("term info.schema:name.sort Site Metadata", "prefix info.schema:name.sort Site Metadata",
+        "match_phrase info.schema:name.raw Site Metadata", "match info.schema:name.raw Site Metadata"), clauses);
+    assertEquals(List.of("_score", "info.schema:name.sort", "cid"),
+        StreamSupport.stream(ranked.get("sort").spliterator(), false).map(key -> key.fieldNames().next()).toList());
+    assertTrue(sorted.at("/query/bool/should").isMissingNode(), sorted::toString);
+
+    executeSearch("Site Metadata", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+        List.of("foldersFirst"), 10, 0);
+    var grouped = new ObjectMapper().readTree(capturedQuery());
+    assertEquals(ranked.at("/query/bool/should"), grouped.at("/query/bool/should"));
+    assertEquals(List.of("_script", "_score", "info.schema:name.sort", "cid"),
+        StreamSupport.stream(grouped.get("sort").spliterator(), false).map(key -> key.fieldNames().next()).toList());
   }
 
   @Test

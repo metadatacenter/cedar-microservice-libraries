@@ -22,7 +22,8 @@ import org.jspecify.annotations.Nullable;
 
 public interface FolderServiceSession {
 
-  String sanitizeName(String name);
+  /** The first character of a folder name that no folder name may hold, or null when the name is allowed. */
+  @Nullable String refusedFolderNameCharacter(String name);
 
   String normalizePath(String path);
 

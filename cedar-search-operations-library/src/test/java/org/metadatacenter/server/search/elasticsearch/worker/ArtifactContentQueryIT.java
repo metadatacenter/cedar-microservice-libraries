@@ -5,6 +5,7 @@ import org.apache.http.HttpHost;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -111,6 +112,18 @@ class ArtifactContentQueryIT {
     index("japanese", List.of(), false, "臨床試験", "corpus 臨床試験");
     index("x".repeat(400), List.of(field("Notes", "Notes", "w".repeat(40000))), false, "Long description",
         "corpus " + "word ".repeat(9000) + "finalword");
+    index("accent", List.of(field("Notes", "Notes", "Entérite aiguë")), false, "Étude Clinique", "corpus Étude Clinique");
+    index("accent-marks", List.of(), false, "e\u0301tude marks", "corpus e\u0301tude marks");
+    index("devanagari", List.of(), false, "हिन्दी नाम", "corpus हिन्दी नाम");
+    // Ranking: only the last of these is named exactly what a person types.
+    index("rank-words", List.of(), false, "Protocol for a rankprobe", "corpus");
+    index("rank-phrase", List.of(), false, "A rankprobe protocol", "corpus");
+    index("rank-prefix", List.of(), false, "Rankprobe protocol for adults", "corpus");
+    index("rank-one-word", List.of(), false, "Aardvark rankprobe", "corpus");
+    index("rank-description", List.of(), false, "Aardvark", "corpus rankprobe protocol");
+    index("rank-z-exact", List.of(), false, "Ránkprobe Protocol", "corpus");
+    for (String name : List.of("order zebra", "order Éclair", "order Banana", "order apple", "order eclipse"))
+      index("order-" + name.substring(6), List.of(), false, name, "corpus sortprobe");
     index("tie-z", List.of(), false, "Paging tie", "Paging tie");
     index("tie-a", List.of(), false, "Paging tie", "Paging tie");
     indexSharing("owner-private", "owner", List.of(key("owner")), null);
@@ -226,6 +239,13 @@ class ArtifactContentQueryIT {
         c("Moles/mass"),
         c("臨床", "japanese"),
         c("試験臨床"),
+        c("etude", "accent", "accent-marks"),
+        c("ÉTUDE", "accent", "accent-marks"),
+        c("étud*", "accent", "accent-marks"),
+        c("\"etude clinique\"", "accent"),
+        c("Notes:enterite", "accent"),
+        c("Notes:\"Enterite aigue\"", "accent"),
+        c("हिन्दी", "devanagari"),
         c("5:p<0.05", "p-value"),
         c("Units:Moles/volume", "slash"),
         c("finalword", "x".repeat(400)),
@@ -255,6 +275,35 @@ class ArtifactContentQueryIT {
     assertEquals(expected.size(), result.getTotalCount());
     assertEquals(expected.size(), ids.size());
     assertEquals(expected, Set.copyOf(ids));
+  }
+
+  @Test
+  void aSearchWithoutASortPutsTheNameThatWasTypedFirst() throws Exception {
+    for (String query : List.of("rankprobe protocol", "\"Rankprobe protocol\"", "RANKPROBE PROTOCOL")) {
+      List<String> ids = names(query, null);
+      assertEquals(List.of("rank-z-exact", "rank-prefix", "rank-phrase"), ids.subList(0, 3), query);
+    }
+    assertEquals(List.of("rank-z-exact", "rank-prefix", "rank-phrase", "rank-words", "rank-one-word", "rank-description"),
+        names("rankprobe protocol", null).stream().filter(id -> id.startsWith("rank-")).toList());
+  }
+
+  @Test
+  void foldersFirstAloneRanksTheRestByBestMatch() throws Exception {
+    assertEquals(names("rankprobe protocol", null), names("rankprobe protocol", List.of("foldersFirst")));
+  }
+
+  @Test
+  void aSortByNameIgnoresCaseAndAccents() throws Exception {
+    List<String> ascending = List.of("order-apple", "order-Banana", "order-Éclair", "order-eclipse", "order-zebra");
+    assertEquals(ascending, names("sortprobe", List.of("name")));
+    assertEquals(ascending.reversed(), names("sortprobe", List.of("-name")));
+    assertEquals(ascending, names("sortprobe", null), "results that rank alike follow their names");
+  }
+
+  private static List<String> names(String query, List<String> sort) throws Exception {
+    return worker.search(context("owner"), query, List.of("instance"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, sort, 100, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL)
+        .getHits().stream().map(SearchHit::getId).toList();
   }
 
   static Stream<Arguments> sharingMatrix() {

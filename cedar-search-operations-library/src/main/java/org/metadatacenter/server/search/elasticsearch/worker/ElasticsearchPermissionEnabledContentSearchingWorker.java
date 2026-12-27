@@ -34,6 +34,7 @@ import org.opensearch.client.RequestOptions;
 import org.opensearch.client.RestHighLevelClient;
 import org.opensearch.common.unit.TimeValue;
 import org.opensearch.index.query.BoolQueryBuilder;
+import org.opensearch.index.query.Operator;
 import org.opensearch.index.query.QueryBuilder;
 import org.opensearch.index.query.QueryBuilders;
 import org.opensearch.index.query.QueryStringQueryBuilder;
@@ -41,6 +42,7 @@ import org.opensearch.search.SearchHit;
 import org.opensearch.search.SearchHits;
 import org.opensearch.search.builder.PointInTimeBuilder;
 import org.opensearch.search.builder.SearchSourceBuilder;
+import org.opensearch.search.sort.FieldSortBuilder;
 import org.opensearch.search.sort.SortBuilders;
 import org.opensearch.search.sort.ScriptSortBuilder;
 import org.opensearch.script.Script;
@@ -67,6 +69,8 @@ import org.jspecify.annotations.Nullable;
 public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
   private static final Logger log = LoggerFactory.getLogger(ElasticsearchPermissionEnabledContentSearchingWorker.class);
+  /** The sort that lists folders before artifacts and leaves the order within each to the sort after it. */
+  private static final String FOLDERS_FIRST = "foldersFirst";
 
   private final RestHighLevelClient client;
   private final String indexName;
@@ -453,6 +457,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
     BoolQueryBuilder mainQuery = QueryBuilders.boolQuery();
 
+    // Folders first only groups the results, so a search that names nothing else still ranks each group.
+    boolean ranked = query != null && !query.isBlank()
+        && (sortList == null || sortList.stream().allMatch(ElasticsearchPermissionEnabledContentSearchingWorker::groupsFolders));
+    if (ranked) rankByName(mainQuery, query);
     if (query != null && !query.isEmpty()) {
       query = preprocessQuery(query);
 
@@ -586,10 +594,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
           s = s.substring(1);
         }
         switch (s) {
-          case "foldersFirst" -> searchSourceBuilder.sort(SortBuilders.scriptSort(
+          case FOLDERS_FIRST -> searchSourceBuilder.sort(SortBuilders.scriptSort(
               new Script("doc['" + RESOURCE_TYPE + "'].size() != 0 && doc['" + RESOURCE_TYPE
                   + "'].value == 'folder' ? 0 : 1"), ScriptSortBuilder.ScriptSortType.NUMBER).order(sortOrder));
-          case SORT_BY_NAME -> searchSourceBuilder.sort(INFO_SCHEMA_NAME, sortOrder);
+          case SORT_BY_NAME -> searchSourceBuilder.sort(byName(sortOrder)).sort(INFO_SCHEMA_NAME, sortOrder);
           case SORT_LAST_UPDATED_ON_FIELD -> searchSourceBuilder.sort(INFO_PAV_LAST_UPDATED_ON, sortOrder);
           case SORT_CREATED_ON_FIELD -> searchSourceBuilder.sort(INFO_PAV_CREATED_ON, sortOrder);
         }
@@ -597,11 +605,43 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     // Use the same total ordering for ordinary pages and search_after. Equal names or
     // timestamps must not move between pages or change order when switching endpoints.
-    if (searchSourceBuilder.sorts() == null || searchSourceBuilder.sorts().isEmpty()) {
+    if (ranked || searchSourceBuilder.sorts() == null || searchSourceBuilder.sorts().isEmpty()) {
       searchSourceBuilder.sort(SortBuilders.scoreSort());
+      if (ranked) searchSourceBuilder.sort(byName(SortOrder.ASC));
     }
     searchSourceBuilder.sort(SortBuilders.fieldSort(DOCUMENT_CEDAR_ID).order(SortOrder.ASC));
     return searchSourceBuilder;
+  }
+
+  private static boolean groupsFolders(String sort) {
+    return FOLDERS_FIRST.equals(sort.startsWith(ES_SORT_DESC_PREFIX) ? sort.substring(1) : sort);
+  }
+
+  /**
+   * Orders by the whole name, without case or accents. An index built before the field existed gives every document the
+   * same empty value, so the next sort key decides.
+   */
+  private static FieldSortBuilder byName(SortOrder order) {
+    return SortBuilders.fieldSort(INFO_SCHEMA_NAME_SORT).order(order).unmappedType("keyword").missing("");
+  }
+
+  /**
+   * Ranks an item whose name is what the caller typed first, then the names that begin with it, that contain it as a
+   * phrase and that hold all its words. Each word of a query matches with one fixed score, so without these clauses an
+   * exact name ties with every other name that shares its words. They add to a match's score and never decide what matches.
+   */
+  private static void rankByName(BoolQueryBuilder mainQuery, String query) {
+    String typed = query.strip();
+    if (enclosedByQuotes(typed)) typed = removeEnclosingQuotes(typed).strip();
+    if (typed.isEmpty()) return;
+    addRank(mainQuery, QueryBuilders.termQuery(INFO_SCHEMA_NAME_SORT, typed), 1000);
+    addRank(mainQuery, QueryBuilders.prefixQuery(INFO_SCHEMA_NAME_SORT, typed), 200);
+    addRank(mainQuery, QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, typed), 100);
+    addRank(mainQuery, QueryBuilders.matchQuery(INFO_SCHEMA_NAME_WORDS, typed).operator(Operator.AND), 50);
+  }
+
+  private static void addRank(BoolQueryBuilder mainQuery, QueryBuilder clause, float score) {
+    mainQuery.should(QueryBuilders.constantScoreQuery(clause).boost(score));
   }
 
   /**
@@ -630,7 +670,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         .toList();
   }
 
-  private boolean enclosedByQuotes(String keyword) {
+  private static boolean enclosedByQuotes(String keyword) {
     return keyword.length() >= 2 && keyword.startsWith("\"") && keyword.endsWith("\"");
   }
 
@@ -729,7 +769,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
   private static QueryBuilder phraseInNameOrSummary(String phrase) {
     return QueryBuilders.boolQuery()
-        .should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", phrase).boost(10))
+        .should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, phrase).boost(10))
         .should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, phrase));
   }
 
@@ -744,14 +784,14 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       boolean wildcard = hasWildcard(term.getText());
       if (!wildcard) pattern = "*" + pattern + "*";
       BoolQueryBuilder matches = QueryBuilders.boolQuery()
-          .should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME + ".raw").boost(10))
+          .should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME_WORDS).boost(10))
           .should(QueryBuilders.queryStringQuery(pattern).field(SUMMARY_RAW_TEXT));
       // Text analysis splits a term such as atlas-1611, a/b or an email address into adjacent words, drops
       // punctuation at either end, and splits Chinese and Japanese text into characters. No pattern that holds
       // the whole term can match those words, so also search for the word sequence. An escaped wildcard is
       // excluded, because the caller asked for that exact character.
       if (!wildcard && SPLIT_BY_ANALYSIS.matcher(value).find() && value.indexOf('*') < 0 && value.indexOf('?') < 0) {
-        matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", decodeUrls(value)).boost(10));
+        matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, decodeUrls(value)).boost(10));
         matches.should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, decodeUrls(value)));
       }
       return matches;
@@ -1009,7 +1049,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return end > start && end < query.length() && query.charAt(end) == ':';
   }
 
-  private String removeEnclosingQuotes(String query) {
+  private static String removeEnclosingQuotes(String query) {
     return query.length() >= 2 ? query.substring(1, query.length() - 1) : "";
   }
 

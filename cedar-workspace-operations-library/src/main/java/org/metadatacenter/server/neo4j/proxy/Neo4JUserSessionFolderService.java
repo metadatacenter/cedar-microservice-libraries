@@ -239,8 +239,8 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public String sanitizeName(String name) {
-    return proxies.pathUtil.sanitizeName(name);
+  public @Nullable String refusedFolderNameCharacter(String name) {
+    return proxies.pathUtil.refusedCharacter(name);
   }
 
   @Override

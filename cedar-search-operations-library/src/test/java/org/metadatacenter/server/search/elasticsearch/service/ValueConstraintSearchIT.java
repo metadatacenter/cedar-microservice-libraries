@@ -119,8 +119,8 @@ class ValueConstraintSearchIT {
           Set.of("https%3A%2F%2Fexample.org%2Fterms%23C67147", "urn:cadsr:2563278")),
       FIELD, new PossibleValues(Set.of("Smoker", "Eye and Orbit Anatomic Site", ">9000"), Set.of()));
   private static final List<String> OTHERS = List.of(FOLDER, FIELD, ELEMENT, TEMPLATE);
-  /** Folders first, then by name; equal names fall back to the identifier. */
-  private static final List<String> BY_NAME = List.of(FOLDER, PERCENT, FIELD, ELEMENT, SPECIMEN, SPECIMEN_DRAFT,
+  /** Folders first, then by name without regard to case; equal names fall back to the identifier. */
+  private static final List<String> BY_NAME = List.of(FOLDER, PERCENT, ELEMENT, FIELD, SPECIMEN, SPECIMEN_DRAFT,
       TEMPLATE, VIABILITY);
 
   private static RestHighLevelClient client;

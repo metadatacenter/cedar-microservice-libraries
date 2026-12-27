@@ -13,6 +13,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -32,13 +33,13 @@ import java.util.regex.Pattern;
  * listing and deleting indices, moving aliases, writing, updating and deleting documents singly and in bulk, refusing
  * a write that names a version its document no longer has, deleting by query, counting, refreshing, reading an index
  * whole through a scroll, and paging through a point in time with search_after. Queries are evaluated for the forms the indexing, management and searching code sends — match, term,
- * terms, ids, exists, match_all, query_string, match_phrase and bool over them — and any other form is answered with a
+ * terms, prefix, ids, exists, match_all, query_string, match_phrase, and bool and constant_score over them — and any other form is answered with a
  * 400, so a test learns at once that it reached past what this cluster can answer.
  *
  * <p>Relevance and the shipped analyzers are the real cluster's business, and the integration tests against it cover
  * them. Every hit here scores 1.0. Text is split into lowercase words at every character that is neither a letter nor
- * a digit, roughly as the standard analyzer splits it, and a sub-field such as {@code .raw} reads the value of the
- * field it belongs to. A query_string query must hold one term, in which only an unescaped {@code *} or {@code ?} is
+ * a digit, roughly as the shipped analyzer splits it, and a sub-field such as {@code .raw} reads the value of the
+ * field it belongs to. The {@code .sort} sub-field drops case and accents, as the shipped normalizer does. A query_string query must hold one term, in which only an unescaped {@code *} or {@code ?} is
  * syntax. Anything else the query_string grammar would read as an operator is refused, because CEDAR is meant to send
  * a user's text escaped. Sorting compares field values as text.</p>
  */
@@ -605,7 +606,8 @@ public final class FakeOpenSearch implements AutoCloseable {
         values.add(1.0);
       } else {
         List<String> found = subFieldValues(document, key.getKey());
-        values.add(found.isEmpty() ? null : found.get(0));
+        // The code asks for an empty value where a document has no name to sort by.
+        values.add(!found.isEmpty() ? found.get(0) : key.getKey().endsWith(".sort") ? "" : null);
       }
     }
     return values;
@@ -777,6 +779,12 @@ public final class FakeOpenSearch implements AutoCloseable {
             : field.getValue();
         yield values(document, field.getKey()).stream().anyMatch(v -> v.equals(value.asText()));
       }
+      case "constant_score" -> matches(spec.path("filter"), id, document);
+      case "prefix" -> {
+        Map.Entry<String, JsonNode> field = firstField(spec);
+        String prefix = withoutCaseOrAccents(field.getValue().path("value").asText());
+        yield subFieldValues(document, field.getKey()).stream().anyMatch(v -> v.startsWith(prefix));
+      }
       case "terms" -> {
         Map.Entry<String, JsonNode> field = firstField(spec);
         List<String> wanted = new ArrayList<>();
@@ -903,7 +911,15 @@ public final class FakeOpenSearch implements AutoCloseable {
     if (found.isEmpty() && (path.endsWith(".raw") || path.endsWith(".keyword"))) {
       found = values(document, path.substring(0, path.lastIndexOf('.')));
     }
+    if (found.isEmpty() && path.endsWith(".sort")) {
+      found = values(document, path.substring(0, path.lastIndexOf('.'))).stream()
+          .map(FakeOpenSearch::withoutCaseOrAccents).toList();
+    }
     return found;
+  }
+
+  private static String withoutCaseOrAccents(String text) {
+    return Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("[\\u0300-\\u036F]", "");
   }
 
   /** Every scalar a dotted path reaches in a document, descending into arrays as an index does. */

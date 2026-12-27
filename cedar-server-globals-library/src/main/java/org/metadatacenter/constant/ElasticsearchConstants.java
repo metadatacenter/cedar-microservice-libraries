@@ -22,6 +22,10 @@ public final class ElasticsearchConstants {
   public static final String GROUPS = "groups";
   public static final String CATEGORIES = "categories";
   public static final String INFO_SCHEMA_NAME = ES_INFO_PREFIX + ModelNodeNames.SCHEMA_ORG_NAME;
+  /** The words of a name, without case or accents. */
+  public static final String INFO_SCHEMA_NAME_WORDS = INFO_SCHEMA_NAME + ".raw";
+  /** A whole name, without case or accents, which lists sort by. */
+  public static final String INFO_SCHEMA_NAME_SORT = INFO_SCHEMA_NAME + ".sort";
   public static final String RESOURCE_TYPE = ES_INFO_PREFIX + "resourceType";
   public static final String INFO_IS_LATEST_VERSION = ES_INFO_PREFIX + "isLatestVersion";
   public static final String INFO_IS_LATEST_PUBLISHED_VERSION = ES_INFO_PREFIX + "isLatestPublishedVersion";
