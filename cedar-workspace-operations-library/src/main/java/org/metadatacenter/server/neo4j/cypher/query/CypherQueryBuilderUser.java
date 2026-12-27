@@ -72,11 +72,15 @@ public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
   /**
    * Holds for a user whose stored display name, or whose first and last name, contains the text. The
    * display name follows a configurable template, and some screens show the first and last name instead.
+   * Accents are taken off the name, as they are off the text. A name of plain ASCII has none to take off.
    */
   private static final String NAME_CONTAINS_TEXT = """
-      WHERE user.<PROP.NAME_LOWER> CONTAINS {<PH.NAME>}
-        OR toLower(coalesce(user.<PROP.FIRST_NAME>, '') + ' ' + coalesce(user.<PROP.LAST_NAME>, ''))
-          CONTAINS {<PH.NAME>}
+      WHERE any(name IN [user.<PROP.NAME_LOWER>,
+          toLower(coalesce(user.<PROP.FIRST_NAME>, '') + ' ' + coalesce(user.<PROP.LAST_NAME>, ''))]
+        WHERE CASE WHEN name =~ '[ -~]*' THEN name
+          ELSE reduce(plain = '', c IN split(normalize(name, NFD), '') |
+            CASE WHEN c =~ '\\\\pM' THEN plain ELSE plain + c END) END
+          CONTAINS {<PH.NAME>})
       """;
 
   /** One page of every user, ordered by identifier. */

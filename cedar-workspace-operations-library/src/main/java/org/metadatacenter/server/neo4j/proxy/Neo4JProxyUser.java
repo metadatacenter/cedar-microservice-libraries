@@ -72,7 +72,7 @@ public class Neo4JProxyUser extends AbstractNeo4JProxy {
     return executeReadGetPage(rows, total, FolderServerUser.class, "listing users");
   }
 
-  /** One page of the users whose name contains the text without regard to case, ordered by name. */
+  /** One page of the users whose name contains the text without regard to case or accents, ordered by name. */
   ResourcePage<FolderServerUser> findUserPageByName(String text, int limit, int offset) {
     CypherQueryWithParameters rows = new CypherQueryWithParameters(CypherQueryBuilderUser.findUserPageByName(),
         CypherParamBuilderUser.findUserPageByName(text, limit, offset));

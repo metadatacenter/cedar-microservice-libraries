@@ -1,5 +1,6 @@
 package org.metadatacenter.server.neo4j.cypher.parameter;
 
+import java.text.Normalizer;
 import java.util.Locale;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -172,15 +173,22 @@ public class CypherParamBuilderUser extends AbstractCypherParamBuilder {
     return params;
   }
 
+  /** The text as a search by name compares it. A text of nothing but accents keeps them, so that it finds nobody. */
+  private static String withoutCaseOrAccents(String text) {
+    String lower = text.toLowerCase(Locale.ROOT);
+    String plain = Normalizer.normalize(lower, Normalizer.Form.NFD).replaceAll("\\pM", "");
+    return plain.isEmpty() ? lower : plain;
+  }
+
   public static CypherParameters findUserPageByName(String text, int limit, int offset) {
     CypherParameters params = page(limit, offset);
-    params.put(ParameterPlaceholder.NAME, text.toLowerCase(Locale.ROOT));
+    params.put(ParameterPlaceholder.NAME, withoutCaseOrAccents(text));
     return params;
   }
 
   public static CypherParameters getCountByName(String text) {
     CypherParameters params = new CypherParameters();
-    params.put(ParameterPlaceholder.NAME, text.toLowerCase(Locale.ROOT));
+    params.put(ParameterPlaceholder.NAME, withoutCaseOrAccents(text));
     return params;
   }
 

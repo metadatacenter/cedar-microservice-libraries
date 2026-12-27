@@ -10,8 +10,8 @@ public interface UserServiceSession {
   ResourcePage<FolderServerUser> findUsers(int limit, int offset);
 
   /**
-   * One page of the users whose name contains the text without regard to case, ordered by name. The
-   * name is the stored display name, or the first and last name separated by a space.
+   * One page of the users whose name contains the text without regard to case or accents, ordered by
+   * name. The name is the stored display name, or the first and last name separated by a space.
    */
   ResourcePage<FolderServerUser> findUsersByName(String text, int limit, int offset);
 
