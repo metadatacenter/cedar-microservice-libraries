@@ -233,6 +233,12 @@ public interface FolderServiceSession {
   long viewSharedWithMeCount(List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                              ResourcePublicationStatusFilter publicationStatus, ModifiedDateRange modified);
 
+  /**
+   * The identifiers of what the user owns inside folders they cannot open, with what they own below it. Shared
+   * with Me lists these, and a search of it is given them.
+   */
+  List<String> ownedElsewhereIds();
+
   long viewSharedWithEverybodyCount(List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                                     ResourcePublicationStatusFilter publicationStatus);
 

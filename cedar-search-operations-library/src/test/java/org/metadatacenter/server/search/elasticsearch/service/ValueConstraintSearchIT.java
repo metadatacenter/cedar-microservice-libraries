@@ -494,14 +494,14 @@ class ValueConstraintSearchIT {
         Set<String> expected = filter.getValue();
         assertEquals(expected, Set.copyOf(hitIds(worker.search(owner, null, types, ResourceVersionFilter.ALL,
             ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0, ModifiedDateRange.ALL,
-            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey()))), filter.getKey() + " " + types);
+            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey(), List.of()))), filter.getKey() + " " + types);
         SearchResponseResult deep = worker.searchDeep(owner, null, types, ResourceVersionFilter.ALL,
             ResourcePublicationStatusFilter.ALL, null, List.of("name"), 1, 0, ModifiedDateRange.ALL,
-            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey());
+            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey(), List.of());
         assertEquals(expected.size(), deep.getTotalCount(), "deep " + filter.getKey());
         DeepSearchPage walk = worker.searchDeepPage(owner, null, types, ResourceVersionFilter.ALL,
             ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, null, null, ModifiedDateRange.ALL,
-            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey());
+            SearchSharingFilter.ALL, java.util.Optional.empty(), filter.getKey(), List.of());
         assertEquals(expected, Set.copyOf(hitIds(walk.result())), "continuation " + filter.getKey());
         assertEquals(expected.size(), walk.result().getTotalCount());
       }
@@ -516,7 +516,7 @@ class ValueConstraintSearchIT {
           "a permission projection must keep the recorded datatype");
       assertEquals(Set.of(VIABILITY), Set.copyOf(hitIds(worker.search(context(READER), null, List.of(),
           ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0,
-          ModifiedDateRange.ALL, SearchSharingFilter.ALL, java.util.Optional.empty(), List.of("iri")))));
+          ModifiedDateRange.ALL, SearchSharingFilter.ALL, java.util.Optional.empty(), List.of("iri"), List.of()))));
     } finally {
       project(VIABILITY, initialPermissions(VIABILITY));
     }

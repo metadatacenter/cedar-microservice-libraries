@@ -109,6 +109,21 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
   }
 
   @Test
+  void aSharedSearchAdmitsOnlyTheOwnedResourcesItIsGiven() throws Exception {
+    for (List<String> elsewhere : List.of(List.<String>of(), List.of("https://example.org/templates/handed-over"))) {
+      worker.search(requestContext, "heart", List.of(), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+          null, List.of(), 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.SHARED_WITH_ME, java.util.Optional.empty(),
+          List.of(), elsewhere);
+      var owned = new ObjectMapper().readTree(capturedRequest.get().source().toString()).at("/query/bool/filter/1/bool");
+      var notOwned = elsewhere.isEmpty() ? owned : owned.at("/should/0/bool");
+      assertEquals("user-1", notOwned.at("/must_not/0/term/info.ownedBy/value").textValue());
+      if (elsewhere.isEmpty()) continue;
+      assertEquals("1", owned.path("minimum_should_match").asText());
+      assertEquals(elsewhere.get(0), owned.at("/should/1/terms/cid/0").textValue());
+    }
+  }
+
+  @Test
   void typedFiltersStayInsideThePermissionQueryOnEveryPage() throws Exception {
     for (String state : List.of("false", "true", "answered", "unanswered")) {
       var answer = java.util.Optional.of(new BooleanAnswerFilter(TEMPLATE, "/group/answer", state));

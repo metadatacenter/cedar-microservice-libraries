@@ -21,6 +21,44 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
       " AND NOT EXISTS { MATCH (publicSource:<LABEL.FILESYSTEM_RESOURCE>)-[:<REL.CONTAINS>*0..]->(resource)" +
           " WHERE publicSource.<PROP.EVERYBODY_PERMISSION> IS NOT NULL }";
 
+  /**
+   * Finds the resources in Shared with Me as `resource`. They are the ones the user or one of their groups
+   * has a role on, and the ones the user owns inside a folder they cannot open. Someone who is made the
+   * owner of an item in another person's folder would otherwise find it in no listing, since it is
+   * neither in their Home nor shared with them any more. What they own in a folder they can open is
+   * reached through that folder, and is left out.
+   */
+  private static String matchSharedWithMe() {
+    return " MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})" +
+        " CALL { WITH user" +
+        " MATCH (user)-[:<REL.MEMBEROF>*0..1]->()-[:" + getResourceRoleRelationLabels() + "]->(resource)" +
+        " WHERE resource.<PROP.OWNED_BY> <> user.<PROP.ID>" +
+        " RETURN resource" +
+        " UNION WITH user " + matchOwnedElsewhere() +
+        " RETURN resource }" +
+        " WITH DISTINCT resource";
+  }
+
+  /** Finds what `user` owns inside a folder they cannot open, as `resource`. */
+  private static String matchOwnedElsewhere() {
+    return " MATCH (user)-[:<REL.OWNS>]->(resource)<-[:<REL.CONTAINS>]-(container)" +
+        " WHERE container.<PROP.OWNED_BY> <> user.<PROP.ID>" +
+        " AND resource.<PROP.IS_USER_HOME> IS NULL" +
+        " AND NOT " + getResourcePermissionConditions("", "container");
+  }
+
+  /**
+   * The identifiers of what the user owns inside folders they cannot open, with what they own below it.
+   * The search index records who owns a resource and not whether its owner can open the folder it is in,
+   * so a search of Shared with Me takes these from the graph.
+   */
+  public static String getOwnedElsewhereIdsQuery() {
+    return " MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})" + matchOwnedElsewhere() +
+        " MATCH (resource)-[:<REL.CONTAINS>*0..]->(owned)" +
+        " WHERE owned.<PROP.OWNED_BY> = user.<PROP.ID>" +
+        " RETURN DISTINCT owned.<PROP.ID> LIMIT $limit";
+  }
+
   public static String getSharedWithMeLookupQuery(ResourceVersionFilter version,
                                                   ResourcePublicationStatusFilter publicationStatus,
                                                   List<String> sortList) {
@@ -30,32 +68,13 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
   public static String getSharedWithMeLookupQuery(ResourceVersionFilter version,
                                                   ResourcePublicationStatusFilter publicationStatus,
                                                   List<String> sortList, ModifiedDateRange modified) {
-    StringBuilder sb = new StringBuilder();
-    sb.append(
-        " MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})-" +
-            "[:<REL.MEMBEROF>*0..1]->" +
-            "()-" +
-            "[:" + getResourceRoleRelationLabels() + "]->" +
-            "(resource)" +
-            " WHERE resource.<PROP.RESOURCE_TYPE> in $resourceTypeList" + ModifiedDateConditions.and("resource", modified) +
-            SHARED_WITH_ME_NOT_PUBLIC +
-            " AND resource.<PROP.OWNED_BY> <> {<PH.USER_ID>}" +
-            " AND resource.<PROP.IS_USER_HOME> IS NULL "
-    );
-    if (version != null && version != ResourceVersionFilter.ALL) {
-      sb.append(getVersionConditions(version, " AND ", "resource"));
-    }
-    if (publicationStatus != null && publicationStatus != ResourcePublicationStatusFilter.ALL) {
-      sb.append(getPublicationStatusConditions(" AND ", "resource"));
-    }
-    sb.append(" RETURN DISTINCT(resource)");
-    sb.append(" ORDER BY ");
-    sb.append(getOrderByExpression("resource", sortList));
-    sb.append(", resource.<PROP.VERSION> DESC");
-    sb.append(", resource.<PROP.ID>");
-    sb.append(" SKIP $offset");
-    sb.append(" LIMIT $limit");
-    return sb.toString();
+    return matchSharedWithMe() + sharedWithMeConditions(version, publicationStatus, modified) +
+        " RETURN DISTINCT(resource)" +
+        " ORDER BY " + getOrderByExpression("resource", sortList) +
+        ", resource.<PROP.VERSION> DESC" +
+        ", resource.<PROP.ID>" +
+        " SKIP $offset" +
+        " LIMIT $limit";
   }
 
   public static String getSharedWithMeCountQuery(ResourceVersionFilter version,
@@ -65,27 +84,23 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
 
   public static String getSharedWithMeCountQuery(ResourceVersionFilter version,
                                                  ResourcePublicationStatusFilter publicationStatus, ModifiedDateRange modified) {
+    return matchSharedWithMe() + sharedWithMeConditions(version, publicationStatus, modified) +
+        " RETURN count(DISTINCT resource)";
+  }
+
+  private static String sharedWithMeConditions(ResourceVersionFilter version,
+                                               ResourcePublicationStatusFilter publicationStatus, ModifiedDateRange modified) {
     StringBuilder sb = new StringBuilder();
-    sb.append(
-        " MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})-" +
-            "[:<REL.MEMBEROF>*0..1]->" +
-            "()-" +
-            "[:" + getResourceRoleRelationLabels() + "]->" +
-            "(resource)" +
-            " WHERE resource.<PROP.RESOURCE_TYPE> in $resourceTypeList" + ModifiedDateConditions.and("resource", modified) +
-            SHARED_WITH_ME_NOT_PUBLIC +
-            " AND resource.<PROP.OWNED_BY> <> {<PH.USER_ID>}" +
-            " AND resource.<PROP.IS_USER_HOME> IS NULL "
-    );
+    sb.append(" WHERE resource.<PROP.RESOURCE_TYPE> in $resourceTypeList")
+        .append(ModifiedDateConditions.and("resource", modified))
+        .append(SHARED_WITH_ME_NOT_PUBLIC)
+        .append(" AND resource.<PROP.IS_USER_HOME> IS NULL ");
     if (version != null && version != ResourceVersionFilter.ALL) {
       sb.append(getVersionConditions(version, " AND ", "resource"));
     }
     if (publicationStatus != null && publicationStatus != ResourcePublicationStatusFilter.ALL) {
       sb.append(getPublicationStatusConditions(" AND ", "resource"));
     }
-    sb.append(
-        " RETURN count(DISTINCT resource)"
-    );
     return sb.toString();
   }
 

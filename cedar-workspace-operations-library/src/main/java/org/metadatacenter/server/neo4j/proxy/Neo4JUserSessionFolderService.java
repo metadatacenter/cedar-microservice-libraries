@@ -481,6 +481,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
+  public List<String> ownedElsewhereIds() {
+    return proxies.resource().ownedElsewhereIds(cu.getResourceId());
+  }
+
+  @Override
   public long viewSharedWithEverybodyCount(List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                                            ResourcePublicationStatusFilter publicationStatus) {
     return viewSharedWithEverybodyCount(resourceTypeList, version, publicationStatus, ModifiedDateRange.ALL);

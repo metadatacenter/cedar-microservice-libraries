@@ -166,7 +166,10 @@ class PrincipalPageTest {
   @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
       "ADA|09,08", "a l|09,01", "émile|06", "ÉMILE|06", "emile|06", "EMILE B|06", "e\u0301mile|06", "ädä|09,08",
       "borél|06", "o'b|05", "100%|04", "\"real\"|04", "\\|04", "$name|04",
-      ".*|04", "only@example.org|02", "franklin, r|03", "rosalind fr|03"})
+      ".*|04", "only@example.org|02", "franklin, r|03", "rosalind fr|03",
+      // The words of a name in another order, each from its beginning.
+      "lovelace ada|09", "love ad|09", "hopper, grace|07", "borel emile|06", "o'brien con|05", "brien conan|05",
+      "fr ros|03", "l a|09"})
   void aSearchFindsTheTextInEitherFormOfTheNameWhateverItsCaseOrAccents(String text, String expected) {
     ResourcePage<FolderServerUser> found = users.findUserPageByName(text, 100, 0);
     assertEquals(List.of(expected.split(",")), keys(found));
@@ -174,7 +177,7 @@ class PrincipalPageTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"nobody", "_", "\u0301", "a%e", "user-09@example.org", "secret"})
+  @CsvSource({"nobody", "_", "\u0301", "a%e", "user-09@example.org", "secret", "ovelace ada", "ada hopper", "ada ada x"})
   void aSearchMatchesNoPatternAndNoOtherProperty(String text) {
     assertEquals(new ResourcePage<>(List.of(), 0), users.findUserPageByName(text, 100, 0));
   }

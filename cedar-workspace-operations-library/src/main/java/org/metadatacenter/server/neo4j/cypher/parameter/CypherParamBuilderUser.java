@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.metadatacenter.model.ModelPaths.SCHEMA_NAME;
 
@@ -180,15 +181,22 @@ public class CypherParamBuilderUser extends AbstractCypherParamBuilder {
     return plain.isEmpty() ? lower : plain;
   }
 
+  /** The text to look for in a name, and its words, which a name can hold in another order. */
+  private static void putNameText(CypherParameters params, String text) {
+    String plain = withoutCaseOrAccents(text);
+    params.put(ParameterPlaceholder.NAME, plain);
+    params.put(ParameterPlaceholder.NAME_WORDS, Pattern.compile("[\\s,]+").splitAsStream(plain).filter(word -> !word.isEmpty()).toList());
+  }
+
   public static CypherParameters findUserPageByName(String text, int limit, int offset) {
     CypherParameters params = page(limit, offset);
-    params.put(ParameterPlaceholder.NAME, withoutCaseOrAccents(text));
+    putNameText(params, text);
     return params;
   }
 
   public static CypherParameters getCountByName(String text) {
     CypherParameters params = new CypherParameters();
-    params.put(ParameterPlaceholder.NAME, withoutCaseOrAccents(text));
+    putNameText(params, text);
     return params;
   }
 

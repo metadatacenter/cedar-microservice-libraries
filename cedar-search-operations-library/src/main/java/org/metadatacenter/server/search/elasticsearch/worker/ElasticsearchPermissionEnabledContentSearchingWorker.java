@@ -151,21 +151,22 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
                                      Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
     return search(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset, modified,
-        sharing, answer, List.of());
+        sharing, answer, List.of(), List.of());
   }
 
   /**
    * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. An empty list
-   * keeps every result.
+   * keeps every result. {@code ownedElsewhere} identifies what the user owns inside folders they cannot open, which
+   * a search of what is shared with them finds although they own it.
    */
   public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                      ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                     Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
+                                     Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarProcessingException {
 
     try {
       SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, ownedElsewhere, Fetch.RESULTS);
       SearchRequest searchRequest = new SearchRequest(indexName).source(searchSourceBuilder);
 
       // Set pagination parameters
@@ -214,20 +215,23 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
                                          Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
     return searchDeep(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
-        modified, sharing, answer, List.of());
+        modified, sharing, answer, List.of(), List.of());
   }
 
-  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  /**
+   * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}, and with
+   * {@code ownedElsewhere} among what is shared with the user.
+   */
   public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                          ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
+                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarProcessingException {
     String pointInTimeId = null;
     try {
       pointInTimeId = openPointInTime();
 
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, Fetch.POSITIONS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, Fetch.POSITIONS);
       searchSourceBuilder.trackTotalHits(true);
 
       // A point in time carries the indices it was opened on, and OpenSearch rejects a request naming both.
@@ -259,7 +263,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
       // The requested page is the one page that brings results back, so it alone is asked for them.
       SearchSourceBuilder resultsSource = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, Fetch.RESULTS);
       resultsSource.trackTotalHits(totalCount < 0);
       SearchHits hits = executePage(new SearchRequest().source(resultsSource), resultsSource, limit, searchAfter);
       if (totalCount < 0) {
@@ -302,15 +306,18 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                        Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
                                        Optional<BooleanAnswerFilter> answer) throws CedarException {
     return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit,
-        pointInTimeId, searchAfter, modified, sharing, answer, List.of());
+        pointInTimeId, searchAfter, modified, sharing, answer, List.of(), List.of());
   }
 
-  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  /**
+   * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}, and with
+   * {@code ownedElsewhere} among what is shared with the user.
+   */
   public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
                                        ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                        @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
                                        Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                       Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarException {
+                                       Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarException {
     boolean walkStarts = pointInTimeId == null;
     String walkPointInTimeId = pointInTimeId;
     if (walkPointInTimeId == null) {
@@ -331,7 +338,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     try {
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, answer, datatypes, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, Fetch.RESULTS);
       // Only the first page counts the result set. Every page after it is handed the total the walk
       // began with, which is also what makes the pages agree with each other.
       searchSourceBuilder.trackTotalHits(walkStarts);
@@ -387,10 +394,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                          ResourcePublicationStatusFilter publicationStatus,
                                                          @Nullable String categoryId, List<String> sortList,
                                                          @Nullable String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes,
+                                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
                                                          Fetch fetch) throws CedarProcessingException {
     SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-        publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, fetch);
+        publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, ownedElsewhere, fetch);
     searchSourceBuilder.pointInTimeBuilder(new PointInTimeBuilder(pointInTimeId).setKeepAlive(pointInTimeKeepAlive));
     return searchSourceBuilder;
   }
@@ -440,7 +447,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                      ResourcePublicationStatusFilter publicationStatus,
                                                      @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified,
                                                      SearchSharingFilter sharing, Optional<BooleanAnswerFilter> answer,
-                                                     List<String> datatypes, Fetch fetch) throws CedarProcessingException {
+                                                     List<String> datatypes, List<String> ownedElsewhere, Fetch fetch) throws CedarProcessingException {
 
     SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();
 
@@ -466,13 +473,19 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     String userId = user.getId();
     // Constrain before counting, sorting and paging, never by filtering a returned page. Shared
-    // searches include descendants accessible through a shared folder; ownership is still excluded.
+    // searches include descendants accessible through a shared folder. What the user owns is left
+    // out, except inside a folder they cannot open.
     if (sharing == SearchSharingFilter.SHARED_WITH_EVERYBODY) {
       mainQuery.filter(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
           NodeSharePermission.READ.getValue(), NodeSharePermission.WRITE.getValue()));
     } else if (sharing == SearchSharingFilter.SHARED_WITH_ME) {
       mainQuery.filter(QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER)));
-      mainQuery.mustNot(QueryBuilders.termQuery("info.ownedBy", userId));
+      QueryBuilder owned = QueryBuilders.termQuery("info.ownedBy", userId);
+      mainQuery.filter(ownedElsewhere.isEmpty()
+          ? QueryBuilders.boolQuery().mustNot(owned)
+          : QueryBuilders.boolQuery().minimumShouldMatch(1)
+              .should(QueryBuilders.boolQuery().mustNot(owned))
+              .should(QueryBuilders.termsQuery(DOCUMENT_CEDAR_ID, ownedElsewhere)));
       mainQuery.mustNot(QueryBuilders.existsQuery(COMPUTED_EVERYBODY_PERMISSION));
     }
     if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {

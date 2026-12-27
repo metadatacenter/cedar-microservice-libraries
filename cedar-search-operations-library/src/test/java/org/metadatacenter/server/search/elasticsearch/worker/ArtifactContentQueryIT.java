@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.metadatacenter.config.OpensearchConfig;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
@@ -30,6 +31,7 @@ import org.opensearch.search.SearchHit;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -259,6 +261,27 @@ class ArtifactContentQueryIT {
     return Stream.of(SearchSharingFilter.values()).flatMap(sharing -> Stream.of("owner", "reader")
         .flatMap(user -> Stream.of("search", "search-deep", "continuation")
             .map(path -> Arguments.of(sharing, user, path))));
+  }
+
+  /** A search of what is shared with a user finds what they own only where it is told they cannot open the folder. */
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"search", "search-deep", "continuation"})
+  void whatAUserOwnsInAFolderTheyCannotOpenIsAmongWhatIsSharedWithThem(String path) throws Exception {
+    List<String> elsewhere = List.of("reader-owned", "owner-private", "no-such-document");
+    var hits = switch (path) {
+      case "search" -> worker.search(context("reader"), "Notes:Sharingprobe", List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0, ModifiedDateRange.ALL,
+          SearchSharingFilter.SHARED_WITH_ME, Optional.empty(), List.of(), elsewhere).getHits();
+      case "search-deep" -> worker.searchDeep(context("reader"), "Notes:Sharingprobe", List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0, ModifiedDateRange.ALL,
+          SearchSharingFilter.SHARED_WITH_ME, Optional.empty(), List.of(), elsewhere).getHits();
+      default -> worker.searchDeepPage(context("reader"), "Notes:Sharingprobe", List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, null, null, ModifiedDateRange.ALL,
+          SearchSharingFilter.SHARED_WITH_ME, Optional.empty(), List.of(), elsewhere).result().getHits();
+    };
+    // Naming someone else's document does not disclose it.
+    assertEquals(Set.of("shared-VIEWER", "shared-EDITOR", "shared-MANAGER", "reader-owned"),
+        hits.stream().map(SearchHit::getId).collect(Collectors.toSet()));
   }
 
   @ParameterizedTest(name = "{0} / {1} / {2}")

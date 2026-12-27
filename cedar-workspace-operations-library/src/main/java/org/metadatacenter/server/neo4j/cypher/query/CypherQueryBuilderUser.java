@@ -70,17 +70,20 @@ public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
       NodeProperty.CREATED_ON, NodeProperty.CREATED_ON_TS, NodeProperty.LAST_UPDATED_ON, NodeProperty.LAST_UPDATED_ON_TS);
 
   /**
-   * Holds for a user whose stored display name, or whose first and last name, contains the text. The
-   * display name follows a configurable template, and some screens show the first and last name instead.
-   * Accents are taken off the name, as they are off the text. A name of plain ASCII has none to take off.
+   * Holds for a user whose stored display name, or whose first and last name, contains the text, or has a word
+   * beginning with each word of the text. The words can come in any order. The display name follows a
+   * configurable template, and some screens show the first and last name instead. Accents are taken off the
+   * name, as they are off the text. A name of plain ASCII has none to take off.
    */
-  private static final String NAME_CONTAINS_TEXT = """
-      WHERE any(name IN [user.<PROP.NAME_LOWER>,
-          toLower(coalesce(user.<PROP.FIRST_NAME>, '') + ' ' + coalesce(user.<PROP.LAST_NAME>, ''))]
-        WHERE CASE WHEN name =~ '[ -~]*' THEN name
-          ELSE reduce(plain = '', c IN split(normalize(name, NFD), '') |
-            CASE WHEN c =~ '\\\\pM' THEN plain ELSE plain + c END) END
-          CONTAINS {<PH.NAME>})
+  private static final String NAME_MATCHES_TEXT = """
+      WHERE any(name IN [written IN [user.<PROP.NAME_LOWER>,
+          toLower(coalesce(user.<PROP.FIRST_NAME>, '') + ' ' + coalesce(user.<PROP.LAST_NAME>, ''))] |
+          CASE WHEN written =~ '[ -~]*' THEN written
+            ELSE reduce(plain = '', c IN split(normalize(written, NFD), '') |
+              CASE WHEN c =~ '\\\\pM' THEN plain ELSE plain + c END) END]
+        WHERE name CONTAINS {<PH.NAME>}
+          OR (size({<PH.NAME_WORDS>}) > 1 AND all(word IN {<PH.NAME_WORDS>}
+            WHERE name STARTS WITH word OR any(before IN [' ', '-', "'"] WHERE name CONTAINS before + word))))
       """;
 
   /** One page of every user, ordered by identifier. */
@@ -91,16 +94,16 @@ public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
         """ + " RETURN " + buildProjection("user", LISTED_PROPERTIES) + " ORDER BY user.<PROP.ID>";
   }
 
-  /** One page of the users whose name contains the text, ordered by name. */
+  /** One page of the users whose name matches the text, ordered by name. */
   public static String findUserPageByName() {
-    return " MATCH (user:<LABEL.USER>) " + NAME_CONTAINS_TEXT + """
+    return " MATCH (user:<LABEL.USER>) " + NAME_MATCHES_TEXT + """
         WITH user ORDER BY user.<PROP.NAME_LOWER>, user.<PROP.ID> SKIP $offset LIMIT $limit
         """ + " RETURN " + buildProjection("user", LISTED_PROPERTIES)
         + " ORDER BY user.<PROP.NAME_LOWER>, user.<PROP.ID>";
   }
 
   public static String getCountByName() {
-    return " MATCH (user:<LABEL.USER>) " + NAME_CONTAINS_TEXT + " RETURN count(user)";
+    return " MATCH (user:<LABEL.USER>) " + NAME_MATCHES_TEXT + " RETURN count(user)";
   }
 
   /**
