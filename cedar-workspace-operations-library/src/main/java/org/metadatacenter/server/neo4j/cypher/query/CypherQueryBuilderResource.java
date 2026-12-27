@@ -12,18 +12,10 @@ import java.util.List;
 public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
 
   /**
-   * Shared with Me leaves out whatever Everybody may read: a resource with a public grant of its own,
-   * and one that inherits public read from a folder that contains it. The search index's shared-with-me
-   * filter excludes both through its computed public permission, so the listing with no search term and
-   * a searched listing hold the same resources.
-   */
-  private static final String SHARED_WITH_ME_NOT_PUBLIC =
-      " AND NOT EXISTS { MATCH (publicSource:<LABEL.FILESYSTEM_RESOURCE>)-[:<REL.CONTAINS>*0..]->(resource)" +
-          " WHERE publicSource.<PROP.EVERYBODY_PERMISSION> IS NOT NULL }";
-
-  /**
    * Finds the resources in Shared with Me as `resource`. They are the ones the user or one of their groups
-   * has a role on, and the ones the user owns inside a folder they cannot open. Someone who is made the
+   * has a role on, and the ones the user owns inside a folder they cannot open. A role held through the
+   * Everybody group does not count, since Shared with Everyone lists what everybody may read. A resource
+   * given to the user in their own right as well is in both listings. Someone who is made the
    * owner of an item in another person's folder would otherwise find it in no listing, since it is
    * neither in their Home nor shared with them any more. What they own in a folder they can open is
    * reached through that folder, and is left out.
@@ -31,8 +23,9 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
   private static String matchSharedWithMe() {
     return " MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})" +
         " CALL { WITH user" +
-        " MATCH (user)-[:<REL.MEMBEROF>*0..1]->()-[:" + getResourceRoleRelationLabels() + "]->(resource)" +
+        " MATCH (user)-[:<REL.MEMBEROF>*0..1]->(principal)-[:" + getResourceRoleRelationLabels() + "]->(resource)" +
         " WHERE resource.<PROP.OWNED_BY> <> user.<PROP.ID>" +
+        " AND NOT " + isEverybodyGroup("principal") +
         " RETURN resource" +
         " UNION WITH user " + matchOwnedElsewhere() +
         " RETURN resource }" +
@@ -93,7 +86,6 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
     StringBuilder sb = new StringBuilder();
     sb.append(" WHERE resource.<PROP.RESOURCE_TYPE> in $resourceTypeList")
         .append(ModifiedDateConditions.and("resource", modified))
-        .append(SHARED_WITH_ME_NOT_PUBLIC)
         .append(" AND resource.<PROP.IS_USER_HOME> IS NULL ");
     if (version != null && version != ResourceVersionFilter.ALL) {
       sb.append(getVersionConditions(version, " AND ", "resource"));

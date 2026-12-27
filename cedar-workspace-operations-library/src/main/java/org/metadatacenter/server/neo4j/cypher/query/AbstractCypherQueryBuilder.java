@@ -4,6 +4,7 @@ import org.metadatacenter.model.IsSystem;
 import org.metadatacenter.model.IsUserHome;
 import org.metadatacenter.model.RelationLabel;
 import org.metadatacenter.model.folderserver.basic.*;
+import org.metadatacenter.server.neo4j.Neo4JFieldValues;
 import org.metadatacenter.server.neo4j.NodeLabel;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.neo4j.cypher.sort.QuerySortOptions;
@@ -255,6 +256,11 @@ public abstract class AbstractCypherQueryBuilder {
 
   protected static String getUserToResourceRelationThroughGroupWithContains(String relationLabels, String nodeAlias) {
     return "(user)-[:<REL.MEMBEROF>*0..1]->()-[:" + relationLabels + "]->()-[:<REL.CONTAINS>*0..]->(" + nodeAlias + ")";
+  }
+
+  /** Whether the given user or group is the built-in group that every user belongs to. */
+  protected static String isEverybodyGroup(String nodeAlias) {
+    return "coalesce(" + nodeAlias + ".<PROP.SPECIAL_GROUP> = '" + Neo4JFieldValues.SPECIAL_GROUP_EVERYBODY + "', false)";
   }
 
   protected static String getResourceRoleRelationLabels() {

@@ -133,6 +133,7 @@ class ArtifactContentQueryIT {
           CedarNodeMaterializedPermissions.getKey("reader", role)), null);
     indexSharing("public-read", "owner", List.of(key("owner")), "read");
     indexSharing("public-write", "owner", List.of(key("owner")), "write");
+    indexSharing("public-and-shared", "owner", List.of(key("owner"), key("reader")), "read");
     indexSharing("inaccessible", "third", List.of(key("third")), null);
     client.indices().refresh(new RefreshRequest(INDEX), RequestOptions.DEFAULT);
   }
@@ -338,7 +339,7 @@ class ArtifactContentQueryIT {
           SearchSharingFilter.SHARED_WITH_ME, Optional.empty(), List.of(), elsewhere).result().getHits();
     };
     // Naming someone else's document does not disclose it.
-    assertEquals(Set.of("shared-VIEWER", "shared-EDITOR", "shared-MANAGER", "reader-owned"),
+    assertEquals(Set.of("shared-VIEWER", "shared-EDITOR", "shared-MANAGER", "public-and-shared", "reader-owned"),
         hits.stream().map(SearchHit::getId).collect(Collectors.toSet()));
   }
 
@@ -347,9 +348,10 @@ class ArtifactContentQueryIT {
   void sharingConstrainsCountsAndEveryPage(SearchSharingFilter sharing, String user, String path) throws Exception {
     Set<String> shared = Set.of("shared-VIEWER", "shared-EDITOR", "shared-MANAGER");
     Set<String> expected = switch (sharing) {
-      case SHARED_WITH_EVERYBODY -> Set.of("public-read", "public-write");
-      case SHARED_WITH_ME -> user.equals("reader") ? shared : Set.of();
-      case ALL -> Stream.concat(shared.stream(), Stream.of("public-read", "public-write",
+      case SHARED_WITH_EVERYBODY -> Set.of("public-read", "public-write", "public-and-shared");
+      case SHARED_WITH_ME -> user.equals("reader")
+          ? Stream.concat(shared.stream(), Stream.of("public-and-shared")).collect(Collectors.toSet()) : Set.of();
+      case ALL -> Stream.concat(shared.stream(), Stream.of("public-read", "public-write", "public-and-shared",
           user.equals("reader") ? "reader-owned" : "owner-private")).collect(Collectors.toSet());
     };
     List<String> ids = new ArrayList<>();

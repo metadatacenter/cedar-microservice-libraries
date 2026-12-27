@@ -483,7 +483,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     String userId = user.getId();
     // Constrain before counting, sorting and paging, never by filtering a returned page. Shared
     // searches include descendants accessible through a shared folder. What the user owns is left
-    // out, except inside a folder they cannot open.
+    // out, except inside a folder they cannot open. The index records no role for what a user may
+    // read only because everybody may, so a recorded role is enough to tell the two sharings apart.
     if (sharing == SearchSharingFilter.SHARED_WITH_EVERYBODY) {
       mainQuery.filter(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
           NodeSharePermission.READ.getValue(), NodeSharePermission.WRITE.getValue()));
@@ -495,7 +496,6 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
           : QueryBuilders.boolQuery().minimumShouldMatch(1)
               .should(QueryBuilders.boolQuery().mustNot(owned))
               .should(QueryBuilders.termsQuery(DOCUMENT_CEDAR_ID, ownedElsewhere)));
-      mainQuery.mustNot(QueryBuilders.existsQuery(COMPUTED_EVERYBODY_PERMISSION));
     }
     if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
       // Filter by user

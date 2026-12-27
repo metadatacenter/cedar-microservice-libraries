@@ -281,7 +281,13 @@ class ValueConstraintSearchIT {
       assertEquals(Set.of(VIABILITY),
           ids(reader, List.of("value-constraint"), SearchSharingFilter.SHARED_WITH_EVERYBODY));
       assertEquals(Set.of(PERCENT), ids(reader, List.of(), SearchSharingFilter.SHARED_WITH_ME),
-          "a constraint shared with everybody is not listed as shared with the reader");
+          "a constraint shared only with everybody is not listed as shared with the reader");
+
+      everybody.setUserRole(READER, ResourceRole.VIEWER);
+      project(VIABILITY, everybody);
+      for (SearchSharingFilter sharing : List.of(SearchSharingFilter.SHARED_WITH_ME, SearchSharingFilter.SHARED_WITH_EVERYBODY)) {
+        assertTrue(ids(reader, List.of(), sharing).contains(VIABILITY), "shared both ways, under " + sharing);
+      }
     } finally {
       project(VIABILITY, initialPermissions(VIABILITY));
     }

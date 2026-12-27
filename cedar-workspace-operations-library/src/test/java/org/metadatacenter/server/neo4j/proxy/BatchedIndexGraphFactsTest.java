@@ -102,6 +102,33 @@ class BatchedIndexGraphFactsTest {
     assertEquals(ResourceRole.MANAGER, materialized.getUserRoles().get("https://metadatacenter.org/users/batch-owner"));
   }
 
+  @Test void whatEverybodyMayReadIsRecordedOnceAndWhatSomeoneWasGivenIsRecordedForThem() throws Exception {
+    try (var session = driver.session()) {
+      session.run("""
+          MATCH (parent {_id:$parent}), (viewer {_id:'viewer'}), (member {_id:'member'})
+          SET parent.everybodyPermission='read'
+          CREATE (everybody:Group {_id:'everybody', specialGroup:'EVERYBODY'})-[:VIEWER_ROLE]->(parent),
+            (viewer)-[:MEMBEROF]->(everybody), (member)-[:MEMBEROF]->(everybody),
+            (:User {_id:'outsider'})-[:MEMBEROF]->(everybody)
+          """, Map.of("parent", parent.getId())).consume();
+    }
+    assertScalarEquivalence();
+    var given = permissions.getResourceMaterializedPermissions(ids).get(template.getId());
+    assertEquals(ResourceRole.VIEWER, given.getUserRoles().get("viewer"));
+    assertEquals(ResourceRole.EDITOR, given.getUserRoles().get("member"));
+    assertFalse(given.getUserRoles().containsKey("outsider"));
+    assertEquals(java.util.Set.of("group"), given.getGroupRoles().keySet());
+
+    // Without the public permission on the folder, the role each member holds is the only record of it.
+    try (var session = driver.session()) {
+      session.run("MATCH (p {_id:$id}) REMOVE p.everybodyPermission", Map.of("id", parent.getId())).consume();
+    }
+    assertScalarEquivalence();
+    var unmarked = permissions.getResourceMaterializedPermissions(ids).get(template.getId());
+    assertEquals(ResourceRole.VIEWER, unmarked.getUserRoles().get("outsider"));
+    assertEquals(ResourceRole.VIEWER, unmarked.getGroupRoles().get("everybody"));
+  }
+
   @Test void nextBatchSeesMovesGrantRevocationGroupChangesAndDeletion() throws Exception {
     assertScalarEquivalence();
     try (var session = driver.session()) {

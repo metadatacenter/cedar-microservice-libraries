@@ -240,7 +240,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         case "OWNS", "MANAGER_ROLE" -> ResourceRole.MANAGER;
         default -> throw new IllegalStateException("Unknown materialized grant role");
       };
-      if (role == ResourceRole.VIEWER && everybodyPermission != NodeSharePermission.NONE) continue;
+      if (row.get("throughEverybody").asBoolean() && gives(everybodyPermission, role)) continue;
       String id = row.get("id").asString();
       if (row.get("isGroup").asBoolean()) {
         permissions.setGroupRole(id, ResourceRole.strongest(permissions.getGroupRoles().get(id), role));
@@ -249,6 +249,19 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
       }
     }
     return permissions;
+  }
+
+  /**
+   * Whether the public permission already says that everybody holds the role. Such a role is not recorded
+   * again for each user, so a recorded role is one given to the user or to a group they were added to.
+   * Shared with Me depends on that to tell what was given to someone from what everybody may read.
+   */
+  private static boolean gives(NodeSharePermission everybody, ResourceRole role) {
+    return switch (everybody) {
+      case WRITE -> true;
+      case READ -> role == ResourceRole.VIEWER;
+      case NONE -> false;
+    };
   }
 
   public @Nullable NodeSharePermission getTransitiveEverybodyPermission(CedarFilesystemResourceId resourceId) {
@@ -299,7 +312,7 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
             case "OWNS", "MANAGER_ROLE" -> ResourceRole.MANAGER;
             default -> throw new IllegalStateException("Unknown materialized grant role");
           };
-          if (role == ResourceRole.VIEWER && everybody != NodeSharePermission.NONE) continue;
+          if (grant.get("throughEverybody").asBoolean() && gives(everybody, role)) continue;
           String principal = grant.get("id").asString();
           if (grant.get("isGroup").asBoolean()) {
             permissions.setGroupRole(principal, ResourceRole.strongest(permissions.getGroupRoles().get(principal), role));
