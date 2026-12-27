@@ -115,26 +115,44 @@ class PrincipalPageTest {
       assertEquals(9, page.totalCount());
       paged.addAll(page.resources());
     }
+    // The complete read holds the email address, which the pages leave out.
     List<JsonNode> complete = users.findUsers().stream().sorted(Comparator.comparing(FolderServerUser::getId))
-        .map(PrincipalPageTest::listed).toList();
+        .peek(user -> user.setEmail(null)).map(PrincipalPageTest::listed).toList();
     assertEquals(complete, paged.stream().map(PrincipalPageTest::listed).toList());
     assertEquals(new ResourcePage<>(List.of(), 9), users.findUserPage(500, Integer.MAX_VALUE));
   }
 
   @Test
-  void aListedUserCarriesNoEmailAddress() {
-    List<FolderServerUser> complete = users.findUsers();
-    assertTrue(complete.stream().allMatch(user -> user.getEmail().endsWith("@example.org")));
+  void aListedUserWhoseNameIsTheirsAloneCarriesNoEmailAddress() {
+    assertTrue(users.findUsers().stream().allMatch(user -> user.getEmail().endsWith("@example.org")));
     List<FolderServerUser> pages = new ArrayList<>(users.findUserPage(500, 0).resources());
     pages.addAll(users.findUserPageByName("a", 500, 0).resources());
     for (FolderServerUser user : pages) {
       assertEquals(null, user.getEmail());
-    }
-    // The listing leaves the address out even for a user that was read with one.
-    for (FolderServerUser user : complete) {
       JsonNode listed = listed(user);
       assertFalse(listed.has("email"), listed.toString());
       assertTrue(listed.has("firstName") && listed.has("lastName") && listed.has("schema:name"), listed.toString());
+    }
+  }
+
+  @Test
+  void aSearchTellsUsersOfTheSameNameApartByEmailAddress() {
+    Map<String, String> others = Map.of("13", "Kim Lee", "12", "Kim Lee", "11", "kim lee", "10", "Kim Leeson");
+    try {
+      others.forEach((key, name) -> addUser(key, "Kim", name.substring(4), name));
+      Map<String, String> emails = new HashMap<>();
+      // One user to a page, so that no namesake is on the page of the other.
+      for (int offset = 0; offset < 4; offset++) {
+        ResourcePage<FolderServerUser> page = users.findUserPageByName("kim le", 1, offset);
+        assertEquals(4, page.totalCount());
+        JsonNode listed = listed(page.resources().getFirst());
+        emails.put(keys(page).getFirst(), listed.path("email").asText(""));
+      }
+      assertEquals(Map.of("13", USERS + "13@example.org", "12", USERS + "12@example.org", "11", "", "10", ""), emails);
+      // The complete listing answers no search, so it gives nobody's address.
+      assertTrue(users.findUserPage(500, 0).resources().stream().allMatch(user -> user.getEmail() == null));
+    } finally {
+      others.keySet().forEach(key -> run("MATCH (u:User {_id:$id}) DELETE u", Map.of("id", USERS + key)));
     }
   }
 

@@ -63,7 +63,10 @@ public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
         """;
   }
 
-  /** The properties a user listing shows, which leave out the user's email address, credentials, roles and preferences. */
+  /**
+   * The properties a user listing shows, which leave out the user's email address, credentials, roles and
+   * preferences. A search adds the email address of a user whose name another match has too.
+   */
   private static final List<NodeProperty> LISTED_PROPERTIES = List.of(
       NodeProperty.ID, NodeProperty.RESOURCE_TYPE, NodeProperty.NAME, NodeProperty.DESCRIPTION,
       NodeProperty.IDENTIFIER, NodeProperty.SOURCE_HASH, NodeProperty.FIRST_NAME, NodeProperty.LAST_NAME,
@@ -94,11 +97,17 @@ public class CypherQueryBuilderUser extends AbstractCypherQueryBuilder {
         """ + " RETURN " + buildProjection("user", LISTED_PROPERTIES) + " ORDER BY user.<PROP.ID>";
   }
 
-  /** One page of the users whose name matches the text, ordered by name. */
+  /**
+   * One page of the users whose name matches the text, ordered by name. A user whose display name another match
+   * has too, on this page or any other, carries the email address, which is all that tells the two apart.
+   */
   public static String findUserPageByName() {
     return " MATCH (user:<LABEL.USER>) " + NAME_MATCHES_TEXT + """
-        WITH user ORDER BY user.<PROP.NAME_LOWER>, user.<PROP.ID> SKIP $offset LIMIT $limit
-        """ + " RETURN " + buildProjection("user", LISTED_PROPERTIES)
+        WITH user.<PROP.NAME> AS name, collect(user) AS namesakes
+        UNWIND namesakes AS user
+        WITH user, CASE WHEN name IS NOT NULL AND size(namesakes) > 1 THEN user.<PROP.EMAIL> END AS email
+        ORDER BY user.<PROP.NAME_LOWER>, user.<PROP.ID> SKIP $offset LIMIT $limit
+        """ + " RETURN " + buildProjection("user", LISTED_PROPERTIES, "email")
         + " ORDER BY user.<PROP.NAME_LOWER>, user.<PROP.ID>";
   }
 
