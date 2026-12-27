@@ -40,6 +40,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -120,6 +121,35 @@ class ConcurrentDeletionReadTest {
     var rows = rowsWithADeletion(FOLDERS, "f2");
     assertThrows(IllegalStateException.class,
         () -> firstReading(rows).executeReadGetList(FOLDERS, FileSystemResource.class));
+  }
+
+  @Test
+  void aSingleFolderDeletedAfterItMatchedIsAbsentOnReread() throws Exception {
+    var query = new CypherQueryLiteral("MATCH (n:Folder {_id:'f2'}) RETURN n");
+    var matched = rowsWithADeletion(query, "f2").getFirst();
+    assertNull(answering(List.of(matched)).executeReadGetOne(query, FolderServerFolder.class));
+  }
+
+  @Test
+  void aSingleFolderThatStillHasNoPropertiesIsNotTreatedAsDeleted() throws Exception {
+    var query = new CypherQueryLiteral("MATCH (n:Folder {_id:'f2'}) RETURN n");
+    var empty = rowsWithADeletion(query, "f2").getFirst();
+    var reader = answering(List.of(empty, empty));
+    assertThrows(IllegalStateException.class, () -> reader.executeReadGetOne(query, FolderServerFolder.class));
+  }
+
+  @Test
+  void anUnknownFolderTypeMustNotBeHiddenByARetry() throws Exception {
+    run("MATCH (n:Folder {_id:'f2'}) SET n.resourceType='future-kind'");
+    var query = new CypherQueryLiteral("MATCH (n:Folder {_id:'f2'}) RETURN n");
+    Record unreadable;
+    try (Session session = driver.session()) {
+      unreadable = session.run(query.getRunnableQuery()).single();
+    }
+    run("MATCH (n:Folder {_id:'f2'}) DETACH DELETE n");
+    // Use a real populated result for the first read, then a missing row if the proxy retries.
+    var reader = answering(List.of(unreadable));
+    assertThrows(IllegalStateException.class, () -> reader.executeReadGetOne(query, FolderServerFolder.class));
   }
 
   /** Without its middle folder the path would claim that the first folder holds the last. */
