@@ -62,6 +62,29 @@ public class ModelUtil {
     return extractStringFromPointer(jsonNode, ANNOTATION_DOI_ID);
   }
 
+  /** The same proposed document for DOI publication preflight and the conditional write.
+   * Refuse to invent a context or overwrite a conflicting definition or annotation. */
+  public static @Nullable ObjectNode withDOI(JsonNode document, CedarResourceType type, String doi) {
+    if (!(document instanceof ObjectNode source)
+        || !(source.get(ModelNodeNames.JSON_LD_CONTEXT) instanceof ObjectNode context)) return null;
+    String key = ModelNodeNames.ANNOTATIONS;
+    if (context.has(key) && !ModelNodeNames.JSON_LD_NEST.equals(context.get(key).textValue())) return null;
+    if (source.has(key) && (!source.get(key).isObject() || source.get(key).has(ModelNodeNames.DATACITE_DOI_URI)))
+      return null;
+
+    ObjectNode result = source.deepCopy();
+    ObjectNode ordered = result.putObject(ModelNodeNames.JSON_LD_CONTEXT);
+    context.fields().forEachRemaining(entry -> {
+      if (!entry.getKey().equals(key)) ordered.set(entry.getKey(), entry.getValue().deepCopy());
+      if (type == CedarResourceType.INSTANCE && entry.getKey().equals(ModelNodeNames.SKOS_NOTATION))
+        ordered.put(key, ModelNodeNames.JSON_LD_NEST);
+    });
+    if (!ordered.has(key)) ordered.put(key, ModelNodeNames.JSON_LD_NEST);
+    ObjectNode annotations = result.has(key) ? (ObjectNode) result.get(key) : result.putObject(key);
+    annotations.putObject(ModelNodeNames.DATACITE_DOI_URI).put(ModelNodeNames.JSON_LD_ID, doi);
+    return result;
+  }
+
   /**
    * Removes the DOI annotation from a document about to be stored under a new identifier. A DOI
    * identifies the artifact it was minted for, so a copy or a successor drawn from that document must
@@ -78,6 +101,10 @@ public class ModelUtil {
     annotationsNode.remove(ModelNodeNames.DATACITE_DOI_URI);
     if (annotationsNode.isEmpty()) {
       jsonNode.remove(ModelNodeNames.ANNOTATIONS);
+      if (jsonNode.get(ModelNodeNames.JSON_LD_CONTEXT) instanceof ObjectNode contextNode
+          && ModelNodeNames.JSON_LD_NEST.equals(contextNode.path(ModelNodeNames.ANNOTATIONS).asText(null))) {
+        contextNode.remove(ModelNodeNames.ANNOTATIONS);
+      }
     }
   }
 
