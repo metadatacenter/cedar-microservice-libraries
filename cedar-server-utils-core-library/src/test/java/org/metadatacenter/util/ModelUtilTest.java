@@ -113,9 +113,28 @@ class ModelUtilTest {
   }
 
   @Test
+  void addingTheDoiUsesTheWriterOrderWithoutChangingTheSource() throws Exception {
+    JsonNode source = JsonMapper.STRICT_MAPPER.readTree("""
+        {"@context":{"skos:notation":{"@type":"xsd:string"},"Title":"urn:title","_annotations":"@nest"},
+         "_annotations":{"urn:note":{"@value":"keep"}}}
+        """);
+    JsonNode before = source.deepCopy();
+    String doi = "https://doi.org/10.123/example";
+    var instance = ModelUtil.withDOI(source, CedarResourceType.INSTANCE, doi);
+    var template = ModelUtil.withDOI(source, CedarResourceType.TEMPLATE, doi);
+    assertEquals(java.util.List.of("skos:notation", "_annotations", "Title"),
+        instance.get("@context").properties().stream().map(java.util.Map.Entry::getKey).toList());
+    assertEquals(source.get("@context").toString(), template.get("@context").toString());
+    assertEquals("keep", instance.at("/_annotations/urn:note/@value").textValue());
+    assertEquals(doi, ModelUtil.extractDOIFromResource(instance).getValue());
+    assertEquals(before, source);
+  }
+
+  @Test
   void removingTheDoiLeavesTheAuthorsOtherAnnotationsAlone() throws Exception {
     ObjectNode resource = (ObjectNode) JsonMapper.STRICT_MAPPER.readTree("""
-        {"_annotations":{"https://datacite.com/doi":{"@id":"https://doi.org/10.123/example"},
+        {"@context":{"_annotations":"@nest"},
+         "_annotations":{"https://datacite.com/doi":{"@id":"https://doi.org/10.123/example"},
                          "https://schema.org/keywords":{"@value":"metadata"}}}
         """);
 
@@ -123,18 +142,22 @@ class ModelUtilTest {
 
     assertNull(ModelUtil.extractDOIFromResource(resource).getValue());
     assertTrue(resource.at("/_annotations/https:~1~1schema.org~1keywords").has("@value"));
+    assertEquals("@nest", resource.path("@context").path("_annotations").textValue());
   }
 
   @Test
   void removingTheOnlyAnnotationRemovesTheAnnotationsObjectItself() throws Exception {
     ObjectNode resource = (ObjectNode) JsonMapper.STRICT_MAPPER.readTree("""
-        {"schema:name":"An artifact",
+        {"@context":{"schema":"http://schema.org/","_annotations":"@nest"},
+         "schema:name":"An artifact",
          "_annotations":{"https://datacite.com/doi":{"@id":"https://doi.org/10.123/example"}}}
         """);
 
     ModelUtil.removeDOIFromResource(resource);
 
     assertFalse(resource.has("_annotations"));
+    assertFalse(resource.path("@context").has("_annotations"));
+    assertEquals("http://schema.org/", resource.path("@context").path("schema").textValue());
     assertEquals("An artifact", resource.get("schema:name").textValue());
   }
 
