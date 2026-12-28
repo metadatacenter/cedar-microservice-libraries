@@ -461,7 +461,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     // Folders first only groups the results, so a search that names nothing else still ranks each group.
     boolean ranked = query != null && !query.isBlank()
         && (sortList == null || sortList.stream().allMatch(ElasticsearchPermissionEnabledContentSearchingWorker::groupsFolders));
-    if (ranked) rankByName(mainQuery, query);
+    if (ranked && query != null) rankByName(mainQuery, query);
     if (query != null && !query.isEmpty()) {
       query = preprocessQuery(query);
 
