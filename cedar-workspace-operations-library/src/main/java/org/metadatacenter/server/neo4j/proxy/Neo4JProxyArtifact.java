@@ -206,10 +206,15 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       CedarUserId updatedBy, @Nullable String restoreJobId, @Nullable String projectionContent,
       org.metadatacenter.server.@Nullable ArtifactModificationProvenance modificationProvenance) {
     initializeVersioning();
+    boolean lifecycleTransition = updateFields.containsKey(NodeProperty.PUBLICATION_STATUS);
     return executeInWriteTransaction(tx -> {
-      // Use the relay's lock before touching graph state: an in-flight projection cannot be
-      // overtaken by a save, publication or deletion, including across resource-server processes.
-      VersionChainTransaction.lock(tx);
+      // Only lifecycle transitions (publication, draft creation, deletion) touch multi-node
+      // version chains and require the global lifecycle lock. Ordinary saves serialize per artifact
+      // via the artifact node lock (which VersionProjectionService acquires in ascending _id order
+      // before reading or settling a job), avoiding global serialization across unrelated saves.
+      if (lifecycleTransition) {
+        VersionChainTransaction.lock(tx);
+      }
       var decision = restoreJobId == null ? ArtifactRestoreTransaction.GraphDecision.READY
           : ArtifactRestoreTransaction.graphDecision(tx, artifactId.getId(), restoreJobId);
       if (decision != ArtifactRestoreTransaction.GraphDecision.READY) {
@@ -397,7 +402,6 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
                                                                         boolean open) {
     initializeVersioning();
     return executeInWriteTransaction(tx -> {
-      VersionChainTransaction.lock(tx);
       CypherParameters params = CypherParamBuilderArtifact.matchId(artifactId);
       Result locked = run(tx, new CypherQueryWithParameters(
           CypherQueryBuilderArtifact.lockArtifactRevision(), params));

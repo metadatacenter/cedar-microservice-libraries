@@ -117,15 +117,16 @@ public final class VersionChainTransaction {
 
   /** The snapshot belongs to the graph commit, never to a delayed request's later callback. */
   public static void enqueueContent(Transaction tx, String id, String content) {
-    enqueue(tx, id, false);
-    tx.run("MATCH (j:CedarVersionProjection {resourceId:$id}) SET j.content=$content",
-        Map.of("id", id, "content", content)).consume();
-    // Instance reindex intent must survive a crash immediately after the template graph commit.
-    tx.run("MATCH (t:Template {_id:$id}), (i:Instance {schema_isBasedOn:$id}) "
-        + "MERGE (j:CedarVersionProjection {resourceId:i._id}) "
+    // Update the artifact's projection and (for a template) any dependent instance projections in
+    // strictly ascending resourceId order so concurrent batches cannot acquire job locks out of order.
+    tx.run("OPTIONAL MATCH (:Template {_id:$id}), (i:Instance {schema_isBasedOn:$id}) "
+        + "WITH collect(DISTINCT i._id) + [$id] AS ids "
+        + "UNWIND ids AS rid WITH DISTINCT rid ORDER BY rid "
+        + "MERGE (j:CedarVersionProjection {resourceId:rid}) "
         + "SET j.syncPrevious=coalesce(j.syncPrevious,false), j.updatedAt=timestamp(), "
-        + "j.generation=coalesce(j.generation,0)+1",
-        Map.of("id", id)).consume();
+        + "j.generation=coalesce(j.generation,0)+1 "
+        + "WITH j, rid WHERE rid=$id SET j.content=$content",
+        Map.of("id", id, "content", content)).consume();
   }
 
   /** Reconnect both the property and relationship before removing the node, all in one commit. */
