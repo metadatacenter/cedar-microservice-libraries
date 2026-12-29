@@ -658,6 +658,17 @@ class TemplateInstanceContentExtractorTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"", "  ", "http://${CEDAR_TERMINOLOGY_SERVER_HOST}:0/", "http://127.0.0.1:0/", "not a uri"})
+  void terminologyExpansionClientDisablesGracefullyForUnconfiguredBaseUrls(String base) throws Exception {
+    org.metadatacenter.config.CedarConfig config = mock(org.metadatacenter.config.CedarConfig.class,
+        org.mockito.Mockito.RETURNS_DEEP_STUBS);
+    when(config.getServers().getTerminology().getBase()).thenReturn(base);
+    TerminologyExpansionClient client = TerminologyExpansionClient.forConfig(config);
+    ObjectNode rules = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"HP\"}]}");
+    assertEquals(TerminologyExpansionClient.Status.UNAVAILABLE, client.expand(rules).status());
+  }
+
   /**
    * The graph and the artifact server can disagree — most often while a deletion is in flight, and
    * the permission consumer reaches an artifact between the two deletes. The artifact's name, path

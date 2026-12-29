@@ -83,7 +83,16 @@ final class TerminologyExpansionClient {
       return disabled();
     }
     String base = cedarConfig.getServers().getTerminology().getBase();
-    if (base == null || base.isBlank()) {
+    if (base == null || base.isBlank() || base.contains("${")) {
+      return disabled();
+    }
+    try {
+      URI parsed = URI.create(base);
+      if (parsed.getHost() == null || parsed.getPort() == 0) {
+        return disabled();
+      }
+    } catch (IllegalArgumentException e) {
+      log.debug("Ignoring unconfigured terminology server base '{}': {}", base, e.getMessage());
       return disabled();
     }
     return forBaseUrl(base, MAX_INDEX_EXPANSION);
