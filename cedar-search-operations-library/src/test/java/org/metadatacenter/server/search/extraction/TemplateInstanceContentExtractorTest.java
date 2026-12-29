@@ -506,7 +506,7 @@ class TemplateInstanceContentExtractorTest {
     var templateContent = extractor.generateSchemaContent(resource(CedarResourceType.TEMPLATE, TEMPLATE_ID),
         requestContext, false);
 
-    assertEquals(new PossibleValues(Set.of("Former Smoker"), Set.of()), field.answers());
+    assertEquals(new PossibleValues(Set.of("Former Smoker"), Set.of(), Set.of(), Set.of(), 1), field.answers());
     assertEquals(List.of("Smoking"), field.infoFields().stream().map(InfoField::getFieldName).toList());
     assertNull(templateContent.answers());
     assertEquals(List.of("Smoking"), templateContent.infoFields().stream().map(InfoField::getFieldName).toList());
@@ -527,10 +527,135 @@ class TemplateInstanceContentExtractorTest {
         .thenThrow(new CedarProcessingException("artifact store offline"));
 
     assertEquals(new TemplateInstanceContentExtractor.StoredConstraint("iri",
-        new PossibleValues(Set.of("Former Smoker"), Set.of("https%3A%2F%2Fexample.org%2Fformer"))),
+        new PossibleValues(Set.of("Former Smoker"), Set.of("https://example.org/former"),
+            Set.of("former", "NCIT:former"), Set.of(), 1)),
         extractor.storedConstraint(id, requestContext, false));
     assertEquals(new TemplateInstanceContentExtractor.StoredConstraint(null, null),
         extractor.storedConstraint(id, requestContext, false));
+  }
+
+  @Test
+  void expandsIntensionalOntologyAndReferenceRulesWithSynonymsAndCachesOnRebuild() throws Exception {
+    String parentId = "https://repo.metadatacenter.org/value-constraints/parent";
+    String refId = "https://repo.metadatacenter.org/value-constraints/child";
+    var parentDef = MAPPER.readTree("""
+        {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/ValueConstraint", "pav:version": "1.0.0",
+         "_valueConstraints": {"datatype": "iri", "values": [
+           {"type": "reference", "id": "%s", "version": "1.0.0"}]}}
+        """.formatted(parentId, refId));
+    var childDef = MAPPER.readTree("""
+        {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/ValueConstraint", "pav:version": "1.0.0",
+         "_valueConstraints": {"datatype": "iri", "values": [
+           {"type": "ontology", "sourceAcronym": "FHIR-GENDER"}]}}
+        """.formatted(refId));
+    when(extractionUtils.getArtifactById(parentId, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.of(parentDef));
+    when(extractionUtils.getArtifactById(refId, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.of(childDef));
+
+    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    TerminologyExpansionClient expander = TerminologyExpansionClient.custom(rules -> {
+      calls.incrementAndGet();
+      // Reference must carry its resolved rules before reaching the terminology server.
+      assertEquals("FHIR-GENDER", rules.at("/values/0/resolved/values/0/sourceAcronym").asText());
+      return new TerminologyExpansionClient.ExpansionResult(
+          TerminologyExpansionClient.Status.COMPLETE, 2, List.of(
+              new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/male", "male", "Male", "FHIR-GENDER", List.of("M")),
+              new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/female", "female", "Female", "FHIR-GENDER", List.of("F"))));
+    });
+    var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils, expander);
+
+    var first = expandingExtractor.storedConstraint(parentId, requestContext, true);
+    var second = expandingExtractor.storedConstraint(parentId, requestContext, true);
+    assertEquals(1, calls.get(), "rebuild caches identical resolved expansions");
+    assertEquals(first, second);
+    PossibleValues answers = first.answers();
+    assertTrue(answers != null && answers.valueCount() != null && answers.valueCount() == 2);
+    assertEquals(Set.of("Male", "Female"), answers.valueLabels());
+    assertEquals(Set.of("male", "female"), answers.valueCodes());
+    assertEquals(Set.of("M", "F"), answers.valueSynonyms());
+
+    expandingExtractor.clearNodesCache();
+    expandingExtractor.storedConstraint(parentId, requestContext, true);
+    assertEquals(2, calls.get());
+  }
+
+  @Test
+  void overCapBranchFallsBackToRootWithoutCountAndPureLocalNeverCallsTerminology() throws Exception {
+    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    TerminologyExpansionClient expander = TerminologyExpansionClient.custom(rules -> {
+      calls.incrementAndGet();
+      return TerminologyExpansionClient.ExpansionResult.OVER_CAP;
+    });
+    var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils, expander);
+
+    JsonNode pureLocal = MAPPER.readTree("""
+        {"datatype": "iri", "values": [
+          {"type": "class", "sourceAcronym": "LOCAL",
+           "termIri": "https://terminology.metadatacenter.org/local/cadsr-cde-1/codes/Yes",
+           "termLabel": "Yes"}]}""");
+    PossibleValues localValues = expandingExtractor.extractPossibleValues(pureLocal, requestContext, false);
+    assertEquals(0, calls.get(), "pure LOCAL lists skip terminology HTTP calls");
+    assertEquals(1, localValues.valueCount());
+
+    JsonNode largeBranch = MAPPER.readTree("""
+        {"datatype": "iri", "values": [
+          {"type": "branch", "sourceAcronym": "HP",
+           "termBaseIri": "http://purl.obolibrary.org/obo/HP_0000001",
+           "termBaseLabel": "All"}]}""");
+    PossibleValues fallback = expandingExtractor.extractPossibleValues(largeBranch, requestContext, false);
+    assertEquals(1, calls.get());
+    assertNull(fallback.valueCount(), "over-cap branch must not report an artificial valueCount");
+    assertEquals(Set.of("All"), fallback.valueLabels());
+    assertEquals(Set.of("HP_0000001", "HP:0000001"), fallback.valueCodes());
+  }
+
+  @Test
+  void terminologyExpansionClientPaginatesAndStopsImmediatelyWhenOverCap() throws Exception {
+    java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+    var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/value-constraints/expand", exchange -> {
+      int n = requests.incrementAndGet();
+      JsonNode req = MAPPER.readTree(exchange.getRequestBody());
+      assertTrue(req.path("includeSynonyms").asBoolean());
+      String payload;
+      if (req.path("valueConstraints").path("values").get(0).path("sourceAcronym").asText().equals("HUGE")) {
+        payload = "{\"status\":\"complete\",\"total\":5000,\"totalCapped\":false,\"offset\":0,\"limit\":200,\"members\":[]}";
+      } else if (req.path("offset").asInt() == 0) {
+        payload = """
+            {"status":"complete","total":201,"totalCapped":false,"offset":0,"limit":200,
+             "members":[{"iri":"http://example.org/a","code":"A","display":"Alpha","sourceAcronym":"TEST","synonyms":["A1"]}]}""";
+      } else {
+        payload = """
+            {"status":"complete","total":201,"totalCapped":false,"offset":200,"limit":200,
+             "members":[{"iri":"http://example.org/b","code":"B","display":"Beta","sourceAcronym":"TEST"}]}""";
+      }
+      byte[] bytes = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().set("Content-Type", "application/json");
+      exchange.sendResponseHeaders(200, bytes.length);
+      exchange.getResponseBody().write(bytes);
+      exchange.close();
+    });
+    server.start();
+    try {
+      String base = "http://127.0.0.1:" + server.getAddress().getPort();
+      TerminologyExpansionClient client = TerminologyExpansionClient.forBaseUrl(base, 1_000);
+
+      ObjectNode small = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"SMALL\"}]}");
+      var expanded = client.expand(small);
+      assertEquals(TerminologyExpansionClient.Status.COMPLETE, expanded.status());
+      assertEquals(201, expanded.total());
+      assertEquals(2, expanded.terms().size());
+      assertEquals(List.of("A1"), expanded.terms().get(0).synonyms());
+      assertEquals(2, requests.get());
+
+      requests.set(0);
+      ObjectNode huge = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"HUGE\"}]}");
+      assertEquals(TerminologyExpansionClient.Status.OVER_CAP, client.expand(huge).status());
+      assertEquals(1, requests.get(), "over-cap expansion stops after page 1");
+    } finally {
+      server.stop(0);
+    }
   }
 
   /**

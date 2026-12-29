@@ -369,17 +369,29 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
             "https%3A%2F%2Fexample.org%2Fa_%28b%29"),
         Arguments.of("disease:\"x :y\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "x :y"),
         Arguments.of("[pv]liver", "/bool/should/0/term/possibleValues.valueLabels.keyword/value", "liver"),
-        Arguments.of("[pv]liver", "/bool/should/1/term/possibleValues.valueConcepts/value", "liver"),
-        Arguments.of("[pv]liver", "/bool/should/2/match_phrase/possibleValues.valueLabels/query", "liver"),
-        Arguments.of("[pv]\"blood pressure\"", "/bool/should/2/match_phrase/possibleValues.valueLabels/query",
+        Arguments.of("[pv]liver", "/bool/should/1/term/possibleValues.valueCodes/value", "liver"),
+        Arguments.of("[pv]liver", "/bool/should/2/term/possibleValues.valueConcepts/value", "liver"),
+        Arguments.of("[pv]liver", "/bool/should/3/term/possibleValues.valueConcepts.normalized/value", "liver"),
+        Arguments.of("[pv]liver", "/bool/should/4/term/possibleValues.valueSynonyms.keyword/value", "liver"),
+        Arguments.of("[pv]liver", "/bool/should/5/match_phrase/possibleValues.valueLabels/query", "liver"),
+        Arguments.of("[pv]liver", "/bool/should/6/match_phrase/possibleValues.valueSynonyms/query", "liver"),
+        Arguments.of("[pv]\"blood pressure\"", "/bool/should/5/match_phrase/possibleValues.valueLabels/query",
             "blood pressure"),
         Arguments.of("[PV]=\"Blood Pressure\"", "/bool/should/0/term/possibleValues.valueLabels.keyword/value",
             "Blood Pressure"),
-        Arguments.of("[pv]=https://example.org/a", "/bool/should/1/term/possibleValues.valueConcepts/value",
+        Arguments.of("[pv]=https://example.org/a", "/bool/should/2/term/possibleValues.valueConcepts/value",
+            "https://example.org/a"),
+        Arguments.of("[pv]=https://example.org/a", "/bool/should/3/term/possibleValues.valueConcepts.normalized/value",
+            "https://example.org/a"),
+        Arguments.of("[pv]=https://example.org/a", "/bool/should/5/term/possibleValues.valueConcepts/value",
             "https%3A%2F%2Fexample.org%2Fa"),
+        Arguments.of("[pv]=HP:0000006", "/bool/should/1/term/possibleValues.valueCodes/value", "HP:0000006"),
+        Arguments.of("[pv]=urn:cadsr:2563278", "/bool/should/2/term/possibleValues.valueConcepts/value", "urn:cadsr:2563278"),
+        Arguments.of("[pv](HP:0000006 OR CHEBI:102166)",
+            "/bool/should/1/bool/should/1/term/possibleValues.valueCodes/value", "CHEBI:102166"),
         Arguments.of("[pv]liv*", "/query_string/query", "liv*"),
-        Arguments.of("[pv]*liv", "/query_string/fields/0", "possibleValues.valueConcepts^1.0"),
-        Arguments.of("[pv]*liv*", "/query_string/fields/0", "possibleValues.valueLabels^1.0"),
+        Arguments.of("[pv]*liv", "/query_string/fields/1", "possibleValues.valueConcepts^1.0"),
+        Arguments.of("[pv]*liv*", "/query_string/fields/1", "possibleValues.valueLabels^2.0"),
         Arguments.of("[pv]<18", "/bool/should/0/term/possibleValues.valueLabels.keyword/value", "<18"),
         Arguments.of("[pv]=>=65", "/bool/should/0/term/possibleValues.valueLabels.keyword/value", ">=65"),
         Arguments.of("[pv](<18)", "/bool/should/0/term/possibleValues.valueLabels.keyword/value", "<18"),
@@ -388,7 +400,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
             "<https://example.org/a>"),
         Arguments.of("see=https://example.org/a", "/bool/should/3/match_phrase/summaryText.raw/query",
             "see=https://example.org/a"),
-        Arguments.of("[pv]liv\\*", "/bool/should/2/match_phrase/possibleValues.valueLabels/query", "liv*"),
+        Arguments.of("[pv]liv\\*", "/bool/should/5/match_phrase/possibleValues.valueLabels/query", "liv*"),
         Arguments.of("-[pv]liver", "/bool/must_not/0/bool/should/0/term/possibleValues.valueLabels.keyword/value", "liver"),
         Arguments.of("([pv]a/b)", "/bool/should/0/term/possibleValues.valueLabels.keyword/value", "a/b"),
         Arguments.of("[pv](liver kidney)", "/bool/should/1/bool/should/0/term/possibleValues.valueLabels.keyword/value",
@@ -444,8 +456,9 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         Arguments.of("étude", "/bool/should", 2),
         Arguments.of("atlas-*", "/bool/should", 2),
         Arguments.of("atlas\\*", "/bool/should", 2),
-        Arguments.of("[pv]liver", "/bool/should", 3),
-        Arguments.of("[pv]=liver", "/bool/should", 2),
+        Arguments.of("[pv]liver", "/bool/should", 7),
+        Arguments.of("[pv]=liver", "/bool/should", 5),
+        Arguments.of("[pv]=https://example.org/a", "/bool/should", 6),
         Arguments.of("\"kidney stone\"", "/bool/should", 2),
         Arguments.of("kidney OR liver", "/bool/should", 2),
         Arguments.of("kidney OR liver", "/bool/must", 0),
@@ -626,6 +639,57 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertEquals(ranked.at("/query/bool/should"), grouped.at("/query/bool/should"));
     assertEquals(List.of("_script", "_score", "info.schema:name.sort", "cid"),
         StreamSupport.stream(grouped.get("sort").spliterator(), false).map(key -> key.fieldNames().next()).toList());
+  }
+
+  @Test
+  void pureAnswerSearchSkipsNameRankingAddsSpecificityAndValueConstraintBoostsAndHighlights() throws Exception {
+    executeSearch("[pv]=\"Former Smoker\"", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 10, 0);
+    var ranked = new ObjectMapper().readTree(capturedQuery());
+    String shouldJson = ranked.at("/query/bool/should").toString();
+    assertFalse(shouldJson.contains("info.schema:name"), "pure [pv] query must not run rankByName: " + shouldJson);
+    assertTrue(shouldJson.contains("possibleValues.valueCount"), shouldJson);
+    assertTrue(shouldJson.contains("value-constraint"), shouldJson);
+    assertTrue(ranked.path("highlight").has("fields"), ranked::toString);
+    assertTrue(ranked.path("docvalue_fields").toString().contains("possibleValues.valueCount"), ranked::toString);
+
+    executeSearch("viability AND [pv]smoker", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 10, 0);
+    String mixedShould = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/should").toString();
+    assertTrue(mixedShould.contains("\"value\":\"viability\""), mixedShould);
+    assertFalse(mixedShould.contains("[pv]"), mixedShould);
+
+    executeSearch("[pv]=smoker", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, List.of("name"), 10, 0);
+    var sorted = new ObjectMapper().readTree(capturedQuery());
+    assertTrue(sorted.at("/query/bool/should").isMissingNode(), sorted::toString);
+    assertTrue(sorted.path("highlight").has("fields"), sorted::toString);
+
+    executeSearch("kidney", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+    var plain = new ObjectMapper().readTree(capturedQuery());
+    assertTrue(plain.path("highlight").isMissingNode(), "plain queries should not enable answer highlighting");
+  }
+
+  @Test
+  void valueCountFilterValidatesBoundsAndAppliesTermOrRangeFilter() throws Exception {
+    assertThrows(IllegalArgumentException.class, () -> ValueCountFilter.exact(0));
+    assertThrows(IllegalArgumentException.class, () -> new ValueCountFilter(0, null));
+    assertThrows(IllegalArgumentException.class, () -> new ValueCountFilter(null, 0));
+    assertThrows(IllegalArgumentException.class, () -> new ValueCountFilter(5, 2));
+
+    worker.search(requestContext, "[pv]=Yes", List.of("value-constraint"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL, java.util.Optional.empty(), List.of(), List.of(),
+        java.util.Optional.of(ValueCountFilter.exact(2)));
+    String exactQuery = capturedQuery();
+    assertTrue(exactQuery.contains("\"possibleValues.valueCount\":{\"value\":2"), exactQuery);
+
+    worker.search(requestContext, "[pv]=Yes", List.of("value-constraint"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL, java.util.Optional.empty(), List.of(), List.of(),
+        java.util.Optional.of(new ValueCountFilter(2, 10)));
+    String rangeQuery = capturedQuery();
+    assertTrue(rangeQuery.contains("\"possibleValues.valueCount\":{\"from\":2,\"to\":10"), rangeQuery);
   }
 
   @Test

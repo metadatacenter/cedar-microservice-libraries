@@ -18,6 +18,7 @@ import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.extract.FolderServerCategoryExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
+import org.metadatacenter.model.folderserver.extract.FolderServerSchemaArtifactExtract;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.model.request.NodeListRequest;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
@@ -34,6 +35,7 @@ import org.metadatacenter.server.search.elasticsearch.worker.DeepSearchPage;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchSearchingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.SearchResponseResult;
+import org.metadatacenter.server.search.elasticsearch.worker.ValueCountFilter;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
@@ -46,12 +48,15 @@ import org.opensearch.action.search.SearchRequest;
 import org.opensearch.action.search.SearchResponse;
 import org.opensearch.client.RequestOptions;
 import org.opensearch.client.RestHighLevelClient;
+import org.opensearch.common.document.DocumentField;
+import org.opensearch.core.common.text.Text;
 import org.opensearch.index.query.BoolQueryBuilder;
 import org.opensearch.index.query.QueryBuilder;
 import org.opensearch.index.query.QueryBuilders;
 import org.opensearch.search.SearchHit;
 import org.opensearch.search.SearchHits;
 import org.opensearch.search.builder.SearchSourceBuilder;
+import org.opensearch.search.fetch.subphase.highlight.HighlightField;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -201,9 +206,20 @@ public class NodeSearchingService extends AbstractSearchingService {
                                              List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                              SearchSharingFilter sharing,
                                              Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarProcessingException {
+    return search(rctx, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
+        absoluteUrl, modified, sharing, answer, datatypes, ownedElsewhere, Optional.empty());
+  }
+
+  /** As above, optionally restricting results by their indexed {@code possibleValues.valueCount}. */
+  public FolderServerNodeListResponse search(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                             ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId,
+                                             List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                             SearchSharingFilter sharing,
+                                             Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
+                                             Optional<ValueCountFilter> valueCount) throws CedarProcessingException {
     try {
       SearchResponseResult searchResult = permissionEnabledSearchWorker.search(rctx, query, resourceTypes, version, publicationStatus, categoryId,
-          sortList, limit, offset, modified, sharing, answer, datatypes, ownedElsewhere);
+          sortList, limit, offset, modified, sharing, answer, datatypes, ownedElsewhere, valueCount);
       FolderServerNodeListResponse response = assembleResponse(rctx, searchResult, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
           absoluteUrl);
       response.getRequest().setModified(modified);
@@ -241,9 +257,20 @@ public class NodeSearchingService extends AbstractSearchingService {
                                                  @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
                                                  SearchSharingFilter sharing,
                                                  Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarProcessingException {
+    return searchDeep(rctx, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
+        absoluteUrl, modified, sharing, answer, datatypes, ownedElsewhere, Optional.empty());
+  }
+
+  /** As above, optionally restricting results by their indexed {@code possibleValues.valueCount}. */
+  public FolderServerNodeListResponse searchDeep(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                                 ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                                 @Nullable String categoryId, List<String> sortList, int limit, int offset, String absoluteUrl, ModifiedDateRange modified,
+                                                 SearchSharingFilter sharing,
+                                                 Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
+                                                 Optional<ValueCountFilter> valueCount) throws CedarProcessingException {
     try {
       SearchResponseResult searchResult = permissionEnabledSearchWorker.searchDeep(rctx, query, resourceTypes, version, publicationStatus,
-          categoryId, sortList, limit, offset, modified, sharing, answer, datatypes, ownedElsewhere);
+          categoryId, sortList, limit, offset, modified, sharing, answer, datatypes, ownedElsewhere, valueCount);
       FolderServerNodeListResponse response = assembleResponse(rctx, searchResult, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
           absoluteUrl);
       response.getRequest().setModified(modified);
@@ -289,9 +316,22 @@ public class NodeSearchingService extends AbstractSearchingService {
                                                long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
                                                String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing,
                                                Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarException {
+    return searchDeepPage(rctx, query, id, resourceTypes, version, publicationStatus, categoryId, sortList, limit,
+        rowsSeen, knownTotalCount, pointInTimeId, searchAfter, absoluteUrl, modified, sharing, answer, datatypes,
+        ownedElsewhere, Optional.empty());
+  }
+
+  /** As above, optionally restricting results by their indexed {@code possibleValues.valueCount}. */
+  public DeepSearchPageResponse searchDeepPage(CedarRequestContext rctx, @Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                               ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                               @Nullable String categoryId, List<String> sortList, int limit, long rowsSeen,
+                                               long knownTotalCount, @Nullable String pointInTimeId, Object @Nullable [] searchAfter,
+                                               String absoluteUrl, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                               Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
+                                               Optional<ValueCountFilter> valueCount) throws CedarException {
     try {
       DeepSearchPage page = permissionEnabledSearchWorker.searchDeepPage(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, limit, pointInTimeId, searchAfter, modified, sharing, answer, datatypes, ownedElsewhere);
+          publicationStatus, categoryId, sortList, limit, pointInTimeId, searchAfter, modified, sharing, answer, datatypes, ownedElsewhere, valueCount);
       SearchResponseResult result = page.result();
       if (pointInTimeId != null) {
         result.setTotalCount(knownTotalCount);
@@ -343,6 +383,16 @@ public class NodeSearchingService extends AbstractSearchingService {
 
           FolderServerNodeInfo info = indexedDocument.getInfo();
           FolderServerResourceExtract folderServerNodeExtract = FolderServerResourceExtract.fromNodeInfo(info);
+          if (folderServerNodeExtract instanceof FolderServerSchemaArtifactExtract schemaExtract) {
+            Integer count = extractValueCount(hit);
+            if (count != null) {
+              schemaExtract.setValueCount(count);
+            }
+            List<String> matched = extractMatchedValues(hit);
+            if (!matched.isEmpty()) {
+              schemaExtract.setMatchedValues(matched);
+            }
+          }
           TrustedByUtil.decorateWithTrustedBy(folderServerNodeExtract, info.getParentFolderId(), trustedFoldersConfig.getFoldersMap());
           if (rctx.getCedarUser() != null) {
             folderServerNodeExtract.setCurrentUserPermissions(currentUserPermissions(indexedDocument, rctx.getCedarUser()));
@@ -394,6 +444,44 @@ public class NodeSearchingService extends AbstractSearchingService {
 
       return response;
     }
+  }
+
+  private static final List<String> MATCHED_VALUE_HIGHLIGHT_FIELDS = List.of(
+      VALUE_LABELS, VALUE_LABELS_KEYWORD, VALUE_CODES, VALUE_SYNONYMS, VALUE_SYNONYMS_KEYWORD,
+      VALUE_CONCEPTS, VALUE_CONCEPTS_NORMALIZED);
+
+  private static @Nullable Integer extractValueCount(SearchHit hit) {
+    DocumentField countField = hit.field(VALUE_COUNT);
+    if (countField == null || countField.getValues().isEmpty()) {
+      return null;
+    }
+    Object value = countField.getValue();
+    return value instanceof Number n ? n.intValue() : null;
+  }
+
+  private static List<String> extractMatchedValues(SearchHit hit) {
+    Map<String, HighlightField> highlights = hit.getHighlightFields();
+    if (highlights == null || highlights.isEmpty()) {
+      return List.of();
+    }
+    List<String> matched = new ArrayList<>();
+    LinkedHashSet<String> seenLower = new LinkedHashSet<>();
+    for (String fieldName : MATCHED_VALUE_HIGHLIGHT_FIELDS) {
+      HighlightField field = highlights.get(fieldName);
+      if (field == null || field.fragments() == null) {
+        continue;
+      }
+      for (Text fragment : field.fragments()) {
+        String value = fragment == null ? "" : fragment.string().trim();
+        if (!value.isEmpty() && seenLower.add(value.toLowerCase(java.util.Locale.ROOT))) {
+          matched.add(value);
+          if (matched.size() >= ElasticsearchPermissionEnabledContentSearchingWorker.MAX_MATCHED_VALUES) {
+            return List.copyOf(matched);
+          }
+        }
+      }
+    }
+    return List.copyOf(matched);
   }
 
   public long searchAccessibleResourceCountByUser(List<String> resourceTypes, ResourceRole role, CedarUser user) throws CedarProcessingException {

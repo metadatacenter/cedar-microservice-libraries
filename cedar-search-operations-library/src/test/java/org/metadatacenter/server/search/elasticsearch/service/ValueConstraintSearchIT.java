@@ -22,7 +22,9 @@ import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerSchemaArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.model.folderserver.basic.FolderServerValueConstraint;
+import org.metadatacenter.model.folderserver.extract.FolderServerFieldExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
+import org.metadatacenter.model.folderserver.extract.FolderServerSchemaArtifactExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerValueConstraintExtract;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
@@ -34,6 +36,7 @@ import org.metadatacenter.server.search.elasticsearch.worker.DeepSearchPage;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchIndexingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermissionEnabledContentSearchingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.SearchResponseResult;
+import org.metadatacenter.server.search.elasticsearch.worker.ValueCountFilter;
 import org.metadatacenter.server.search.extraction.TemplateInstanceContentExtractor;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedCategories;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
@@ -114,10 +117,19 @@ class ValueConstraintSearchIT {
       PERCENT, "xsd:decimal", VIABILITY, "iri");
   /** The answers the coded definition lists, the last of them far down a long list, and those a field lists itself. */
   private static final Map<String, PossibleValues> ANSWERS = Map.of(
-      VIABILITY, new PossibleValues(Stream.concat(Stream.of("Former Smoker", "Eye and Orbit", "++"),
-          IntStream.rangeClosed(1, 7000).mapToObj(i -> "Listed answer " + i)).collect(Collectors.toSet()),
-          Set.of("https%3A%2F%2Fexample.org%2Fterms%23C67147", "urn:cadsr:2563278")),
-      FIELD, new PossibleValues(Set.of("Smoker", "Eye and Orbit Anatomic Site", ">9000"), Set.of()));
+      VIABILITY, new PossibleValues(
+          Stream.concat(Stream.of("Former Smoker", "Eye and Orbit", "++"),
+              IntStream.rangeClosed(1, 7000).mapToObj(i -> "Listed answer " + i)).collect(Collectors.toSet()),
+          Set.of("https://example.org/terms#C67147",
+              "https%3A%2F%2Fexample.org%2Flegacy%23X1",
+              "https://terminology.metadatacenter.org/local/cadsr/codes/0.2%20to%202%20mm%20by%20H%26E",
+              "urn:cadsr:2563278"),
+          Set.of("C67147", "NCIT:C67147", "HP:0000006", "HP_0000006", "0.2 to 2 mm by H&E"),
+          Set.of("MCDK", "Multicystic renal dysplasia"),
+          7003),
+      FIELD, new PossibleValues(
+          Set.of("Smoker", "Eye and Orbit Anatomic Site", ">9000"),
+          Set.of(), Set.of(), Set.of(), 3));
   private static final List<String> OTHERS = List.of(FOLDER, FIELD, ELEMENT, TEMPLATE);
   /** Folders first, then by name without regard to case; equal names fall back to the identifier. */
   private static final List<String> BY_NAME = List.of(FOLDER, PERCENT, ELEMENT, FIELD, SPECIMEN, SPECIMEN_DRAFT,
@@ -377,8 +389,19 @@ class ValueConstraintSearchIT {
         Arguments.of("[pv]=\"Listed answer 7000\"", Set.of(VIABILITY)),
         Arguments.of("[pv]=\"Listed answer 7001\"", Set.of()),
         Arguments.of("[pv]=https://example.org/terms#C67147", Set.of(VIABILITY)),
+        Arguments.of("[pv]=https://example.org/terms#c67147", Set.of(VIABILITY)),
+        Arguments.of("[pv]=https://example.org/legacy#X1", Set.of(VIABILITY)),
         Arguments.of("[pv]\"https://example.org/terms#C67147\"", Set.of(VIABILITY)),
         Arguments.of("[pv]*C67147", Set.of(VIABILITY)),
+        Arguments.of("[pv]*0.2%20to%202%20mm%20by%20H%26E", Set.of(VIABILITY)),
+        Arguments.of("[pv]=C67147", Set.of(VIABILITY)),
+        Arguments.of("[pv]=NCIT:C67147", Set.of(VIABILITY)),
+        Arguments.of("[pv]=HP:0000006", Set.of(VIABILITY)),
+        Arguments.of("[pv]=HP_0000006", Set.of(VIABILITY)),
+        Arguments.of("[pv]=urn:cadsr:2563278", Set.of(VIABILITY)),
+        Arguments.of("[pv](HP:0000006 OR C67147)", Set.of(VIABILITY)),
+        Arguments.of("[pv]=MCDK", Set.of(VIABILITY)),
+        Arguments.of("[pv]\"Multicystic renal dysplasia\"", Set.of(VIABILITY)),
         Arguments.of("[pv]*term*", Set.of()),
         Arguments.of("[pv]>9000", Set.of(FIELD)),
         Arguments.of("[pv]=>9000", Set.of(FIELD)),
@@ -445,6 +468,156 @@ class ValueConstraintSearchIT {
         ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0,
         ModifiedDateRange.ALL, SearchSharingFilter.ALL);
     assertFalse(result.getHits().get(0).getSourceAsMap().containsKey("possibleValues"));
+  }
+
+  /**
+   * Verifies specificity ranking, standalone value-constraint preference, preferred-over-synonym ranking,
+   * exact-over-case-insensitive IRI ranking, cardinality filtering, and lightweight valueCount + matchedValues
+   * projection without returning possibleValues in _source.
+   */
+  @Test
+  void rankingCardinalitySynonymsAndMetadataProjectionWorkEndToEnd() throws Exception {
+    String rankIndex = "cedar-vc-rank-it-" + UUID.randomUUID();
+    ObjectMapper mapper = new ObjectMapper();
+    try (var input = ValueConstraintSearchIT.class.getResourceAsStream("/cedar-search.json")) {
+      assertNotNull(input);
+      var definition = mapper.readTree(input);
+      client.indices().create(new CreateIndexRequest(rankIndex)
+          .settings(definition.get("settings").toString(), XContentType.JSON)
+          .mapping(definition.at("/mappings/_doc").toString(), XContentType.JSON), RequestOptions.DEFAULT);
+    }
+    try {
+      OpensearchConfig os = mapper.readValue("""
+          {"indexes":{"searchIndex":{"name":"%s"}},"maxResultWindow":100,"searchContextKeepAlive":60000}
+          """.formatted(rankIndex), OpensearchConfig.class);
+      var rankWorker = new ElasticsearchPermissionEnabledContentSearchingWorker(os, client);
+      CedarConfig cfg = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
+      when(cfg.getElasticsearchConfig()).thenReturn(os);
+      when(cfg.getTrustedFolders().getFoldersMap()).thenReturn(Map.of());
+      var rankService = new NodeSearchingService(cfg, client);
+
+      String compactVc = REPO + "value-constraints/20000000-0000-4000-8000-000000000001";
+      String largeVc = REPO + "value-constraints/20000000-0000-4000-8000-000000000002";
+      String overCapVc = REPO + "value-constraints/20000000-0000-4000-8000-000000000003";
+      String compactField = REPO + "template-fields/20000000-0000-4000-8000-000000000004";
+      String prefVc = REPO + "value-constraints/20000000-0000-4000-8000-000000000005";
+      String synVc = REPO + "value-constraints/20000000-0000-4000-8000-000000000006";
+
+      List<IndexingDocumentDocument> docs = List.of(
+          rankDoc(versioned(new FolderServerValueConstraint(), compactVc, "Smoking Status", "1.0.0", BiboStatus.PUBLISHED, true),
+              new PossibleValues(Set.of("Former Smoker", "Never Smoker", "Current Smoker", "Unknown"),
+                  Set.of("http://example.org/smoke#C1"), Set.of("C1"), Set.of(), 4)),
+          rankDoc(versioned(new FolderServerValueConstraint(), largeVc, "Aaa Catch All Smoking", "1.0.0", BiboStatus.PUBLISHED, true),
+              new PossibleValues(Stream.concat(Stream.of("Former Smoker"),
+                  IntStream.rangeClosed(1, 265).mapToObj(i -> "Extra " + i)).collect(Collectors.toSet()),
+                  Set.of("http://example.org/smoke#C1"), Set.of("C1"), Set.of(), 266)),
+          rankDoc(versioned(new FolderServerValueConstraint(), overCapVc, "Aaa Huge Branch", "1.0.0", BiboStatus.PUBLISHED, true),
+              new PossibleValues(Set.of("Former Smoker"), Set.of("http://example.org/smoke#branch"), Set.of(), Set.of(), null)),
+          rankDoc(versioned(new FolderServerField(), compactField, "Aaa Smoking Field", "1.0.0", BiboStatus.PUBLISHED, true),
+              new PossibleValues(Set.of("Former Smoker", "Never Smoker", "Current Smoker", "Unknown"),
+                  Set.of("http://example.org/smoke#C1"), Set.of("C1"), Set.of(), 4)),
+          rankDoc(versioned(new FolderServerValueConstraint(), prefVc, "Zzz Direct Label", "1.0.0", BiboStatus.PUBLISHED, true),
+              new PossibleValues(Set.of("MCDK", "Other"), Set.of("http://example.org/case#mcdk"), Set.of(), Set.of(), 2)),
+          rankDoc(versioned(new FolderServerValueConstraint(), synVc, "Aaa Kidney Synonym", "1.0.0", BiboStatus.PUBLISHED, true),
+              new PossibleValues(Set.of("Multicystic kidney dysplasia", "Normal"),
+                  Set.of("http://example.org/case#MCDK"), Set.of("HP:0000003", "HP_0000003"),
+                  Set.of("MCDK", "Multicystic renal dysplasia"), 2)));
+      new ElasticsearchIndexingWorker(rankIndex, client).addRebuildBatch(docs);
+      client.indices().refresh(new RefreshRequest(rankIndex), RequestOptions.DEFAULT);
+
+      CedarRequestContext owner = context(OWNER);
+
+      // 1. Specificity + standalone VC preference over field copy (despite alphabetically earlier names on larger/field docs)
+      FolderServerNodeListResponse ranked = rankService.search(owner, "[pv]=\"Former Smoker\"", null, List.of(),
+          ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0,
+          "https://resource.metadatacenter.orgx/search", ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+      assertEquals(List.of(compactVc, largeVc, overCapVc, compactField),
+          ranked.getResources().stream().map(FolderServerResourceExtract::getId).toList());
+
+      // 2. valueCount and matchedValues populated without exposing possibleValues in _source
+      FolderServerValueConstraintExtract first = assertInstanceOf(FolderServerValueConstraintExtract.class,
+          ranked.getResources().get(0));
+      assertEquals(4, first.getValueCount());
+      assertNotNull(first.getMatchedValues());
+      assertEquals(1, first.getMatchedValues().size());
+      assertTrue("Former Smoker".equalsIgnoreCase(first.getMatchedValues().get(0)),
+          "expected Former Smoker highlight, got " + first.getMatchedValues());
+      FolderServerFieldExtract fourth = assertInstanceOf(FolderServerFieldExtract.class, ranked.getResources().get(3));
+      assertEquals(4, fourth.getValueCount());
+      assertNotNull(fourth.getMatchedValues());
+      assertTrue("Former Smoker".equalsIgnoreCase(fourth.getMatchedValues().get(0)));
+      FolderServerValueConstraintExtract third = assertInstanceOf(FolderServerValueConstraintExtract.class,
+          ranked.getResources().get(2));
+      assertNull(third.getValueCount(), "over-cap branch omits valueCount");
+
+      // Phrase [pv] query returns original-cased highlighted label values (capped at 3)
+      FolderServerNodeListResponse phraseRes = rankService.search(owner, "[pv]smoker", null, List.of("value-constraint"),
+          ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0,
+          "https://resource.metadatacenter.orgx/search", ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+      FolderServerValueConstraintExtract phraseFirst = assertInstanceOf(FolderServerValueConstraintExtract.class,
+          phraseRes.getResources().stream().filter(r -> r.getId().equals(compactVc)).findFirst().orElseThrow());
+      assertNotNull(phraseFirst.getMatchedValues());
+      assertEquals(3, phraseFirst.getMatchedValues().size());
+      assertTrue(phraseFirst.getMatchedValues().contains("Former Smoker"),
+          "text highlight should preserve original case: " + phraseFirst.getMatchedValues());
+
+      // Plain non-[pv] search returns valueCount but omits matchedValues
+      FolderServerNodeListResponse plain = rankService.search(owner, "Smoking", null, List.of("value-constraint"),
+          ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0,
+          "https://resource.metadatacenter.orgx/search", ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+      FolderServerSchemaArtifactExtract plainFirst = assertInstanceOf(FolderServerSchemaArtifactExtract.class,
+          plain.getResources().stream().filter(r -> r.getId().equals(compactVc)).findFirst().orElseThrow());
+      assertEquals(4, plainFirst.getValueCount());
+      assertNull(plainFirst.getMatchedValues());
+
+      // 3. Cardinality filters (exact and range) agree across search, searchDeep, and continuation
+      var exactFour = java.util.Optional.of(ValueCountFilter.exact(4));
+      assertEquals(Set.of(compactVc), Set.copyOf(hitIds(rankWorker.search(owner, "[pv]=\"Former Smoker\"",
+          List.of("value-constraint"), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+          List.of(), 10, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL, java.util.Optional.empty(),
+          List.of(), List.of(), exactFour))));
+      assertEquals(Set.of(compactVc), Set.copyOf(hitIds(rankWorker.searchDeep(owner, "[pv]=\"Former Smoker\"",
+          List.of("value-constraint"), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+          List.of(), 10, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL, java.util.Optional.empty(),
+          List.of(), List.of(), exactFour))));
+      assertEquals(Set.of(compactVc), Set.copyOf(hitIds(rankWorker.searchDeepPage(owner, "[pv]=\"Former Smoker\"",
+          List.of("value-constraint"), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+          List.of(), 10, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL, java.util.Optional.empty(),
+          List.of(), List.of(), exactFour).result())));
+
+      var bounded = java.util.Optional.of(new ValueCountFilter(2, 10));
+      assertEquals(Set.of(compactVc, compactField, prefVc, synVc), Set.copyOf(hitIds(rankWorker.search(owner, null,
+          List.of(), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+          List.of("name"), 10, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL, java.util.Optional.empty(),
+          List.of(), List.of(), bounded))));
+
+      // 4. Preferred label strictly outranks synonym match
+      SearchResponseResult synRanked = rankWorker.search(owner, "[pv]=MCDK", List.of("value-constraint"),
+          ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0,
+          ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+      assertEquals(List.of(prefVc, synVc), hitIds(synRanked));
+
+      // 5. Exact-case IRI outranks case-insensitive IRI fallback, and both match
+      SearchResponseResult iriRanked = rankWorker.search(owner, "[pv]=http://example.org/case#MCDK",
+          List.of("value-constraint"), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+          List.of(), 10, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
+      assertEquals(List.of(synVc, prefVc), hitIds(iriRanked));
+    } finally {
+      client.indices().delete(new DeleteIndexRequest(rankIndex), RequestOptions.DEFAULT);
+    }
+  }
+
+  private static IndexingDocumentDocument rankDoc(FolderServerSchemaArtifact node, PossibleValues values) {
+    node.setOwnedBy(OWNER);
+    IndexingDocumentDocument doc = new IndexingDocumentDocument(node.getId());
+    doc.setInfo(org.metadatacenter.model.folderserver.info.FolderServerNodeInfo.fromNode(node));
+    doc.setSummaryText(node.getName());
+    CedarNodeMaterializedPermissions perms = new CedarNodeMaterializedPermissions(node.getResourceId(), null);
+    perms.setUserRole(OWNER, ResourceRole.MANAGER);
+    doc.setMaterializedPermissions(perms);
+    doc.setMaterializedCategories(new CedarNodeMaterializedCategories(node.getId()));
+    doc.setPossibleValues(values);
+    return doc;
   }
 
   /**

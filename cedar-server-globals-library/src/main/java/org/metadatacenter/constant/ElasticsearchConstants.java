@@ -17,7 +17,12 @@ public final class ElasticsearchConstants {
   public static final String POSSIBLE_VALUES = "possibleValues";
   public static final String VALUE_LABELS = POSSIBLE_VALUES + "." + "valueLabels";
   public static final String VALUE_LABELS_KEYWORD = VALUE_LABELS + "." + "keyword";
+  public static final String VALUE_SYNONYMS = POSSIBLE_VALUES + "." + "valueSynonyms";
+  public static final String VALUE_SYNONYMS_KEYWORD = VALUE_SYNONYMS + "." + "keyword";
+  public static final String VALUE_CODES = POSSIBLE_VALUES + "." + "valueCodes";
   public static final String VALUE_CONCEPTS = POSSIBLE_VALUES + "." + "valueConcepts";
+  public static final String VALUE_CONCEPTS_NORMALIZED = VALUE_CONCEPTS + "." + "normalized";
+  public static final String VALUE_COUNT = POSSIBLE_VALUES + "." + "valueCount";
   public static final String USERS = "users";
   public static final String GROUPS = "groups";
   public static final String CATEGORIES = "categories";
