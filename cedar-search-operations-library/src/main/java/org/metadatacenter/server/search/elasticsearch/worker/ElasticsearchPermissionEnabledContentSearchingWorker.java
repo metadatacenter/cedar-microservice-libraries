@@ -36,6 +36,7 @@ import org.opensearch.client.RestHighLevelClient;
 import org.opensearch.common.lucene.search.function.CombineFunction;
 import org.opensearch.common.unit.TimeValue;
 import org.opensearch.index.query.BoolQueryBuilder;
+import org.opensearch.index.query.DisMaxQueryBuilder;
 import org.opensearch.index.query.Operator;
 import org.opensearch.index.query.QueryBuilder;
 import org.opensearch.index.query.QueryBuilders;
@@ -962,19 +963,19 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       return pattern;
     }
     String decoded = decodeUrls(value);
-    BoolQueryBuilder matches = QueryBuilders.boolQuery()
-        .should(QueryBuilders.termQuery(VALUE_LABELS_KEYWORD, decoded).boost(5.0f))
-        .should(QueryBuilders.termQuery(VALUE_CODES, decoded).boost(5.0f))
-        .should(QueryBuilders.termQuery(VALUE_CONCEPTS, decoded).boost(5.0f))
-        .should(QueryBuilders.termQuery(VALUE_CONCEPTS_NORMALIZED, decoded).boost(2.0f))
-        .should(QueryBuilders.termQuery(VALUE_SYNONYMS_KEYWORD, decoded).boost(1.0f));
+    DisMaxQueryBuilder matches = QueryBuilders.disMaxQuery()
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_LABELS_KEYWORD, decoded)).boost(5.0f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CODES, decoded)).boost(5.0f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CONCEPTS, decoded)).boost(5.0f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CONCEPTS_NORMALIZED, decoded)).boost(2.5f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_SYNONYMS_KEYWORD, decoded)).boost(1.5f));
     if (!value.equals(decoded)) {
       // Keep matching documents indexed before valueConcepts stopped percent-encoding web addresses.
-      matches.should(QueryBuilders.termQuery(VALUE_CONCEPTS, value).boost(5.0f));
+      matches.add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CONCEPTS, value)).boost(5.0f));
     }
     if (!whole) {
-      matches.should(QueryBuilders.matchPhraseQuery(VALUE_LABELS, decoded).boost(2.0f));
-      matches.should(QueryBuilders.matchPhraseQuery(VALUE_SYNONYMS, decoded).boost(0.5f));
+      matches.add(QueryBuilders.constantScoreQuery(QueryBuilders.matchPhraseQuery(VALUE_LABELS, decoded)).boost(2.0f));
+      matches.add(QueryBuilders.constantScoreQuery(QueryBuilders.matchPhraseQuery(VALUE_SYNONYMS, decoded)).boost(0.5f));
     }
     return matches;
   }
