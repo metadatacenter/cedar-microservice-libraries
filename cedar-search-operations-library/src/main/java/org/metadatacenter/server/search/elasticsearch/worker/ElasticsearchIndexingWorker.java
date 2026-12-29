@@ -107,7 +107,8 @@ public class ElasticsearchIndexingWorker {
       throws CedarProcessingException {
     try {
       IndexRequest request = new IndexRequest(indexName).id(documentId)
-          .source(JsonMapper.STRICT_MAPPER.writeValueAsString(json), XContentType.JSON);
+          .source(JsonMapper.STRICT_MAPPER.writeValueAsString(json), XContentType.JSON)
+          .setRefreshPolicy(org.opensearch.action.support.WriteRequest.RefreshPolicy.IMMEDIATE);
       if (before.exists()) request.setIfSeqNo(before.seqNo()).setIfPrimaryTerm(before.primaryTerm());
       else request.create(true);
       IndexResponse response = client.index(request, RequestOptions.DEFAULT);
@@ -188,7 +189,8 @@ public class ElasticsearchIndexingWorker {
     try {
       long removedCount = 0;
 
-      DeleteRequest byIdRequest = new DeleteRequest(indexName, cedarId);
+      DeleteRequest byIdRequest = new DeleteRequest(indexName, cedarId)
+          .setRefreshPolicy(org.opensearch.action.support.WriteRequest.RefreshPolicy.IMMEDIATE);
       DeleteResponse byIdResponse = client.delete(byIdRequest, RequestOptions.DEFAULT);
       if (byIdResponse.status() == RestStatus.OK) {
         removedCount++;

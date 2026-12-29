@@ -357,4 +357,27 @@ class ElasticsearchIndexingWorkerTest {
     assertEquals(0, sent.getValue().retryOnConflict(), "a retry would write the same outdated facts");
   }
 
+  @Test
+  void singleDocumentReplacementAndRemovalAreSearchableBeforeAcknowledged() throws Exception {
+    var indexResponse = mock(IndexResponse.class);
+    when(indexResponse.status()).thenReturn(RestStatus.OK);
+    when(client.index(any(IndexRequest.class), any(RequestOptions.class))).thenReturn(indexResponse);
+    assertTrue(worker.replaceIfUnchanged(JsonMapper.STRICT_MAPPER.createObjectNode(), "resource", INDEXED));
+    var indexed = ArgumentCaptor.forClass(IndexRequest.class);
+    verify(client).index(indexed.capture(), any(RequestOptions.class));
+    assertEquals(org.opensearch.action.support.WriteRequest.RefreshPolicy.IMMEDIATE, indexed.getValue().getRefreshPolicy());
+
+    var deleteResponse = mock(DeleteResponse.class);
+    when(deleteResponse.status()).thenReturn(RestStatus.OK);
+    when(client.delete(any(DeleteRequest.class), any(RequestOptions.class))).thenReturn(deleteResponse);
+    var countResponse = mock(CountResponse.class);
+    when(countResponse.getFailedShards()).thenReturn(0);
+    when(countResponse.getCount()).thenReturn(0L);
+    when(client.count(any(CountRequest.class), any(RequestOptions.class))).thenReturn(countResponse);
+    assertEquals(1L, worker.removeAllFromIndex(CedarUntypedFilesystemResourceId.build("resource")));
+    var deleted = ArgumentCaptor.forClass(DeleteRequest.class);
+    verify(client).delete(deleted.capture(), any(RequestOptions.class));
+    assertEquals(org.opensearch.action.support.WriteRequest.RefreshPolicy.IMMEDIATE, deleted.getValue().getRefreshPolicy());
+  }
+
 }
