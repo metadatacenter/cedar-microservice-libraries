@@ -1,5 +1,6 @@
 package org.metadatacenter.model.folderserver.extract;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.metadatacenter.id.CedarSchemaArtifactId;
@@ -10,13 +11,45 @@ import org.metadatacenter.model.folderserver.datagroup.ResourceWithVersionData;
 import org.metadatacenter.model.folderserver.datagroup.VersionDataGroup;
 import org.metadatacenter.server.security.model.NodeWithPublicationStatus;
 
+import java.util.List;
+
 public class FolderServerSchemaArtifactExtract extends FolderServerArtifactExtract implements NodeWithPublicationStatus, ResourceWithVersionData {
 
   protected VersionDataGroup versionData;
 
+  /**
+   * Exact count of distinct admitted answers recorded in the search index for a value constraint or field, or null
+   * when unindexed, non-coded or exceeding the expansion cap.
+   */
+  private @Nullable Integer valueCount;
+
+  /**
+   * Up to a few answer labels, codes, synonyms or identifiers from this artifact that matched a {@code [pv]} search
+   * query. Omitted when empty or when the query does not search answers.
+   */
+  private @Nullable List<String> matchedValues;
+
   public FolderServerSchemaArtifactExtract(CedarResourceType resourceType) {
     super(resourceType);
     versionData = new VersionDataGroup();
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable Integer getValueCount() {
+    return valueCount;
+  }
+
+  public void setValueCount(@Nullable Integer valueCount) {
+    this.valueCount = valueCount;
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  public @Nullable List<String> getMatchedValues() {
+    return matchedValues;
+  }
+
+  public void setMatchedValues(@Nullable List<String> matchedValues) {
+    this.matchedValues = matchedValues;
   }
 
   @Override

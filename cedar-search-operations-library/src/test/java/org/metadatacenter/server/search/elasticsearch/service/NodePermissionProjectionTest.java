@@ -42,11 +42,10 @@ class NodePermissionProjectionTest {
   void projectionUpdatesOnlyGraphFieldsAndExplicitlyClearsAbsentValues() throws Exception {
     var document = JsonMapper.STRICT_MAPPER.readValue("""
         {"cid":"resource-1", "summaryText":"name", "infoFields":[{"fieldName":"retained content"}],
-         "possibleValues":{"valueLabels":["retained value"]}, "computedEverybodyPermission":null}
+         "computedEverybodyPermission":null}
         """, IndexingDocumentDocument.class);
     var patch = NodeIndexingService.permissionProjectionFields(document);
     assertFalse(patch.has("infoFields"), "permission work must not overwrite indexed artifact content");
-    assertFalse(patch.has("possibleValues"));
     assertTrue(patch.has("computedEverybodyPermission"));
     assertTrue(patch.get("computedEverybodyPermission").isNull(), "revocation must clear a previous value");
     assertEquals("name", patch.get("summaryText").asText());

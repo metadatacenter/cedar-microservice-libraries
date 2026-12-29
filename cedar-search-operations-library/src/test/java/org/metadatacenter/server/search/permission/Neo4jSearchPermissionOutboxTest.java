@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.metadatacenter.server.queue.util.PermissionQueueService;
 import org.metadatacenter.server.search.SearchPermissionQueueEvent;
 import org.metadatacenter.server.search.SearchPermissionQueueEventType;
 import org.neo4j.configuration.GraphDatabaseInternalSettings;
@@ -18,9 +19,13 @@ import org.neo4j.harness.Neo4jBuilders;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -99,6 +104,36 @@ class Neo4jSearchPermissionOutboxTest {
       assertEquals(1, pending.size(), "only the committed change's event is recorded");
       assertEquals(folder.getId(), pending.get(0).event().getId());
       assertEquals(SearchPermissionQueueEventType.FOLDER_PERMISSION_CHANGED, pending.get(0).event().getEventType());
+    }
+  }
+
+  /**
+   * The relay is woken when the change commits. Woken any earlier it would read the outbox before the event is
+   * there, and the change would reach search a full interval late.
+   */
+  @Test
+  void aChangesEventIsDeliveredAsSoonAsTheChangeCommits() throws Exception {
+    var queue = mock(PermissionQueueService.class);
+    var delivered = new LinkedBlockingQueue<String>();
+    when(queue.enqueueEvent(any())).thenAnswer(call -> delivered.add(call.<SearchPermissionQueueEvent>getArgument(0).getId()));
+    try (var driver = GraphDatabase.driver(neo4j.boltURI(), AuthTokens.none());
+         var service = new SearchPermissionEnqueueService(queue, new Neo4jSearchPermissionOutbox(driver));
+         var session = driver.session()) {
+      service.start();
+      service.resourceMoved("before");
+      assertEquals("before", delivered.poll(20, TimeUnit.SECONDS), "the relay has started");
+
+      var folder = org.metadatacenter.id.CedarFolderId.build("https://repo.metadatacenter.orgx/folders/shared");
+      var event = service.permissionsChangedEvent(folder, true);
+      session.writeTransaction(tx -> {
+        event.writeIn(tx);
+        // Longer than the relay needs to look, find nothing and begin its five-second wait.
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(700));
+        return null;
+      });
+      event.afterCommit();
+
+      assertEquals(folder.getId(), delivered.poll(2, TimeUnit.SECONDS), "the committed change is delivered at once");
     }
   }
 

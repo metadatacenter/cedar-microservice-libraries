@@ -3,6 +3,7 @@ package org.metadatacenter.server.neo4j.proxy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.metadatacenter.config.CedarConfig;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,10 +48,20 @@ class Neo4JPathUtilTest {
     assertEquals("/Users/Test User 1", paths.getChildPath("/Users", "Test User 1"));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"Team's folder-1.v2_x", "Café Study", "Phase 2: Dosing", "R&D (2026)", "Team’s notes",
+      "Gyakorlás", "数据", "हिन्दी", "Results 🧪", "a\\b*c?", "100% + 1"})
+  void aFolderNameHoldsTheLettersAndPunctuationOfAnyScript(String name) {
+    assertNull(paths.refusedCharacter(name));
+  }
+
   @Test
-  void aFolderNameKeepsLettersDigitsAndSafePunctuationAndReplacesTheRest() {
-    assertEquals("Team's folder-1.v2_x", paths.sanitizeName("Team's folder-1.v2_x"));
-    assertEquals("a_b_c_d", paths.sanitizeName("a/b:c*d"));
+  void aFolderNameCannotHoldTheSeparatorOrACharacterThatCannotBeRead() {
+    assertEquals("/", paths.refusedCharacter("a/b"));
+    assertEquals("\t", paths.refusedCharacter("a\tb/c"));
+    assertEquals("\n", paths.refusedCharacter("a\nb"));
+    assertEquals("\u2028", paths.refusedCharacter("a\u2028b"));
+    assertEquals("\ud83e", paths.refusedCharacter("a\ud83e"));
   }
 
   @ParameterizedTest

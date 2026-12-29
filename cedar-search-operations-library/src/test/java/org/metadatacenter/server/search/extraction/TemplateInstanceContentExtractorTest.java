@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -17,9 +18,11 @@ import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.InfoField;
+import org.metadatacenter.search.PossibleValues;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -32,6 +35,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@Tag("integration")
 class TemplateInstanceContentExtractorTest {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -443,49 +447,228 @@ class TemplateInstanceContentExtractorTest {
 
   @ParameterizedTest
   @EnumSource(value = CedarResourceType.class, mode = EnumSource.Mode.EXCLUDE,
-      names = {"INSTANCE", "TEMPLATE", "ELEMENT", "FIELD"})
+      names = {"TEMPLATE", "ELEMENT", "FIELD"})
   void rejectsResourceTypesThatCannotSupplySearchFields(CedarResourceType type) {
     FileSystemResource resource = resource(type, "resource-1");
 
     CedarProcessingException error = assertThrows(CedarProcessingException.class,
-        () -> extractor.generateInfoFields(resource, requestContext, false));
+        () -> extractor.generateSchemaContent(resource, requestContext, false));
 
-    assertEquals("The artifact must be an Instance, a Template, an Element, or a Field, but it is a " + type.name(),
+    assertEquals("The artifact must be a Template, an Element, or a Field, but it is a " + type.name(),
         error.getMessage());
   }
 
-  @ParameterizedTest
-  @EnumSource(value = CedarResourceType.class, mode = EnumSource.Mode.EXCLUDE, names = "FIELD")
-  void valueSetExtractionRejectsEveryNonFieldResourceType(CedarResourceType type) {
-    FileSystemResource resource = resource(type, "resource-1");
-
-    CedarProcessingException error = assertThrows(CedarProcessingException.class,
-        () -> extractor.generateValueSetsURIs(resource, requestContext));
-
-    assertEquals("The artifact must be a Template Field, but it is a " + type.name(), error.getMessage());
-  }
-
+  /** A field's value sets add nothing to what search reads from it, and the schema is read once. */
   @Test
-  void fieldNamesAndValueSetsComeFromOneReadOfTheSameSchema() throws Exception {
+  void aStandaloneFieldIsIndexedByItsNamesFromOneRead() throws Exception {
     ObjectNode standalone = field("field-1", "Field", "Preferred field", false, "https://example.org/vs/one");
     when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
         .thenReturn(Optional.of(standalone));
-    var content = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext);
-    assertEquals("Field", content.infoFields().get(0).getFieldName());
-    assertEquals("Preferred field", content.infoFields().get(0).getFieldPrefLabel());
-    assertEquals(List.of("https://example.org/vs/one"), content.valueSetURIs());
+
+    var content = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext, false);
+    List<InfoField> output = content.infoFields();
+
+    assertNull(content.answers());
+    assertEquals(1, output.size());
+    assertEquals("Field", output.get(0).getFieldName());
+    assertEquals("Preferred field", output.get(0).getFieldPrefLabel());
     verify(extractionUtils, times(1)).getArtifactById("field-1", CedarResourceType.FIELD, requestContext);
   }
 
+  /** A live write still indexes a value constraint whose definition is absent or is another artifact, without its rules. */
   @Test
-  void extractsValueSetsFromStandaloneField() throws Exception {
-    ObjectNode standalone = field("field-1", "Field", null, false,
-        "https://example.org/vs/one", "https://example.org/vs/two");
-    when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext)).thenReturn(Optional.of(standalone));
+  void aLiveWriteRecordsNothingOfAMissingOrOtherDefinition() throws Exception {
+    String id = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000002";
+    when(extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.empty())
+        .thenReturn(Optional.of(MAPPER.readTree("""
+            {"@id": "https://repo.metadatacenter.org/value-constraints/other",
+             "@type": "https://schema.metadatacenter.org/core/ValueConstraint",
+             "_valueConstraints": {"datatype": "iri", "values": [{"type": "class", "termLabel": "Hidden"}]}}""")));
 
-    List<String> output = extractor.generateValueSetsURIs(resource(CedarResourceType.FIELD, "field-1"), requestContext);
+    for (int read = 0; read < 2; read++) {
+      assertEquals(new TemplateInstanceContentExtractor.StoredConstraint(null, null),
+          extractor.storedConstraint(id, requestContext, false));
+    }
+  }
 
-    assertEquals(List.of("https://example.org/vs/one", "https://example.org/vs/two"), output);
+  /** A field records the answers its own document lists. A template records none, even when it carries constraints. */
+  @Test
+  void onlyAStandaloneFieldRecordsTheAnswersItLists() throws Exception {
+    ObjectNode listing = field("field-1", "Smoking", null, false);
+    ((ObjectNode) listing.get("_valueConstraints")).putArray("literals").addObject().put("label", "Former Smoker");
+    ObjectNode template = templateWith("smoking", listing);
+    template.set("_valueConstraints", listing.get("_valueConstraints").deepCopy());
+    when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
+        .thenReturn(Optional.of(listing));
+    when(extractionUtils.getArtifactById(TEMPLATE_ID, CedarResourceType.TEMPLATE, requestContext))
+        .thenReturn(Optional.of(template));
+
+    var field = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext, false);
+    var templateContent = extractor.generateSchemaContent(resource(CedarResourceType.TEMPLATE, TEMPLATE_ID),
+        requestContext, false);
+
+    assertEquals(new PossibleValues(Set.of("Former Smoker"), Set.of(), Set.of(), Set.of(), 1), field.answers());
+    assertEquals(List.of("Smoking"), field.infoFields().stream().map(InfoField::getFieldName).toList());
+    assertNull(templateContent.answers());
+    assertEquals(List.of("Smoking"), templateContent.infoFields().stream().map(InfoField::getFieldName).toList());
+  }
+
+  /** The datatype and the answers come from one read. A live write that cannot read the definition records neither. */
+  @Test
+  void aStoredConstraintGivesItsDatatypeAndListedAnswers() throws Exception {
+    String id = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+    var definition = MAPPER.readTree("""
+        {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/ValueConstraint",
+         "_valueConstraints": {"datatype": "iri", "values": [
+           {"type": "class", "sourceAcronym": "NCIT", "termIri": "https://example.org/former", "termType": "class",
+            "termLabel": "Former Smoker"}]}}
+        """.formatted(id));
+    when(extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.of(definition))
+        .thenThrow(new CedarProcessingException("artifact store offline"));
+
+    assertEquals(new TemplateInstanceContentExtractor.StoredConstraint("iri",
+        new PossibleValues(Set.of("Former Smoker"), Set.of("https://example.org/former"),
+            Set.of("former", "NCIT:former"), Set.of(), 1)),
+        extractor.storedConstraint(id, requestContext, false));
+    assertEquals(new TemplateInstanceContentExtractor.StoredConstraint(null, null),
+        extractor.storedConstraint(id, requestContext, false));
+  }
+
+  @Test
+  void expandsIntensionalOntologyAndReferenceRulesWithSynonymsAndCachesOnRebuild() throws Exception {
+    String parentId = "https://repo.metadatacenter.org/value-constraints/parent";
+    String refId = "https://repo.metadatacenter.org/value-constraints/child";
+    var parentDef = MAPPER.readTree("""
+        {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/ValueConstraint", "pav:version": "1.0.0",
+         "_valueConstraints": {"datatype": "iri", "values": [
+           {"type": "reference", "id": "%s", "version": "1.0.0"}]}}
+        """.formatted(parentId, refId));
+    var childDef = MAPPER.readTree("""
+        {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/ValueConstraint", "pav:version": "1.0.0",
+         "_valueConstraints": {"datatype": "iri", "values": [
+           {"type": "ontology", "sourceAcronym": "FHIR-GENDER"}]}}
+        """.formatted(refId));
+    when(extractionUtils.getArtifactById(parentId, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.of(parentDef));
+    when(extractionUtils.getArtifactById(refId, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.of(childDef));
+
+    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    TerminologyExpansionClient expander = TerminologyExpansionClient.custom(rules -> {
+      calls.incrementAndGet();
+      // Reference must carry its resolved rules before reaching the terminology server.
+      assertEquals("FHIR-GENDER", rules.at("/values/0/resolved/values/0/sourceAcronym").asText());
+      return new TerminologyExpansionClient.ExpansionResult(
+          TerminologyExpansionClient.Status.COMPLETE, 2, List.of(
+              new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/male", "male", "Male", "FHIR-GENDER", List.of("M")),
+              new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/female", "female", "Female", "FHIR-GENDER", List.of("F"))));
+    });
+    var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils, expander);
+
+    var first = expandingExtractor.storedConstraint(parentId, requestContext, true);
+    var second = expandingExtractor.storedConstraint(parentId, requestContext, true);
+    assertEquals(1, calls.get(), "rebuild caches identical resolved expansions");
+    assertEquals(first, second);
+    PossibleValues answers = first.answers();
+    assertTrue(answers != null && answers.valueCount() != null && answers.valueCount() == 2);
+    assertEquals(Set.of("Male", "Female"), answers.valueLabels());
+    assertEquals(Set.of("male", "female"), answers.valueCodes());
+    assertEquals(Set.of("M", "F"), answers.valueSynonyms());
+
+    expandingExtractor.clearNodesCache();
+    expandingExtractor.storedConstraint(parentId, requestContext, true);
+    assertEquals(2, calls.get());
+  }
+
+  @Test
+  void overCapBranchFallsBackToRootWithoutCountAndPureLocalNeverCallsTerminology() throws Exception {
+    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    TerminologyExpansionClient expander = TerminologyExpansionClient.custom(rules -> {
+      calls.incrementAndGet();
+      return TerminologyExpansionClient.ExpansionResult.OVER_CAP;
+    });
+    var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils, expander);
+
+    JsonNode pureLocal = MAPPER.readTree("""
+        {"datatype": "iri", "values": [
+          {"type": "class", "sourceAcronym": "LOCAL",
+           "termIri": "https://terminology.metadatacenter.org/local/cadsr-cde-1/codes/Yes",
+           "termLabel": "Yes"}]}""");
+    PossibleValues localValues = expandingExtractor.extractPossibleValues(pureLocal, requestContext, false);
+    assertEquals(0, calls.get(), "pure LOCAL lists skip terminology HTTP calls");
+    assertEquals(1, localValues.valueCount());
+
+    JsonNode largeBranch = MAPPER.readTree("""
+        {"datatype": "iri", "values": [
+          {"type": "branch", "sourceAcronym": "HP",
+           "termBaseIri": "http://purl.obolibrary.org/obo/HP_0000001",
+           "termBaseLabel": "All"}]}""");
+    PossibleValues fallback = expandingExtractor.extractPossibleValues(largeBranch, requestContext, false);
+    assertEquals(1, calls.get());
+    assertNull(fallback.valueCount(), "over-cap branch must not report an artificial valueCount");
+    assertEquals(Set.of("All"), fallback.valueLabels());
+    assertEquals(Set.of("HP_0000001", "HP:0000001"), fallback.valueCodes());
+  }
+
+  @Test
+  void terminologyExpansionClientPaginatesAndStopsImmediatelyWhenOverCap() throws Exception {
+    java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+    var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/value-constraints/expand", exchange -> {
+      int n = requests.incrementAndGet();
+      JsonNode req = MAPPER.readTree(exchange.getRequestBody());
+      assertTrue(req.path("includeSynonyms").asBoolean());
+      String payload;
+      if (req.path("valueConstraints").path("values").get(0).path("sourceAcronym").asText().equals("HUGE")) {
+        payload = "{\"status\":\"complete\",\"total\":5000,\"totalCapped\":false,\"offset\":0,\"limit\":200,\"members\":[]}";
+      } else if (req.path("offset").asInt() == 0) {
+        payload = """
+            {"status":"complete","total":201,"totalCapped":false,"offset":0,"limit":200,
+             "members":[{"iri":"http://example.org/a","code":"A","display":"Alpha","sourceAcronym":"TEST","synonyms":["A1"]}]}""";
+      } else {
+        payload = """
+            {"status":"complete","total":201,"totalCapped":false,"offset":200,"limit":200,
+             "members":[{"iri":"http://example.org/b","code":"B","display":"Beta","sourceAcronym":"TEST"}]}""";
+      }
+      byte[] bytes = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().set("Content-Type", "application/json");
+      exchange.sendResponseHeaders(200, bytes.length);
+      exchange.getResponseBody().write(bytes);
+      exchange.close();
+    });
+    server.start();
+    try {
+      String base = "http://127.0.0.1:" + server.getAddress().getPort();
+      TerminologyExpansionClient client = TerminologyExpansionClient.forBaseUrl(base, 1_000);
+
+      ObjectNode small = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"SMALL\"}]}");
+      var expanded = client.expand(small);
+      assertEquals(TerminologyExpansionClient.Status.COMPLETE, expanded.status());
+      assertEquals(201, expanded.total());
+      assertEquals(2, expanded.terms().size());
+      assertEquals(List.of("A1"), expanded.terms().get(0).synonyms());
+      assertEquals(2, requests.get());
+
+      requests.set(0);
+      ObjectNode huge = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"HUGE\"}]}");
+      assertEquals(TerminologyExpansionClient.Status.OVER_CAP, client.expand(huge).status());
+      assertEquals(1, requests.get(), "over-cap expansion stops after page 1");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "  ", "http://${CEDAR_TERMINOLOGY_SERVER_HOST}:0/", "http://127.0.0.1:0/", "not a uri"})
+  void terminologyExpansionClientDisablesGracefullyForUnconfiguredBaseUrls(String base) throws Exception {
+    org.metadatacenter.config.CedarConfig config = mock(org.metadatacenter.config.CedarConfig.class,
+        org.mockito.Mockito.RETURNS_DEEP_STUBS);
+    when(config.getServers().getTerminology().getBase()).thenReturn(base);
+    TerminologyExpansionClient client = TerminologyExpansionClient.forConfig(config);
+    ObjectNode rules = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"HP\"}]}");
+    assertEquals(TerminologyExpansionClient.Status.UNAVAILABLE, client.expand(rules).status());
   }
 
   /**
@@ -500,10 +683,8 @@ class TemplateInstanceContentExtractorTest {
     when(extractionUtils.getArtifactById(TEMPLATE_ID, CedarResourceType.TEMPLATE, requestContext))
         .thenReturn(Optional.empty());
 
-    List<InfoField> output = extractor.generateInfoFields(
-        resource(CedarResourceType.TEMPLATE, TEMPLATE_ID), requestContext, false);
-
-    assertEquals(List.of(), output);
+    assertEquals(new TemplateInstanceContentExtractor.SchemaContent(List.of(), null), extractor.generateSchemaContent(
+        resource(CedarResourceType.TEMPLATE, TEMPLATE_ID), requestContext, false));
   }
 
   @Test
@@ -528,12 +709,12 @@ class TemplateInstanceContentExtractorTest {
   }
 
   @Test
-  void aFieldAbsentFromTheArtifactServerContributesNoValueSets() throws Exception {
+  void aFieldAbsentFromTheArtifactServerIsIndexedWithoutItsContent() throws Exception {
     when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
         .thenReturn(Optional.empty());
 
-    assertEquals(List.of(),
-        extractor.generateValueSetsURIs(resource(CedarResourceType.FIELD, "field-1"), requestContext));
+    assertEquals(new TemplateInstanceContentExtractor.SchemaContent(List.of(), null), extractor.generateSchemaContent(
+        resource(CedarResourceType.FIELD, "field-1"), requestContext, false));
   }
 
   @Test
@@ -549,14 +730,14 @@ class TemplateInstanceContentExtractorTest {
         .thenThrow(outage)
         .thenReturn(Optional.of(definition));
 
-    assertThrows(ArtifactContentMissingException.class, () -> extractor.verifyStoredConstraint(id, requestContext));
+    assertThrows(ArtifactContentMissingException.class, () -> extractor.storedConstraint(id, requestContext, true));
     for (int i = 0; i < 2; i++) {
       var mismatch = assertThrows(CedarProcessingException.class,
-          () -> extractor.verifyStoredConstraint(id, requestContext));
+          () -> extractor.storedConstraint(id, requestContext, true));
       assertEquals(CedarProcessingException.class, mismatch.getClass());
     }
-    assertEquals(outage, assertThrows(CedarProcessingException.class, () -> extractor.verifyStoredConstraint(id, requestContext)));
-    extractor.verifyStoredConstraint(id, requestContext);
+    assertEquals(outage, assertThrows(CedarProcessingException.class, () -> extractor.storedConstraint(id, requestContext, true)));
+    extractor.storedConstraint(id, requestContext, true);
   }
 
   /**
@@ -569,7 +750,13 @@ class TemplateInstanceContentExtractorTest {
     when(extractionUtils.getArtifactById("artifact-1", type, requestContext)).thenReturn(Optional.empty());
 
     ArtifactContentMissingException error = assertThrows(ArtifactContentMissingException.class,
-        () -> extractor.generateInfoFields(resource(type, "artifact-1"), requestContext, true));
+        () -> {
+          if (type == CedarResourceType.INSTANCE) {
+            extractor.generateInstanceContent(resource(type, "artifact-1"), requestContext, true);
+          } else {
+            extractor.generateSchemaContent(resource(type, "artifact-1"), requestContext, true);
+          }
+        });
 
     assertEquals("artifact-1", error.getArtifactId());
   }
@@ -588,7 +775,8 @@ class TemplateInstanceContentExtractorTest {
   }
 
   private List<InfoField> generateInstanceFields(boolean regeneration) throws CedarProcessingException {
-    return extractor.generateInfoFields(resource(CedarResourceType.INSTANCE, INSTANCE_ID), requestContext, regeneration);
+    return extractor.generateInstanceContent(resource(CedarResourceType.INSTANCE, INSTANCE_ID), requestContext,
+        regeneration).infoFields();
   }
 
   private void stubArtifacts(ObjectNode template, ObjectNode instance) throws CedarProcessingException {

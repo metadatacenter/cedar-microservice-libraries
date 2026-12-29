@@ -66,13 +66,17 @@ public class CypherQueryBuilderFilesystemResource extends AbstractCypherQueryBui
         " RETURN path";
   }
 
+  /**
+   * Written from the parent up to the root. The planner starts the walk at the end written first, and a walk
+   * from the root down reads the whole tree for every item.
+   */
   public static String getParentFolderIds() {
     return """
         UNWIND {<PH.ID_LIST>} AS id
         MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
         MATCH (parent:<LABEL.FOLDER>)-[:<REL.CONTAINS>]->(resource)
         WHERE EXISTS {
-          MATCH (root:<LABEL.FOLDER> {<PROP.NAME>:{<PH.NAME>}})-[:<REL.CONTAINS>*0..]->(parent)
+          MATCH (parent)<-[:<REL.CONTAINS>*0..]-(root:<LABEL.FOLDER> {<PROP.NAME>:{<PH.NAME>}})
         }
         RETURN id, parent.<PROP.ID> AS parentId
         """;

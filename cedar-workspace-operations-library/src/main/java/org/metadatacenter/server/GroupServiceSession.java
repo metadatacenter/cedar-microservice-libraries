@@ -9,6 +9,7 @@ import org.metadatacenter.server.security.model.auth.CedarGroupUsersRequest;
 
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public interface GroupServiceSession {
 
@@ -73,6 +74,23 @@ public interface GroupServiceSession {
 
   /** Returns only this session's caller's relationships, or null if the group does not exist. */
   GroupCallerMembership findCallerMembership(CedarGroupId groupId);
+
+  /** The groups this session's caller belongs to or administers, ordered by identifier. */
+  List<CallerGroup> findCallerGroups();
+
+  /**
+   * The names of the group's administrators, or null when this session's caller may not see them. A
+   * member may, and so may whoever administers the group or every group. Everyone belongs to the
+   * built-in group, so belonging to that one is not enough.
+   */
+  @Nullable List<GroupAdministrator> findGroupAdministrators(CedarGroupId groupId);
+
+  /**
+   * Ends this session's caller's membership of the group, and nobody else's. The membership's
+   * revision advances, so a replacement prepared from the earlier roster is refused and can not put
+   * the caller back.
+   */
+  GroupDeparture leaveGroup(CedarGroupId groupId);
 
   long getGroupCount();
 }

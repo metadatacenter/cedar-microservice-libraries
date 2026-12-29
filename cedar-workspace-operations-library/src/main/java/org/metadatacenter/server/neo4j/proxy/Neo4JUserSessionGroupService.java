@@ -7,9 +7,12 @@ import org.metadatacenter.id.CedarGroupId;
 import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FolderServerGroup;
+import org.metadatacenter.server.CallerGroup;
 import org.metadatacenter.server.GroupAdministrationRefusedException;
 import org.metadatacenter.server.GroupServiceSession;
+import org.metadatacenter.server.GroupAdministrator;
 import org.metadatacenter.server.GroupCallerMembership;
+import org.metadatacenter.server.GroupDeparture;
 import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedGroupUsers;
@@ -198,5 +201,35 @@ public class Neo4JUserSessionGroupService extends AbstractNeo4JUserSession imple
   @Override
   public GroupCallerMembership findCallerMembership(CedarGroupId groupId) {
     return proxies.group().findCallerMembership(groupId, cu.getResourceId());
+  }
+
+  @Override
+  public List<CallerGroup> findCallerGroups() {
+    return proxies.group().findCallerGroups(cu.getResourceId());
+  }
+
+  @Override
+  public @Nullable List<GroupAdministrator> findGroupAdministrators(CedarGroupId groupId) {
+    FolderServerGroup group = findGroupById(groupId);
+    if (group == null) {
+      return null;
+    }
+    GroupCallerMembership caller = findCallerMembership(groupId);
+    boolean belongs = caller != null && caller.member() && group.getSpecialGroup() == null;
+    if (!belongs && !userCanAdministerGroup(groupId)) {
+      return null;
+    }
+    return proxies.group().findGroupAdministrators(groupId);
+  }
+
+  @Override
+  public GroupDeparture leaveGroup(CedarGroupId groupId) {
+    FolderServerGroup group = findGroupById(groupId);
+    if (group == null) {
+      return GroupDeparture.NO_SUCH_GROUP;
+    }
+    return group.getSpecialGroup() == null
+        ? proxies.group().leaveGroup(groupId, cu.getResourceId())
+        : GroupDeparture.BUILT_IN;
   }
 }

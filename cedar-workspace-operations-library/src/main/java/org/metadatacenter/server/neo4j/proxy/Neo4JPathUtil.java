@@ -11,8 +11,11 @@ import org.jspecify.annotations.Nullable;
 public class Neo4JPathUtil implements PathUtil {
 
   private static final String SEPARATOR = "/";
-  private static final String FOLDER_NAME_SANITIZER_REGEX = "[^a-zA-Z0-9.\\-_' ]";
-  private static final Pattern FOLDER_NAME_SANITIZER_PATTERN = Pattern.compile(FOLDER_NAME_SANITIZER_REGEX);
+  /**
+   * What a folder name cannot hold. A path is built from names, so a name cannot hold the separator. Control
+   * characters, line and paragraph separators and broken surrogates cannot be read or typed again.
+   */
+  private static final Pattern REFUSED_IN_FOLDER_NAME = Pattern.compile("[/\\p{Cc}\\p{Cs}\\p{Zl}\\p{Zp}]");
 
   private final String rootPath;
 
@@ -60,9 +63,9 @@ public class Neo4JPathUtil implements PathUtil {
   }
 
   @Override
-  public String sanitizeName(String name) {
-    Matcher matcher = FOLDER_NAME_SANITIZER_PATTERN.matcher(name);
-    return matcher.replaceAll("_");
+  public @Nullable String refusedCharacter(String name) {
+    Matcher refused = REFUSED_IN_FOLDER_NAME.matcher(name);
+    return refused.find() ? refused.group() : null;
   }
 
   @Override

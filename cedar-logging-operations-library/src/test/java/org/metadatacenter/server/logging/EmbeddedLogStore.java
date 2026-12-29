@@ -38,6 +38,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
@@ -157,12 +158,37 @@ final class EmbeddedLogStore {
    * had left saw {@code MAX(id)} return nothing, so the prune range it computed ended at id 1.
    */
   void clear() {
-    inTransaction(session -> {
-      for (String table : TABLES) {
-        session.createNativeMutationQuery("TRUNCATE TABLE " + table).executeUpdate();
+    TABLES.forEach(this::truncate);
+  }
+
+  private static final int TRUNCATE_ATTEMPTS = 10;
+  private static final int LOCK_WAIT_TIMEOUT = 1205;
+
+  /**
+   * MariaDB 11.4.5 gives up on a TRUNCATE after 0.7 seconds, whatever the configured lock wait, when a background
+   * purge still refers to the table. It reports a lock wait timeout and leaves the table as it was, so the statement
+   * can be repeated.
+   */
+  private void truncate(String table) {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        execute("TRUNCATE TABLE " + table);
+        return;
+      } catch (RuntimeException e) {
+        if (attempt == TRUNCATE_ATTEMPTS || !isLockWaitTimeout(e)) {
+          throw e;
+        }
       }
-      return null;
-    });
+    }
+  }
+
+  private static boolean isLockWaitTimeout(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SQLException sql && sql.getErrorCode() == LOCK_WAIT_TIMEOUT) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Runs the work in a session bound the way {@code @UnitOfWork} binds one, and commits it. */

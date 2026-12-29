@@ -17,11 +17,20 @@ public final class ElasticsearchConstants {
   public static final String POSSIBLE_VALUES = "possibleValues";
   public static final String VALUE_LABELS = POSSIBLE_VALUES + "." + "valueLabels";
   public static final String VALUE_LABELS_KEYWORD = VALUE_LABELS + "." + "keyword";
+  public static final String VALUE_SYNONYMS = POSSIBLE_VALUES + "." + "valueSynonyms";
+  public static final String VALUE_SYNONYMS_KEYWORD = VALUE_SYNONYMS + "." + "keyword";
+  public static final String VALUE_CODES = POSSIBLE_VALUES + "." + "valueCodes";
   public static final String VALUE_CONCEPTS = POSSIBLE_VALUES + "." + "valueConcepts";
+  public static final String VALUE_CONCEPTS_NORMALIZED = VALUE_CONCEPTS + "." + "normalized";
+  public static final String VALUE_COUNT = POSSIBLE_VALUES + "." + "valueCount";
   public static final String USERS = "users";
   public static final String GROUPS = "groups";
   public static final String CATEGORIES = "categories";
   public static final String INFO_SCHEMA_NAME = ES_INFO_PREFIX + ModelNodeNames.SCHEMA_ORG_NAME;
+  /** The words of a name, without case or accents. */
+  public static final String INFO_SCHEMA_NAME_WORDS = INFO_SCHEMA_NAME + ".raw";
+  /** A whole name, without case or accents, which lists sort by. */
+  public static final String INFO_SCHEMA_NAME_SORT = INFO_SCHEMA_NAME + ".sort";
   public static final String RESOURCE_TYPE = ES_INFO_PREFIX + "resourceType";
   public static final String INFO_IS_LATEST_VERSION = ES_INFO_PREFIX + "isLatestVersion";
   public static final String INFO_IS_LATEST_PUBLISHED_VERSION = ES_INFO_PREFIX + "isLatestPublishedVersion";
@@ -47,10 +56,6 @@ public final class ElasticsearchConstants {
   public static final String TEMPLATE_ID = "templateId";
   public static final String ANY_STRING = "_any_";
   public static final String FIELD_NAME_VALUE_SEPARATOR = ":";
-  public static final String POSSIBLE_VALUES_PREFIX = "[pv]";
-  public static final String POSSIBLE_VALUES_EXACT_MATCH_PREFIX = "[pv]=";
-  public static final String POSSIBLE_VALUES_PREFIX_ENCODED = "_pv_";
-  public static final String POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED = "_pv_exact_";
 
 
 }

@@ -2,6 +2,7 @@ package org.metadatacenter.server.search.extraction;
 
 import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
@@ -9,9 +10,11 @@ import org.metadatacenter.model.ModelNodeNames;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.InfoField;
+import org.metadatacenter.search.PossibleValues;
 import org.metadatacenter.search.IndexedDocumentDocument.BooleanAnswer;
 import org.metadatacenter.server.search.extraction.model.FieldValue;
 import org.metadatacenter.server.search.extraction.model.TemplateNode;
+import org.metadatacenter.util.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,10 +23,12 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.metadatacenter.model.ModelNodeNames.JSON_LD_ID;
@@ -38,8 +43,13 @@ public class TemplateInstanceContentExtractor {
 
   private static final Logger log = LoggerFactory.getLogger(TemplateInstanceContentExtractor.class);
 
+  private static final int MAX_REF_DEPTH = 32;
+  private static final int MAX_REF_COUNT = 256;
+  private static final int MAX_REBUILD_CACHE_ENTRIES = 10_000;
+
   private ExtractionUtils extractionUtils;
   private TemplateContentExtractor templateContentExtractor;
+  private final TerminologyExpansionClient expansionClient;
   /**
    * Cache of template nodes, which is used to avoid retrieving and parsing the same template multiple times.
    * A rebuild reads it from several workers at once. Two workers that miss the same template both fetch
@@ -48,9 +58,11 @@ public class TemplateInstanceContentExtractor {
   private record Projection(Map<List<String>, TemplateNode> nodes, @Nullable String template, List<List<String>> paths) {}
 
   private final Map<String, Projection> templateNodesCache;
+  private final Map<String, Optional<JsonNode>> valueConstraintRefCache;
+  private final Map<String, Optional<PossibleValues>> expansionCache;
 
   public TemplateInstanceContentExtractor(CedarConfig cedarConfig) {
-    this(new ExtractionUtils(cedarConfig));
+    this(new ExtractionUtils(cedarConfig), TerminologyExpansionClient.forConfig(cedarConfig));
   }
 
   /**
@@ -74,33 +86,38 @@ public class TemplateInstanceContentExtractor {
   }
 
   TemplateInstanceContentExtractor(ExtractionUtils extractionUtils) {
+    this(extractionUtils, TerminologyExpansionClient.disabled());
+  }
+
+  TemplateInstanceContentExtractor(ExtractionUtils extractionUtils, TerminologyExpansionClient expansionClient) {
     this.extractionUtils = extractionUtils;
+    this.expansionClient = expansionClient;
     this.templateContentExtractor = new TemplateContentExtractor();
     this.templateNodesCache = new ConcurrentHashMap<>();
+    this.valueConstraintRefCache = new ConcurrentHashMap<>();
+    this.expansionCache = new ConcurrentHashMap<>();
   }
 
   /**
-   * A rebuild needs a matching stored definition before it can recreate a search hit. The
-   * definition's rules stay out of the search document. Only a confirmed absence is skippable.
+   * What search records of a stored value constraint. Nothing else of the definition enters the search document.
+   *
+   * @param datatype what {@code _valueConstraints.datatype} states, for search to return and filter on
+   * @param answers  the answers the definition lists one by one, for search to match
    */
-  public void verifyStoredConstraint(String id, CedarRequestContext requestContext) throws CedarProcessingException {
-    storedConstraintDatatype(id, requestContext, true);
+  public record StoredConstraint(@Nullable String datatype, @Nullable PossibleValues answers) {
+    private static final StoredConstraint UNREAD = new StoredConstraint(null, null);
   }
 
   /**
-   * The datatype a stored value constraint states under {@code _valueConstraints.datatype}, which its search
-   * document records so that search can return it and filter on it. Nothing else of the definition enters the
-   * search document.
+   * Reads what the search document of a value constraint records from its stored definition.
    *
    * <p>A rebuild needs a matching stored definition before it can recreate a search hit: a definition the artifact
    * server does not hold throws {@link ArtifactContentMissingException}, and one with another identity or type is
    * refused. A live write indexes the graph's facts whatever the read answers, so there a definition that can not
-   * be read, or that does not match, is indexed without a datatype and the failure is logged.
-   *
-   * @return the datatype, or null when the definition states none or a live write could not read it
+   * be read, or that does not match, is indexed without its datatype and answers and the failure is logged.
    */
-  public @Nullable String storedConstraintDatatype(String id, CedarRequestContext requestContext,
-                                                   boolean isIndexRegenerationTask) throws CedarProcessingException {
+  public StoredConstraint storedConstraint(String id, CedarRequestContext requestContext,
+                                           boolean isIndexRegenerationTask) throws CedarProcessingException {
     Optional<JsonNode> body;
     try {
       body = extractionUtils.getArtifactById(id, CedarResourceType.VALUE_CONSTRAINT, requestContext);
@@ -108,15 +125,17 @@ public class TemplateInstanceContentExtractor {
       if (isIndexRegenerationTask) {
         throw unreadable;
       }
-      log.warn("The value constraint could not be read, so it is indexed without its datatype:" + id, unreadable);
-      return null;
+      log.warn("The value constraint could not be read, so it is indexed without its datatype and answers:" + id,
+          unreadable);
+      return StoredConstraint.UNREAD;
     }
     if (body.isEmpty()) {
       if (isIndexRegenerationTask) {
         throw new ArtifactContentMissingException(id);
       }
-      log.warn("The value constraint is not in the artifact server, so it is indexed without its datatype:" + id);
-      return null;
+      log.warn("The value constraint is not in the artifact server, so it is indexed without its datatype and"
+          + " answers:" + id);
+      return StoredConstraint.UNREAD;
     }
     JsonNode definition = body.get();
     if (!id.equals(definition.path("@id").textValue())
@@ -125,48 +144,13 @@ public class TemplateInstanceContentExtractor {
         throw new CedarProcessingException("Expected a value constraint with identifier " + id);
       }
       log.warn("The artifact server answered another artifact for the value constraint, so it is indexed without its "
-          + "datatype:" + id);
-      return null;
+          + "datatype and answers:" + id);
+      return StoredConstraint.UNREAD;
     }
-    JsonNode datatype = definition.path(ModelNodeNames.VALUE_CONSTRAINTS).path("datatype");
-    return datatype.isTextual() && !datatype.textValue().isBlank() ? datatype.textValue() : null;
-  }
-
-  /**
-   * Generates a list of InfoField objects with information for fields and (when appropriate) their values.
-   */
-  public List<InfoField> generateInfoFields(FileSystemResource folderServerNode,
-                                            CedarRequestContext requestContext, boolean isIndexRegenerationTask)
-      throws CedarProcessingException {
-
-    if (folderServerNode.getType().equals(CedarResourceType.INSTANCE)) {
-      return generateInstanceContent(folderServerNode, requestContext, isIndexRegenerationTask).infoFields();
-    }
-    else if (folderServerNode.getType().equals(CedarResourceType.TEMPLATE) ||
-        folderServerNode.getType().equals(CedarResourceType.ELEMENT) ||
-        folderServerNode.getType().equals(CedarResourceType.FIELD)) {
-      return generateSchemaContent(folderServerNode, requestContext, isIndexRegenerationTask).infoFields();
-    }
-    else {
-      throw new CedarProcessingException("The artifact must be an Instance, a Template, an Element, or a Field, but it is a "
-          + folderServerNode.getType().name());
-    }
-  }
-
-  /**
-   * Extracts value set URIs from a template field.
-   */
-  public List<String> generateValueSetsURIs(FileSystemResource folderServerNode, CedarRequestContext requestContext)
-    throws CedarProcessingException {
-
-    if (!folderServerNode.getType().equals(CedarResourceType.FIELD)) {
-      throw new CedarProcessingException(
-          "The artifact must be a Template Field, but it is a " + folderServerNode.getType().name());
-    }
-    return generateSchemaContent(folderServerNode, requestContext).valueSetURIs();
-  }
-
-  public record SchemaContent(List<InfoField> infoFields, List<String> valueSetURIs) {
+    JsonNode rules = definition.path(ModelNodeNames.VALUE_CONSTRAINTS);
+    JsonNode datatype = rules.path("datatype");
+    return new StoredConstraint(datatype.isTextual() && !datatype.textValue().isBlank() ? datatype.textValue() : null,
+        extractPossibleValues(rules, requestContext, isIndexRegenerationTask));
   }
 
   /** Both views come from the same reads. A null template means typed coverage is unknown. */
@@ -261,36 +245,203 @@ public class TemplateInstanceContentExtractor {
     }
   }
 
-  /** Fetch and parse a schema once for both its searchable fields and its possible-value sources. */
-  public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext)
-      throws CedarProcessingException {
-    return generateSchemaContent(resource, requestContext, false);
-  }
+  /**
+   * What search records of a template, an element or a field.
+   *
+   * @param infoFields the names of its fields
+   * @param answers    the answers a field lists one by one, or null for a field that lists none. A template or an
+   *                   element records none, since its answers belong to the fields inside it
+   */
+  public record SchemaContent(List<InfoField> infoFields, @Nullable PossibleValues answers) {}
 
   /**
-   * As {@link #generateSchemaContent(FileSystemResource, CedarRequestContext)}, except that a rebuild of
-   * the index throws {@link ArtifactContentMissingException} for a schema the artifact server does not hold.
+   * Reads the searchable content of a template, an element or a field. A rebuild of the index throws
+   * {@link ArtifactContentMissingException} for a schema the artifact server does not hold.
    */
   public SchemaContent generateSchemaContent(FileSystemResource resource, CedarRequestContext requestContext,
                                              boolean isIndexRegenerationTask) throws CedarProcessingException {
-    if (resource.getType() != CedarResourceType.TEMPLATE && resource.getType() != CedarResourceType.ELEMENT
-        && resource.getType() != CedarResourceType.FIELD) {
+    CedarResourceType type = resource.getType();
+    if (type != CedarResourceType.TEMPLATE && type != CedarResourceType.ELEMENT && type != CedarResourceType.FIELD) {
       throw new CedarProcessingException("The artifact must be a Template, an Element, or a Field, but it is a "
-          + resource.getType().name());
+          + type.name());
     }
-    Optional<JsonNode> schema = extractionUtils.getArtifactById(resource.getId(), resource.getType(), requestContext);
-    if (schema.isEmpty()) {
-      return new SchemaContent(noContentFor(resource.getId(), isIndexRegenerationTask), List.of());
+    Optional<JsonNode> stored = extractionUtils.getArtifactById(resource.getId(), type, requestContext);
+    if (stored.isEmpty()) {
+      return new SchemaContent(noContentFor(resource.getId(), isIndexRegenerationTask), null);
     }
+    JsonNode schema = stored.get();
     List<InfoField> fields = new ArrayList<>();
-    List<String> valueSets = new ArrayList<>();
-    for (TemplateNode node : templateContentExtractor.getTemplateNodes(schema.get(), resource.getType())) {
+    for (TemplateNode node : templateContentExtractor.getTemplateNodes(schema, type)) {
       if (node.getType() == CedarResourceType.FIELD) {
         fields.add(new InfoField(node.getName(), node.getPrefLabel(), node.generatePathBracketNotation(), null, null));
-        valueSets.addAll(node.getValueSetURIs());
       }
     }
-    return new SchemaContent(fields, valueSets);
+    // Some stored templates and elements carry value constraints of their own, which nothing applies.
+    return new SchemaContent(fields, type == CedarResourceType.FIELD
+        ? extractPossibleValues(schema.path(ModelNodeNames.VALUE_CONSTRAINTS), requestContext, isIndexRegenerationTask)
+        : null);
+  }
+
+  /**
+   * Extracts searchable answers from {@code _valueConstraints}. Purely local class/literal lists are read inline
+   * without calling the terminology server. Intensional rules (ontologies, branches, references, intersections) and
+   * non-local coded classes are expanded against the local terminology server up to
+   * {@link TerminologyExpansionClient#MAX_INDEX_EXPANSION} members with synonyms; over-cap or unserved constraints
+   * gracefully fall back to explicit answers plus branch roots with {@code valueCount = null}.
+   */
+  @Nullable PossibleValues extractPossibleValues(JsonNode rules, CedarRequestContext requestContext,
+                                                 boolean isIndexRegenerationTask) {
+    if (rules == null || !rules.isObject()) {
+      return null;
+    }
+    boolean intensional = ListedAnswers.hasIntensionalOperands(rules);
+    boolean nonLocalClass = ListedAnswers.hasNonLocalClassOperand(rules);
+    if (!intensional && !nonLocalClass) {
+      return ListedAnswers.of(rules);
+    }
+
+    ObjectNode resolvedRules = resolveRulesForExpansion(rules, requestContext, isIndexRegenerationTask);
+    if (resolvedRules == null) {
+      PossibleValues listed = ListedAnswers.of(rules);
+      return intensional ? ListedAnswers.withBranchRoots(rules, listed) : listed;
+    }
+
+    String cacheKey = isIndexRegenerationTask ? resolvedRules.toString() : null;
+    if (cacheKey != null) {
+      Optional<PossibleValues> cached = expansionCache.get(cacheKey);
+      if (cached != null) {
+        return cached.orElse(null);
+      }
+    }
+
+    TerminologyExpansionClient.ExpansionResult expanded = expansionClient.expand(resolvedRules);
+    PossibleValues result;
+    if (expanded.status() == TerminologyExpansionClient.Status.COMPLETE) {
+      result = ListedAnswers.mergeExpanded(rules, expanded.terms(), expanded.total());
+    } else if (intensional) {
+      result = ListedAnswers.withBranchRoots(resolvedRules, ListedAnswers.of(rules));
+    } else {
+      result = ListedAnswers.of(rules);
+    }
+
+    if (cacheKey != null && expansionCache.size() < MAX_REBUILD_CACHE_ENTRIES) {
+      expansionCache.put(cacheKey, Optional.ofNullable(result));
+    }
+    return result;
+  }
+
+  private static final List<String> TERMINOLOGY_RULE_KEYS = List.of(
+      "values", "exclude", "includeInactive", "ontologies", "branches", "valueSets", "classes", "actions");
+
+  private @Nullable ObjectNode resolveRulesForExpansion(JsonNode rules, CedarRequestContext requestContext,
+                                                        boolean isIndexRegenerationTask) {
+    if (!(rules instanceof ObjectNode object)) {
+      return null;
+    }
+    ObjectNode copy = JsonMapper.STRICT_MAPPER.createObjectNode();
+    for (String key : TERMINOLOGY_RULE_KEYS) {
+      JsonNode value = object.get(key);
+      if (value != null && !value.isNull()) {
+        copy.set(key, value.deepCopy());
+      }
+    }
+    int[] refCount = {0};
+    Set<String> activePath = new HashSet<>();
+    if (!resolveOperands(copy.path("values"), requestContext, isIndexRegenerationTask, activePath, 0, refCount)
+        || !resolveOperands(copy.path("exclude"), requestContext, isIndexRegenerationTask, activePath, 0, refCount)) {
+      return null;
+    }
+    return copy;
+  }
+
+  private boolean resolveOperands(JsonNode operands, CedarRequestContext requestContext,
+                                  boolean isIndexRegenerationTask, Set<String> activePath, int depth, int[] refCount) {
+    if (!operands.isArray()) {
+      return true;
+    }
+    if (depth > MAX_REF_DEPTH) {
+      return false;
+    }
+    for (JsonNode operand : operands) {
+      if (!(operand instanceof ObjectNode object)) {
+        continue;
+      }
+      String type = object.path("type").asText("");
+      if (ModelNodeNames.VALUE_CONSTRAINTS_OPERAND_INTERSECTION.equals(type)) {
+        if (!resolveOperands(object.path("of"), requestContext, isIndexRegenerationTask, activePath, depth + 1, refCount)) {
+          return false;
+        }
+      } else if (ModelNodeNames.VALUE_CONSTRAINTS_OPERAND_REFERENCE.equals(type)) {
+        JsonNode existing = object.path("resolved");
+        if (existing.isObject()) {
+          if (!resolveOperands(existing.path("values"), requestContext, isIndexRegenerationTask, activePath, depth + 1, refCount)
+              || !resolveOperands(existing.path("exclude"), requestContext, isIndexRegenerationTask, activePath, depth + 1, refCount)) {
+            return false;
+          }
+          continue;
+        }
+        if (++refCount[0] > MAX_REF_COUNT) {
+          return false;
+        }
+        String refId = object.path("id").asText("");
+        String expectedVersion = object.path("version").asText("");
+        if (refId.isBlank() || !activePath.add(refId)) {
+          return false;
+        }
+        try {
+          Optional<JsonNode> refDoc = fetchValueConstraintRef(refId, requestContext, isIndexRegenerationTask);
+          if (refDoc.isEmpty()) {
+            return false;
+          }
+          JsonNode def = refDoc.get();
+          if (!refId.equals(def.path("@id").textValue())
+              || !ModelNodeNames.VALUE_CONSTRAINT_SCHEMA_ARTIFACT_TYPE_IRI.equals(def.path("@type").textValue())) {
+            return false;
+          }
+          if (!expectedVersion.isBlank() && !expectedVersion.equals(def.path("pav:version").textValue())) {
+            return false;
+          }
+          JsonNode refRules = def.path(ModelNodeNames.VALUE_CONSTRAINTS);
+          if (!refRules.isObject() || !refRules.path("values").isArray()) {
+            return false;
+          }
+          ObjectNode resolved = JsonMapper.STRICT_MAPPER.createObjectNode();
+          resolved.put("includeInactive", refRules.path("includeInactive").asBoolean(false));
+          resolved.set("values", refRules.path("values").deepCopy());
+          if (refRules.path("exclude").isArray()) {
+            resolved.set("exclude", refRules.path("exclude").deepCopy());
+          }
+          if (!resolveOperands(resolved.path("values"), requestContext, isIndexRegenerationTask, activePath, depth + 1, refCount)
+              || !resolveOperands(resolved.path("exclude"), requestContext, isIndexRegenerationTask, activePath, depth + 1, refCount)) {
+            return false;
+          }
+          object.set("resolved", resolved);
+        } finally {
+          activePath.remove(refId);
+        }
+      }
+    }
+    return true;
+  }
+
+  private Optional<JsonNode> fetchValueConstraintRef(String refId, CedarRequestContext requestContext,
+                                                     boolean isIndexRegenerationTask) {
+    if (isIndexRegenerationTask) {
+      Optional<JsonNode> cached = valueConstraintRefCache.get(refId);
+      if (cached != null) {
+        return cached;
+      }
+    }
+    try {
+      Optional<JsonNode> loaded = extractionUtils.getArtifactById(refId, CedarResourceType.VALUE_CONSTRAINT, requestContext);
+      if (isIndexRegenerationTask && valueConstraintRefCache.size() < MAX_REBUILD_CACHE_ENTRIES) {
+        valueConstraintRefCache.put(refId, loaded);
+      }
+      return loaded;
+    } catch (CedarProcessingException | RuntimeException e) {
+      log.debug("Could not resolve referenced value constraint {} during indexing: {}", refId, e.getMessage());
+      return Optional.empty();
+    }
   }
 
   /**
@@ -382,6 +533,8 @@ public class TemplateInstanceContentExtractor {
 
   public void clearNodesCache() {
     this.templateNodesCache.clear();
+    this.valueConstraintRefCache.clear();
+    this.expansionCache.clear();
     log.info("The template nodes cache has been cleared");
   }
 

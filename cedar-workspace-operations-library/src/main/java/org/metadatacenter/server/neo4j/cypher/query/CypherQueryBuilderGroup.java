@@ -155,6 +155,40 @@ public class CypherQueryBuilderGroup extends AbstractCypherQueryBuilder {
         """;
   }
 
+  /** The groups the caller has either relationship to, each once, without reading a roster. */
+  public static String getCallerGroups() {
+    return """
+        MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})-[:<REL.MEMBEROF>|<REL.ADMINISTERS>]->(group:<LABEL.GROUP>)
+        WITH DISTINCT user, group
+        RETURN group.<PROP.ID> AS id,
+               EXISTS { MATCH (user)-[:<REL.MEMBEROF>]->(group) } AS member,
+               EXISTS { MATCH (user)-[:<REL.ADMINISTERS>]->(group) } AS administrator
+        ORDER BY group.<PROP.ID>
+        """;
+  }
+
+  /** The names of the group's administrators, without their identifiers or email addresses. */
+  public static String getGroupAdministrators() {
+    return """
+        MATCH (user:<LABEL.USER>)-[:<REL.ADMINISTERS>]->(group:<LABEL.GROUP> {<PROP.ID>:{<PH.ID>}})
+        WITH DISTINCT user
+        RETURN user.<PROP.FIRST_NAME> AS firstName, user.<PROP.LAST_NAME> AS lastName
+        ORDER BY firstName, lastName, user.<PROP.ID>
+        """;
+  }
+
+  /** Ends one user's membership and advances the revision, once the caller has locked the group. */
+  public static String endMembership() {
+    return """
+        MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})
+              -[membership:<REL.MEMBEROF>]->(group:<LABEL.GROUP> {<PROP.ID>:{<PH.ID>}})
+        DELETE membership
+        WITH DISTINCT group
+        SET group._cedarMembershipRevision = coalesce(group._cedarMembershipRevision, 1) + 1
+        RETURN group._cedarMembershipRevision AS revision
+        """;
+  }
+
   /** Acquires the aggregate lock and returns the revision that must still match If-Match. */
   public static String lockGroupMembership() {
     return """

@@ -215,6 +215,32 @@ class ValueConstraintGraphTest {
         ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL), parameters));
   }
 
+  /** The grantee is a member of Everybody, as every user is, so only a role of their own tells the two apart. */
+  @Test
+  void aGrantToEverybodyListsNothingAsSharedWithAUserUntilTheyAreGivenARoleToo() {
+    create(valueConstraint(CONSTRAINT, "Specimen identifier"));
+    run("""
+        MATCH (u:User {_id: $outsider}), (n {_id: $id})
+        SET n.everybodyPermission = 'read'
+        CREATE (u)-[:MEMBEROF]->(:Group {_id: 'everybody', specialGroup: 'EVERYBODY'})-[:VIEWER_ROLE]->(n)
+        CREATE (u)-[:MEMBEROF]->(:Group {_id: 'colleagues'})
+        """, Map.of("outsider", OUTSIDER, "id", CONSTRAINT));
+    Map<String, Object> parameters = Map.of("userId", OUTSIDER,
+        "resourceTypeList", CedarResourceTypeUtil.getValidResourceTypeValuesForRestCalls(), "offset", 0, "limit", 10);
+    String lookup = CypherQueryBuilderResource.getSharedWithMeLookupQuery(
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of("name"));
+    String count = CypherQueryBuilderResource.getSharedWithMeCountQuery(
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL);
+    assertEquals(List.of(), ids(lookup, parameters, "resource"));
+    assertEquals(0L, count(count, parameters));
+
+    for (String grant : List.of("(p:Group {_id: 'colleagues'})", "(p:User {_id: '" + OUTSIDER + "'})")) {
+      run("MATCH " + grant + ", (n {_id: $id}) CREATE (p)-[:EDITOR_ROLE]->(n)", Map.of("id", CONSTRAINT));
+      assertEquals(List.of(CONSTRAINT), ids(lookup, parameters, "resource"), grant);
+      assertEquals(1L, count(count, parameters), grant);
+    }
+  }
+
   @Test
   void categoriesAttachToAValueConstraintAndMaterializeThroughTheHierarchy() {
     create(valueConstraint(CONSTRAINT, "Specimen identifier"));

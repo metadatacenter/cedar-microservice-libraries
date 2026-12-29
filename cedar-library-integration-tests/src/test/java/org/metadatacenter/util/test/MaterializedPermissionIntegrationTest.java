@@ -17,6 +17,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.rest.context.CedarRequestContextFactory;
 import org.metadatacenter.server.ResourcePermissionServiceSession;
+import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.result.BackendCallResult;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
@@ -68,6 +69,8 @@ public class MaterializedPermissionIntegrationTest {
   /** A folder Everybody may view, and an artifact inside it that also grants user 2 VIEWER directly. */
   private static FolderServerFolder publicFolder;
   private static FolderServerArtifact insidePublicFolder;
+  /** Owned by user 1, with VIEWER given both to user 2 and to Everybody. */
+  private static FolderServerArtifact sharedBothWays;
 
   @BeforeAll
   public static void oneTimeSetUp() throws Exception {
@@ -96,6 +99,8 @@ public class MaterializedPermissionIntegrationTest {
     insidePublicFolder = createTemplate("MP inside public folder", publicFolder.getResourceId());
     shareWithEverybody(publicFolder);
     grantToUser2(insidePublicFolder, ResourceRole.VIEWER);
+    sharedBothWays = createTemplate("MP shared both ways", user1HomeId);
+    share(sharedBothWays, ResourceRole.VIEWER, true);
   }
 
   /**
@@ -165,44 +170,99 @@ public class MaterializedPermissionIntegrationTest {
   }
 
   /**
-   * When Everybody already reads a resource, a viewer grant adds nothing a search could use, so no
-   * viewer key is materialized for it. The owner's manager role is still there.
+   * A viewer grant to user 2 is recorded also where Everybody reads the resource, since a search of Shared
+   * with Me finds the resource by it. What Everybody reads is not recorded again for each of its members.
    */
   @Test
-  public void aViewerGrantIsNotMaterializedWhereEverybodyAlreadyReads() {
-    CedarNodeMaterializedPermissions permissions = materialized(insidePublicFolder);
-    Assertions.assertNull(permissions.getUserRoles().get(user2.getId()),
-        "a viewer grant under inherited public read adds no key");
-    Assertions.assertEquals(ResourceRole.MANAGER, permissions.getUserRoles().get(user1.getId()));
+  public void aViewerGrantIsRecordedApartFromWhatEverybodyReads() {
+    for (FolderServerArtifact given : java.util.List.of(insidePublicFolder, sharedBothWays)) {
+      CedarNodeMaterializedPermissions permissions = materialized(given);
+      Assertions.assertEquals(NodeSharePermission.READ, permissions.getEverybodyPermission());
+      Assertions.assertEquals(ResourceRole.VIEWER, permissions.getUserRoles().get(user2.getId()));
+      Assertions.assertEquals(ResourceRole.MANAGER, permissions.getUserRoles().get(user1.getId()));
+      Assertions.assertEquals(java.util.Map.of(), permissions.getGroupRoles(), "Everybody's own role is not recorded");
+    }
+    Assertions.assertNull(materialized(publicFolder).getUserRoles().get(user2.getId()),
+        "user 2 reads the public folder only as a member of Everybody");
   }
 
   /**
-   * Shared with Me leaves out what Everybody may read, whether the public grant is the resource's own
-   * or comes from a folder above it. The search index's filter excludes both, so a listing with no
-   * search term and a searched listing hold the same resources. A direct grant to user 2 does not
-   * bring a publicly readable artifact back into the listing.
+   * Shared with Me lists what was given to user 2, also where Everybody may read it through a grant on the
+   * resource or on a folder above it. What reaches user 2 only because Everybody may read it is left out.
    */
   @Test
-  public void sharedWithMeLeavesOutWhatEverybodyMayReadAndCountsWhatItLists() throws Exception {
-    org.metadatacenter.server.FolderServiceSession user2Folders = CedarDataServices.getInstance()
-        .getFolderServiceSession(CedarRequestContextFactory.fromUser(user2));
-    java.util.List<CedarResourceType> types = java.util.List.of(CedarResourceType.FOLDER, CedarResourceType.FIELD,
-        CedarResourceType.ELEMENT, CedarResourceType.TEMPLATE, CedarResourceType.INSTANCE);
-    java.util.List<String> listed = user2Folders.viewSharedWithMe(types,
-            org.metadatacenter.server.security.model.user.ResourceVersionFilter.ALL,
-            org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter.ALL,
-            1000, 0, java.util.List.of("name"))
-        .stream().map(org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract::getId).toList();
+  public void sharedWithMeListsWhatWasGivenToTheUserAndNotWhatOnlyEverybodyMayRead() throws Exception {
+    java.util.List<String> listed = sharedWith(user2);
 
     Assertions.assertTrue(listed.contains(sharedViewer.getId()), "a direct grant is listed: " + listed);
     Assertions.assertTrue(listed.contains(sharedFolder.getId()), "a shared folder is listed: " + listed);
     Assertions.assertFalse(listed.contains(publicFolder.getId()), "a public folder is not listed: " + listed);
-    Assertions.assertFalse(listed.contains(insidePublicFolder.getId()),
-        "an artifact that inherits public read is not listed, although user 2 holds a direct grant: " + listed);
-    Assertions.assertEquals(listed.size(), user2Folders.viewSharedWithMeCount(types,
+    Assertions.assertTrue(listed.contains(insidePublicFolder.getId()),
+        "a direct grant is listed inside a public folder: " + listed);
+    Assertions.assertTrue(listed.contains(sharedBothWays.getId()),
+        "a direct grant is listed beside a grant to Everybody: " + listed);
+    Assertions.assertEquals(java.util.Set.copyOf(listed).size(), listed.size(), "nothing is listed twice: " + listed);
+  }
+
+  /**
+   * Shared with Me lists what a user owns inside a folder they cannot open, which no other listing shows
+   * them. What they own in a folder shared with them, or with everybody, is reached through that folder. The
+   * contents of a folder they own are reached through that folder too, and only a search is given them.
+   */
+  @Test
+  public void sharedWithMeListsWhatAUserOwnsWhereTheyCannotOpenTheFolder() throws Exception {
+    FolderServerFolder closed = createFolder("MP closed folder");
+    FolderServerArtifact handedOver = createTemplate("MP handed over", closed.getResourceId());
+    FolderServerFolder ownFolder = createFolder("MP handed over folder");
+    FolderServerArtifact insideOwnFolder = createTemplate("MP inside handed over folder", ownFolder.getResourceId());
+    FolderServerArtifact inSharedFolder = createTemplate("MP handed over in shared folder", sharedFolder.getResourceId());
+    FolderServerArtifact inPublicFolder = createTemplate("MP handed over in public folder", publicFolder.getResourceId());
+    FolderServerArtifact publicAndHandedOver = createTemplate("MP public and handed over", closed.getResourceId());
+    shareWithEverybody(publicAndHandedOver);
+    for (org.metadatacenter.model.folderserver.basic.FileSystemResource resource : java.util.List.of(
+        handedOver, insideOwnFolder, ownFolder, inSharedFolder, inPublicFolder, publicAndHandedOver)) {
+      BackendCallResult<?> result = CedarDataServices.getInstance().getResourcePermissionServiceSession(user1Context)
+          .transferResourceOwnership(resource.getResourceId(), user2.getResourceId(), RevisionPrecondition.any());
+      Assertions.assertFalse(result.isError(), "the transfer should succeed: " + result);
+    }
+
+    java.util.List<String> listed = sharedWith(user2);
+    Assertions.assertTrue(listed.contains(handedOver.getId()), "in a folder user 2 cannot open: " + listed);
+    Assertions.assertTrue(listed.contains(ownFolder.getId()), "a folder there is listed too: " + listed);
+    Assertions.assertFalse(listed.contains(insideOwnFolder.getId()), "reached through the folder user 2 owns: " + listed);
+    Assertions.assertFalse(listed.contains(inSharedFolder.getId()), "reached through the shared folder: " + listed);
+    Assertions.assertFalse(listed.contains(inPublicFolder.getId()), "reached through the public folder: " + listed);
+    Assertions.assertTrue(listed.contains(publicAndHandedOver.getId()),
+        "in a folder user 2 cannot open, although everybody may read it: " + listed);
+    Assertions.assertEquals(java.util.Set.copyOf(listed).size(), listed.size(), "nothing is listed twice: " + listed);
+
+    java.util.List<String> searched = CedarDataServices.getInstance()
+        .getFolderServiceSession(CedarRequestContextFactory.fromUser(user2)).ownedElsewhereIds();
+    Assertions.assertTrue(searched.containsAll(
+        java.util.List.of(handedOver.getId(), ownFolder.getId(), insideOwnFolder.getId())), "a search is given: " + searched);
+    Assertions.assertFalse(searched.contains(inSharedFolder.getId()), "a search is given: " + searched);
+
+    java.util.List<String> listedForUser1 = sharedWith(user1);
+    Assertions.assertFalse(listedForUser1.contains(ownedOnly.getId()), "in user 1's own Home: " + listedForUser1);
+    Assertions.assertFalse(listedForUser1.contains(user1HomeId.getId()), "the Home folder itself: " + listedForUser1);
+  }
+
+  /** What Shared with Me lists for a user, whose count must agree with it. */
+  private static java.util.List<String> sharedWith(CedarUser user) throws Exception {
+    org.metadatacenter.server.FolderServiceSession folders = CedarDataServices.getInstance()
+        .getFolderServiceSession(CedarRequestContextFactory.fromUser(user));
+    java.util.List<CedarResourceType> types = java.util.List.of(CedarResourceType.FOLDER, CedarResourceType.FIELD,
+        CedarResourceType.ELEMENT, CedarResourceType.TEMPLATE, CedarResourceType.INSTANCE);
+    java.util.List<String> listed = folders.viewSharedWithMe(types,
+            org.metadatacenter.server.security.model.user.ResourceVersionFilter.ALL,
+            org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter.ALL,
+            1000, 0, java.util.List.of("name"))
+        .stream().map(org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract::getId).toList();
+    Assertions.assertEquals(listed.size(), folders.viewSharedWithMeCount(types,
             org.metadatacenter.server.security.model.user.ResourceVersionFilter.ALL,
             org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter.ALL),
         "the count agrees with the listing");
+    return listed;
   }
 
   // ── fixtures and helpers ───────────────────────────────────────────────────
@@ -252,23 +312,29 @@ public class MaterializedPermissionIntegrationTest {
   }
 
   private static void shareWithEverybody(org.metadatacenter.model.folderserver.basic.FileSystemResource resource) {
-    FolderServerGroup everybody = CedarDataServices.getInstance().getGroupServiceSession(user1Context)
-        .findGroupByName(cedarConfig.getFolderStructureConfig().getEverybodyGroup().getName());
-    ResourcePermissionsRequest request = new ResourcePermissionsRequest();
-    request.setOwner(new ResourcePermissionUser(user1.getId()));
-    request.getGroupPermissions().add(new ResourcePermissionGroupPermissionPair(
-        new ResourcePermissionGroup(everybody.getId()), ResourceRole.VIEWER));
-    BackendCallResult result = CedarDataServices.getInstance().getResourcePermissionServiceSession(user1Context)
-        .updateResourcePermissions(resource.getResourceId(), request);
-    Assertions.assertFalse(result.isError(), "sharing with Everybody should succeed: " + result);
+    share(resource, null, true);
   }
 
   private static void grantToUser2(org.metadatacenter.model.folderserver.basic.FileSystemResource resource,
                                    ResourceRole role) {
+    share(resource, role, false);
+  }
+
+  /** Replaces the resource's grants with a role for user 2, unless it is null, and Viewer for Everybody if asked. */
+  private static void share(org.metadatacenter.model.folderserver.basic.FileSystemResource resource,
+                            ResourceRole roleOfUser2, boolean withEverybody) {
     ResourcePermissionsRequest request = new ResourcePermissionsRequest();
     request.setOwner(new ResourcePermissionUser(user1.getId()));
-    request.getUserPermissions().add(new ResourcePermissionUserPermissionPair(
-        new ResourcePermissionUser(user2.getId()), role));
+    if (roleOfUser2 != null) {
+      request.getUserPermissions().add(new ResourcePermissionUserPermissionPair(
+          new ResourcePermissionUser(user2.getId()), roleOfUser2));
+    }
+    if (withEverybody) {
+      FolderServerGroup everybody = CedarDataServices.getInstance().getGroupServiceSession(user1Context)
+          .findGroupByName(cedarConfig.getFolderStructureConfig().getEverybodyGroup().getName());
+      request.getGroupPermissions().add(new ResourcePermissionGroupPermissionPair(
+          new ResourcePermissionGroup(everybody.getId()), ResourceRole.VIEWER));
+    }
     BackendCallResult result = CedarDataServices.getInstance().getResourcePermissionServiceSession(user1Context)
         .updateResourcePermissions(resource.getResourceId(), request);
     Assertions.assertFalse(result.isError(), "the grant should succeed: " + result);

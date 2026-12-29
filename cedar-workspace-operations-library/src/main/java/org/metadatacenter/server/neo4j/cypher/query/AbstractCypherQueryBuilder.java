@@ -4,6 +4,7 @@ import org.metadatacenter.model.IsSystem;
 import org.metadatacenter.model.IsUserHome;
 import org.metadatacenter.model.RelationLabel;
 import org.metadatacenter.model.folderserver.basic.*;
+import org.metadatacenter.server.neo4j.Neo4JFieldValues;
 import org.metadatacenter.server.neo4j.NodeLabel;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.neo4j.cypher.sort.QuerySortOptions;
@@ -13,6 +14,7 @@ import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
 
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.metadatacenter.server.neo4j.cypher.sort.QuerySortOptions.DEFAULT_SORT_FIELD;
 
@@ -42,8 +44,10 @@ public abstract class AbstractCypherQueryBuilder {
   }
 
   /** A map projection holding the given properties of the node, returned as {@code listed}. */
-  protected static String buildProjection(String nodeAlias, List<NodeProperty> properties) {
-    return properties.stream().map(property -> "." + Neo4JUtil.escapePropertyName(property.getValue()))
+  protected static String buildProjection(String nodeAlias, List<NodeProperty> properties, String... variables) {
+    return Stream.concat(
+            properties.stream().map(property -> "." + Neo4JUtil.escapePropertyName(property.getValue())),
+            Stream.of(variables))
         .collect(Collectors.joining(", ", nodeAlias + " {", "} AS listed"));
   }
 
@@ -178,11 +182,22 @@ public abstract class AbstractCypherQueryBuilder {
     return sb.toString();
   }
 
+  /**
+   * A text with its accents taken off, so that "étude" sorts among the names beginning with e. A text of plain ASCII
+   * has none to take off. Only the marks that Latin, Greek and Cyrillic letters carry are removed, because the marks of
+   * other scripts can be vowels.
+   */
+  private static String withoutAccents(String text) {
+    return "CASE WHEN " + text + " =~ '[ -~]*' THEN " + text
+        + " ELSE reduce(plain = '', c IN split(normalize(" + text + ", NFD), '') |"
+        + " CASE WHEN c =~ '[\\\\u0300-\\\\u036F]' THEN plain ELSE plain + c END) END";
+  }
+
   private static String getCaseInsensitiveSortExpression(String nodeAlias, String fieldName) {
     StringBuilder sb = new StringBuilder();
     if (QuerySortOptions.isTextual(fieldName)) {
       if (DEFAULT_SORT_FIELD.getName().equals(fieldName)) {
-        sb.append(nodeAlias).append(".").append(QuerySortOptions.getFieldName(fieldName));
+        sb.append(withoutAccents(nodeAlias + "." + QuerySortOptions.getFieldName(fieldName)));
       } else {
         sb.append(" toLower(").append(nodeAlias).append(".").append(QuerySortOptions.getFieldName(fieldName)).append(")");
       }
@@ -241,6 +256,11 @@ public abstract class AbstractCypherQueryBuilder {
 
   protected static String getUserToResourceRelationThroughGroupWithContains(String relationLabels, String nodeAlias) {
     return "(user)-[:<REL.MEMBEROF>*0..1]->()-[:" + relationLabels + "]->()-[:<REL.CONTAINS>*0..]->(" + nodeAlias + ")";
+  }
+
+  /** Whether the given user or group is the built-in group that every user belongs to. */
+  protected static String isEverybodyGroup(String nodeAlias) {
+    return "coalesce(" + nodeAlias + ".<PROP.SPECIAL_GROUP> = '" + Neo4JFieldValues.SPECIAL_GROUP_EVERYBODY + "', false)";
   }
 
   protected static String getResourceRoleRelationLabels() {

@@ -2,7 +2,6 @@ package org.metadatacenter.server.search.elasticsearch.worker;
 
 import org.metadatacenter.server.search.util.SearchPhaseEvent;
 
-import java.util.Locale;
 
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
@@ -25,6 +24,7 @@ import org.metadatacenter.server.security.model.permission.resource.ResourceRole
 import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFilter;
 import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
+import org.metadatacenter.util.http.NameLength;
 import org.opensearch.OpenSearchException;
 import org.opensearch.OpenSearchStatusException;
 import org.opensearch.action.search.CreatePitRequest;
@@ -33,14 +33,21 @@ import org.opensearch.action.search.SearchRequest;
 import org.opensearch.action.search.SearchResponse;
 import org.opensearch.client.RequestOptions;
 import org.opensearch.client.RestHighLevelClient;
+import org.opensearch.common.lucene.search.function.CombineFunction;
 import org.opensearch.common.unit.TimeValue;
 import org.opensearch.index.query.BoolQueryBuilder;
+import org.opensearch.index.query.DisMaxQueryBuilder;
+import org.opensearch.index.query.Operator;
 import org.opensearch.index.query.QueryBuilder;
 import org.opensearch.index.query.QueryBuilders;
+import org.opensearch.index.query.QueryStringQueryBuilder;
+import org.opensearch.index.query.functionscore.ScoreFunctionBuilders;
 import org.opensearch.search.SearchHit;
 import org.opensearch.search.SearchHits;
 import org.opensearch.search.builder.PointInTimeBuilder;
 import org.opensearch.search.builder.SearchSourceBuilder;
+import org.opensearch.search.fetch.subphase.highlight.HighlightBuilder;
+import org.opensearch.search.sort.FieldSortBuilder;
 import org.opensearch.search.sort.SortBuilders;
 import org.opensearch.search.sort.ScriptSortBuilder;
 import org.opensearch.script.Script;
@@ -53,8 +60,10 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -66,6 +75,8 @@ import org.jspecify.annotations.Nullable;
 public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
   private static final Logger log = LoggerFactory.getLogger(ElasticsearchPermissionEnabledContentSearchingWorker.class);
+  /** The sort that lists folders before artifacts and leaves the order within each to the sort after it. */
+  private static final String FOLDERS_FIRST = "foldersFirst";
 
   private final RestHighLevelClient client;
   private final String indexName;
@@ -98,6 +109,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
   /** The prefix of the name under which the role key probe asks about each of the searching user's keys. */
   public static final String ROLE_KEY_QUERY = "role-key:";
+
+  /** Maximum number of matched answer snippets highlighted per hit on {@code [pv]} queries. */
+  public static final int MAX_MATCHED_VALUES = 3;
 
   /** What a page brings back for each hit it matches. */
   enum Fetch {
@@ -150,21 +164,32 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
                                      Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
     return search(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset, modified,
-        sharing, answer, List.of());
+        sharing, answer, List.of(), List.of());
   }
 
   /**
    * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. An empty list
-   * keeps every result.
+   * keeps every result. {@code ownedElsewhere} identifies what the user owns inside folders they cannot open, which
+   * a search of what is shared with them finds although they own it.
    */
   public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                      ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                     Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
+                                     Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarProcessingException {
+    return search(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset, modified,
+        sharing, answer, datatypes, ownedElsewhere, Optional.empty());
+  }
+
+  /** As above, optionally restricting results by their indexed {@code possibleValues.valueCount}. */
+  public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                     ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                     int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                     Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
+                                     Optional<ValueCountFilter> valueCount) throws CedarProcessingException {
 
     try {
       SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.RESULTS);
       SearchRequest searchRequest = new SearchRequest(indexName).source(searchSourceBuilder);
 
       // Set pagination parameters
@@ -189,7 +214,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
     } catch (OpenSearchStatusException e) {
-      if (e.status() == RestStatus.BAD_REQUEST) {
+      if (refusesTheQuery(e)) {
         throw invalidQuery("The search query is too complex or malformed", e);
       }
       throw e;
@@ -213,20 +238,33 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
                                          Optional<BooleanAnswerFilter> answer) throws CedarProcessingException {
     return searchDeep(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
-        modified, sharing, answer, List.of());
+        modified, sharing, answer, List.of(), List.of());
   }
 
-  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  /**
+   * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}, and with
+   * {@code ownedElsewhere} among what is shared with the user.
+   */
   public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
                                          ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarProcessingException {
+                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarProcessingException {
+    return searchDeep(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit, offset,
+        modified, sharing, answer, datatypes, ownedElsewhere, Optional.empty());
+  }
+
+  /** As above, optionally restricting results by their indexed {@code possibleValues.valueCount}. */
+  public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes, ResourceVersionFilter version,
+                                         ResourcePublicationStatusFilter publicationStatus, @Nullable String categoryId, List<String> sortList, int limit,
+                                         int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
+                                         Optional<ValueCountFilter> valueCount) throws CedarProcessingException {
     String pointInTimeId = null;
     try {
       pointInTimeId = openPointInTime();
 
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, Fetch.POSITIONS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.POSITIONS);
       searchSourceBuilder.trackTotalHits(true);
 
       // A point in time carries the indices it was opened on, and OpenSearch rejects a request naming both.
@@ -258,7 +296,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
       // The requested page is the one page that brings results back, so it alone is asked for them.
       SearchSourceBuilder resultsSource = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.RESULTS);
       resultsSource.trackTotalHits(totalCount < 0);
       SearchHits hits = executePage(new SearchRequest().source(resultsSource), resultsSource, limit, searchAfter);
       if (totalCount < 0) {
@@ -272,7 +310,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
     } catch (OpenSearchStatusException e) {
-      if (e.status() == RestStatus.BAD_REQUEST) {
+      if (refusesTheQuery(e)) {
         throw invalidQuery("The search query is too complex or malformed", e);
       }
       throw e;
@@ -301,15 +339,29 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                        Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
                                        Optional<BooleanAnswerFilter> answer) throws CedarException {
     return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit,
-        pointInTimeId, searchAfter, modified, sharing, answer, List.of());
+        pointInTimeId, searchAfter, modified, sharing, answer, List.of(), List.of());
   }
 
-  /** As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. */
+  /**
+   * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}, and with
+   * {@code ownedElsewhere} among what is shared with the user.
+   */
   public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
                                        ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                        @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
                                        Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                       Optional<BooleanAnswerFilter> answer, List<String> datatypes) throws CedarException {
+                                       Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere) throws CedarException {
+    return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, categoryId, sortList, limit,
+        pointInTimeId, searchAfter, modified, sharing, answer, datatypes, ownedElsewhere, Optional.empty());
+  }
+
+  /** As above, optionally restricting results by their indexed {@code possibleValues.valueCount}. */
+  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                       ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                       @Nullable String categoryId, List<String> sortList, int limit, @Nullable String pointInTimeId,
+                                       Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
+                                       Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
+                                       Optional<ValueCountFilter> valueCount) throws CedarException {
     boolean walkStarts = pointInTimeId == null;
     String walkPointInTimeId = pointInTimeId;
     if (walkPointInTimeId == null) {
@@ -330,7 +382,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     try {
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, answer, datatypes, Fetch.RESULTS);
+          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.RESULTS);
       // Only the first page counts the result set. Every page after it is handed the total the walk
       // began with, which is also what makes the pages agree with each other.
       searchSourceBuilder.trackTotalHits(walkStarts);
@@ -371,7 +423,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         throw new CedarProcessingException("The continuation cannot be resumed. Start the walk again!", e)
             .badRequest();
       }
-      if (e.status() == RestStatus.BAD_REQUEST) {
+      if (refusesTheQuery(e)) {
         throw invalidQuery("The search query is too complex or malformed", e);
       }
       throw e;
@@ -386,10 +438,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                          ResourcePublicationStatusFilter publicationStatus,
                                                          @Nullable String categoryId, List<String> sortList,
                                                          @Nullable String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes,
-                                                         Fetch fetch) throws CedarProcessingException {
+                                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
+                                                         Optional<ValueCountFilter> valueCount, Fetch fetch) throws CedarProcessingException {
     SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-        publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, fetch);
+        publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, fetch);
     searchSourceBuilder.pointInTimeBuilder(new PointInTimeBuilder(pointInTimeId).setKeepAlive(pointInTimeKeepAlive));
     return searchSourceBuilder;
   }
@@ -439,22 +491,49 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                      ResourcePublicationStatusFilter publicationStatus,
                                                      @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified,
                                                      SearchSharingFilter sharing, Optional<BooleanAnswerFilter> answer,
-                                                     List<String> datatypes, Fetch fetch) throws CedarProcessingException {
+                                                     List<String> datatypes, List<String> ownedElsewhere,
+                                                     Optional<ValueCountFilter> valueCount, Fetch fetch) throws CedarProcessingException {
 
     SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();
 
     BoolQueryBuilder mainQuery = QueryBuilders.boolQuery();
 
+    // Folders first only groups the results, so a search that names nothing else still ranks each group.
+    boolean ranked = query != null && !query.isBlank()
+        && (sortList == null || sortList.stream().allMatch(ElasticsearchPermissionEnabledContentSearchingWorker::groupsFolders));
+    boolean hasAnswerQuery = false;
     if (query != null && !query.isEmpty()) {
-      query = preprocessQuery(query);
+      String rawQuery = query;
+      String processed = preprocessQuery(query);
 
       // Compile the syntax tree before Lucene analysis discards quote and escape provenance.
       // The index's analyzers, rather than a whitespace analyzer here, tokenize literal phrases.
+      QueryNode parsed;
       try {
-        mainQuery.must(rewriteQuery(new StandardSyntaxParser().parse(query, "")));
+        parsed = new StandardSyntaxParser().parse(processed, "");
       } catch (QueryNodeException e) {
         throw invalidQuery("Error processing query: check quotes, parentheses and operators", e);
       }
+      hasAnswerQuery = containsAnswerQuery(parsed);
+      if (ranked) {
+        if (!hasAnswerQuery) {
+          rankByName(mainQuery, rawQuery);
+        } else {
+          List<String> nonAnswerTerms = new ArrayList<>();
+          collectNonAnswerText(parsed, nonAnswerTerms);
+          if (!nonAnswerTerms.isEmpty()) {
+            rankByName(mainQuery, String.join(" ", nonAnswerTerms));
+          }
+          // Prefer compact value sets over catch-all lists, and standalone value constraints over bound field copies.
+          mainQuery.should(QueryBuilders.functionScoreQuery(
+              QueryBuilders.existsQuery(VALUE_COUNT),
+              ScoreFunctionBuilders.exponentialDecayFunction(VALUE_COUNT, 1, 20, 0, 0.5).setWeight(3.0f))
+              .boostMode(CombineFunction.REPLACE));
+          mainQuery.should(QueryBuilders.constantScoreQuery(
+              QueryBuilders.termQuery(RESOURCE_TYPE, "value-constraint")).boost(4.0f));
+        }
+      }
+      mainQuery.must(rewriteQuery(parsed));
     }
 
     answer.ifPresent(filter -> filter.apply(mainQuery));
@@ -465,14 +544,20 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     String userId = user.getId();
     // Constrain before counting, sorting and paging, never by filtering a returned page. Shared
-    // searches include descendants accessible through a shared folder; ownership is still excluded.
+    // searches include descendants accessible through a shared folder. What the user owns is left
+    // out, except inside a folder they cannot open. The index records no role for what a user may
+    // read only because everybody may, so a recorded role is enough to tell the two sharings apart.
     if (sharing == SearchSharingFilter.SHARED_WITH_EVERYBODY) {
       mainQuery.filter(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
           NodeSharePermission.READ.getValue(), NodeSharePermission.WRITE.getValue()));
     } else if (sharing == SearchSharingFilter.SHARED_WITH_ME) {
       mainQuery.filter(QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER)));
-      mainQuery.mustNot(QueryBuilders.termQuery("info.ownedBy", userId));
-      mainQuery.mustNot(QueryBuilders.existsQuery(COMPUTED_EVERYBODY_PERMISSION));
+      QueryBuilder owned = QueryBuilders.termQuery("info.ownedBy", userId);
+      mainQuery.filter(ownedElsewhere.isEmpty()
+          ? QueryBuilders.boolQuery().mustNot(owned)
+          : QueryBuilders.boolQuery().minimumShouldMatch(1)
+              .should(QueryBuilders.boolQuery().mustNot(owned))
+              .should(QueryBuilders.termsQuery(DOCUMENT_CEDAR_ID, ownedElsewhere)));
     }
     if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
       // Filter by user
@@ -501,6 +586,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     if (datatypes != null && !datatypes.isEmpty()) {
       mainQuery.filter(QueryBuilders.termsQuery(INFO_DATATYPE, datatypes));
     }
+
+    // Filter by exact or bounded indexed value count.
+    valueCount.ifPresent(filter -> filter.apply(mainQuery));
 
     // Filter version
     if (version != null && version != ResourceVersionFilter.ALL) {
@@ -558,6 +646,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     if (fetch == Fetch.RESULTS) {
       mainQuery.filter(roleKeyProbe(userId));
       searchSourceBuilder.fetchSource(RESULT_FIELDS, null);
+      searchSourceBuilder.docValueField(VALUE_COUNT);
+      if (hasAnswerQuery) {
+        searchSourceBuilder.highlighter(answerHighlighter());
+      }
     } else {
       searchSourceBuilder.fetchSource(false);
     }
@@ -572,10 +664,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
           s = s.substring(1);
         }
         switch (s) {
-          case "foldersFirst" -> searchSourceBuilder.sort(SortBuilders.scriptSort(
+          case FOLDERS_FIRST -> searchSourceBuilder.sort(SortBuilders.scriptSort(
               new Script("doc['" + RESOURCE_TYPE + "'].size() != 0 && doc['" + RESOURCE_TYPE
                   + "'].value == 'folder' ? 0 : 1"), ScriptSortBuilder.ScriptSortType.NUMBER).order(sortOrder));
-          case SORT_BY_NAME -> searchSourceBuilder.sort(INFO_SCHEMA_NAME, sortOrder);
+          case SORT_BY_NAME -> searchSourceBuilder.sort(byName(sortOrder)).sort(INFO_SCHEMA_NAME, sortOrder);
           case SORT_LAST_UPDATED_ON_FIELD -> searchSourceBuilder.sort(INFO_PAV_LAST_UPDATED_ON, sortOrder);
           case SORT_CREATED_ON_FIELD -> searchSourceBuilder.sort(INFO_PAV_CREATED_ON, sortOrder);
         }
@@ -583,11 +675,49 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     // Use the same total ordering for ordinary pages and search_after. Equal names or
     // timestamps must not move between pages or change order when switching endpoints.
-    if (searchSourceBuilder.sorts() == null || searchSourceBuilder.sorts().isEmpty()) {
+    if (ranked || searchSourceBuilder.sorts() == null || searchSourceBuilder.sorts().isEmpty()) {
       searchSourceBuilder.sort(SortBuilders.scoreSort());
+      if (ranked) searchSourceBuilder.sort(byName(SortOrder.ASC));
     }
     searchSourceBuilder.sort(SortBuilders.fieldSort(DOCUMENT_CEDAR_ID).order(SortOrder.ASC));
     return searchSourceBuilder;
+  }
+
+  private static boolean groupsFolders(String sort) {
+    return FOLDERS_FIRST.equals(sort.startsWith(ES_SORT_DESC_PREFIX) ? sort.substring(1) : sort);
+  }
+
+  /**
+   * Orders by the whole name, without case or accents. An index built before the field existed gives every document the
+   * same empty value, so the next sort key decides.
+   */
+  private static FieldSortBuilder byName(SortOrder order) {
+    return SortBuilders.fieldSort(INFO_SCHEMA_NAME_SORT).order(order).unmappedType("keyword").missing("");
+  }
+
+  /**
+   * Ranks an item whose name is what the caller typed first, then the names that begin with it, that contain it as a
+   * phrase and that hold all its words. Each word of a query matches with one fixed score, so without these clauses an
+   * exact name ties with every other name that shares its words. They add to a match's score and never decide what matches.
+   */
+  private static void rankByName(BoolQueryBuilder mainQuery, String query) {
+    String typed = query.strip();
+    if (enclosedByQuotes(typed)) typed = removeEnclosingQuotes(typed).strip();
+    // A longer phrase can match the summary. Do not expand it into a Boolean clause per word
+    // just to rank a name that cannot be that long.
+    if (typed.isEmpty() || typed.length() > NameLength.MAX) return;
+    addRank(mainQuery, QueryBuilders.termQuery(INFO_SCHEMA_NAME_SORT, typed), 1000);
+    // OpenSearch builds its prefix automaton from at most 1,000 normalized bytes. A non-ASCII
+    // code point may take four UTF-8 bytes or fold to as many as four ASCII characters.
+    if (typed.codePoints().map(c -> c < 128 ? 1 : 4).sum() <= 1000) {
+      addRank(mainQuery, QueryBuilders.prefixQuery(INFO_SCHEMA_NAME_SORT, typed), 200);
+    }
+    addRank(mainQuery, QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, typed), 100);
+    addRank(mainQuery, QueryBuilders.matchQuery(INFO_SCHEMA_NAME_WORDS, typed).operator(Operator.AND), 50);
+  }
+
+  private static void addRank(BoolQueryBuilder mainQuery, QueryBuilder clause, float score) {
+    mainQuery.should(QueryBuilders.constantScoreQuery(clause).boost(score));
   }
 
   /**
@@ -616,8 +746,14 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         .toList();
   }
 
-  private boolean enclosedByQuotes(String keyword) {
+  private static boolean enclosedByQuotes(String keyword) {
     return keyword.length() >= 2 && keyword.startsWith("\"") && keyword.endsWith("\"");
+  }
+
+  /** OpenSearch reports a query with more clauses than it allows as a failure of its own, not as a bad request. */
+  private static boolean refusesTheQuery(OpenSearchStatusException e) {
+    return e.status() == RestStatus.BAD_REQUEST || e.getDetailedMessage().contains("too_many_nested_clauses")
+        || e.getDetailedMessage().contains("too_many_clauses");
   }
 
   private CedarProcessingException invalidQuery(String message, @Nullable Exception cause) {
@@ -673,10 +809,44 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     return pattern.toString();
   }
 
+  private static boolean isStar(CharSequence text, int index) {
+    return text.charAt(index) == '*' && !UnescapedCharSequence.wasEscaped(text, index);
+  }
+
   private boolean hasWildcard(CharSequence text) {
     for (int i = 0; i < text.length(); i++)
       if ((text.charAt(i) == '*' || text.charAt(i) == '?') && !UnescapedCharSequence.wasEscaped(text, i)) return true;
     return false;
+  }
+
+  /** A term with a letter or digit that also holds punctuation, or that is written without spaces between words. */
+  private static final Pattern SPLIT_BY_ANALYSIS = Pattern.compile(
+      "[\\p{L}\\p{N}][^\\p{L}\\p{N}\\p{M}]|[^\\p{L}\\p{N}\\p{M}][\\p{L}\\p{N}]|[\\p{IsHan}\\p{IsHiragana}]");
+
+  private static final Pattern ENCODED_URL = Pattern.compile("https?%3A%2F%2F\\S*+");
+
+  private static boolean isEncodedUrl(String value) {
+    return ENCODED_URL.matcher(value).matches();
+  }
+
+  /**
+   * Web addresses are encoded to keep their punctuation out of the grammar, while names, descriptions and answers hold
+   * them as written. An address the caller typed in an encoded form that cannot be decoded stays as it is.
+   */
+  private static String decodeUrls(String text) {
+    return ENCODED_URL.matcher(text).replaceAll(match -> {
+      try {
+        return Matcher.quoteReplacement(URLDecoder.decode(match.group(), StandardCharsets.UTF_8));
+      } catch (IllegalArgumentException malformed) {
+        return Matcher.quoteReplacement(match.group());
+      }
+    });
+  }
+
+  private static QueryBuilder phraseInNameOrSummary(String phrase) {
+    return QueryBuilders.boolQuery()
+        .should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, phrase).boost(10))
+        .should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, phrase));
   }
 
   private QueryBuilder rewriteTermQuery(FieldQueryNode term) throws CedarProcessingException {
@@ -685,36 +855,25 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     boolean quoted = term instanceof QuotedFieldQueryNode;
     if (value.isEmpty()) throw invalidQuery("A search term must not be empty", null);
     if (fieldName == null || fieldName.isEmpty()) {
-      if (value.startsWith(POSSIBLE_VALUES_PREFIX_ENCODED)) {
-        boolean exact = value.startsWith(POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED);
-        String prefix = exact ? POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED : POSSIBLE_VALUES_PREFIX_ENCODED;
-        String literal = value.substring(prefix.length());
-        if (literal.isEmpty()) throw invalidQuery("A possible-value search requires a value", null);
-        if (exact) return QueryBuilders.boolQuery()
-            .should(QueryBuilders.termQuery(VALUE_LABELS_KEYWORD, literal))
-            .should(QueryBuilders.termQuery(VALUE_CONCEPTS, literal));
-        if (quoted) return QueryBuilders.boolQuery()
-            .should(QueryBuilders.matchPhraseQuery(VALUE_LABELS, literal))
-            .should(QueryBuilders.matchPhraseQuery(VALUE_CONCEPTS, literal));
-        CharSequence text = term.getText().subSequence(prefix.length(), term.getText().length());
-        return QueryBuilders.queryStringQuery(queryPattern(text)).field(VALUE_LABELS).field(VALUE_CONCEPTS);
-      }
-      if (quoted) return QueryBuilders.boolQuery()
-          .should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", value).boost(10))
-          .should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, value));
+      if (quoted || isEncodedUrl(value)) return phraseInNameOrSummary(decodeUrls(value));
       String pattern = queryPattern(term.getText());
-      if (!hasWildcard(term.getText())) pattern = "*" + pattern + "*";
+      boolean wildcard = hasWildcard(term.getText());
+      if (!wildcard) pattern = "*" + pattern + "*";
       BoolQueryBuilder matches = QueryBuilders.boolQuery()
-          .should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME + ".raw").boost(10))
+          .should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME_WORDS).boost(10))
           .should(QueryBuilders.queryStringQuery(pattern).field(SUMMARY_RAW_TEXT));
-      // Text analysis splits a code such as atlas-1611 into adjacent terms. A wildcard
-      // containing the hyphen cannot match those terms. Also search that word sequence,
-      // without broadening explicit wildcards or other query syntax.
-      if (value.matches("[\\p{L}\\p{N}]+(?:-[\\p{L}\\p{N}]+)+")) {
-        matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME + ".raw", value).boost(10));
-        matches.should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, value));
+      // Text analysis splits a term such as atlas-1611, a/b or an email address into adjacent words, drops
+      // punctuation at either end, and splits Chinese and Japanese text into characters. No pattern that holds
+      // the whole term can match those words, so also search for the word sequence. An escaped wildcard is
+      // excluded, because the caller asked for that exact character.
+      if (!wildcard && SPLIT_BY_ANALYSIS.matcher(value).find() && value.indexOf('*') < 0 && value.indexOf('?') < 0) {
+        matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, decodeUrls(value)).boost(10));
+        matches.should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, decodeUrls(value)));
       }
       return matches;
+    }
+    if (fieldName.equals(ANSWER_FIELD) || fieldName.equals(WHOLE_ANSWER_FIELD)) {
+      return rewriteAnswerQuery(term.getText(), value, quoted, fieldName.equals(WHOLE_ANSWER_FIELD));
     }
     BoolQueryBuilder fields = QueryBuilders.boolQuery();
     if (!fieldName.equals("*") || UnescapedCharSequence.wasEscaped(term.getField(), 0)) {
@@ -724,23 +883,190 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       fields.must(QueryBuilders.queryStringQuery(pattern).field(INFO_FIELDS_FIELD_NAME).field(INFO_FIELDS_FIELD_PREFERRED_LABEL));
     }
     if (quoted || !value.equals("*") || UnescapedCharSequence.wasEscaped(term.getText(), 0)) {
-      if (value.startsWith("http%3A%2F%2F") || value.startsWith("https%3A%2F%2F"))
+      if (isEncodedUrl(value))
         fields.must(QueryBuilders.termQuery(INFO_FIELDS_FIELD_VALUE_URI, value));
       else if (!quoted && hasWildcard(term.getText()))
         fields.must(QueryBuilders.queryStringQuery(queryPattern(term.getText())).field(INFO_FIELDS_FIELD_VALUE));
-      else fields.must(QueryBuilders.matchPhraseQuery(INFO_FIELDS_FIELD_VALUE, value));
+      else fields.must(QueryBuilders.matchPhraseQuery(INFO_FIELDS_FIELD_VALUE, decodeUrls(value)));
     }
     return QueryBuilders.nestedQuery(INFO_FIELDS, fields, ScoreMode.None);
+  }
+
+  private static HighlightBuilder answerHighlighter() {
+    HighlightBuilder highlighter = new HighlightBuilder()
+        .preTags("")
+        .postTags("")
+        .numOfFragments(MAX_MATCHED_VALUES)
+        .fragmentSize(200)
+        .requireFieldMatch(true);
+    highlighter.field(VALUE_LABELS);
+    highlighter.field(VALUE_LABELS_KEYWORD);
+    highlighter.field(VALUE_CODES);
+    highlighter.field(VALUE_SYNONYMS);
+    highlighter.field(VALUE_SYNONYMS_KEYWORD);
+    highlighter.field(VALUE_CONCEPTS);
+    highlighter.field(VALUE_CONCEPTS_NORMALIZED);
+    return highlighter;
+  }
+
+  private static boolean containsAnswerQuery(QueryNode node) {
+    if (node instanceof FieldQueryNode field) {
+      String name = field.getFieldAsString();
+      return ANSWER_FIELD.equals(name) || WHOLE_ANSWER_FIELD.equals(name);
+    }
+    List<QueryNode> children = node.getChildren();
+    if (children != null) {
+      for (QueryNode child : children) {
+        if (containsAnswerQuery(child)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static void collectNonAnswerText(QueryNode node, List<String> terms) {
+    if (node instanceof FieldQueryNode field) {
+      String name = field.getFieldAsString();
+      if (name == null || name.isEmpty()) {
+        String text = decodeUrls(field.getTextAsString()).trim();
+        if (!text.isEmpty()) {
+          terms.add(text);
+        }
+      }
+      return;
+    }
+    List<QueryNode> children = node.getChildren();
+    if (children != null) {
+      for (QueryNode child : children) {
+        collectNonAnswerText(child, terms);
+      }
+    }
+  }
+
+  /**
+   * Match the answers that a value constraint or a field admits: labels, codes/notations/CURIEs, raw IRIs
+   * (exact case ranked above case-insensitive fallback, plus backward-compatible encoded IRI lookup), and
+   * terminology synonyms at lower rank than preferred labels.
+   */
+  private QueryBuilder rewriteAnswerQuery(CharSequence text, String value, boolean quoted, boolean whole) {
+    if (!whole && !quoted && hasWildcard(text)) {
+      QueryStringQueryBuilder pattern = QueryBuilders.queryStringQuery(queryPattern(text))
+          .field(VALUE_LABELS, 2.0f)
+          .field(VALUE_CODES, 2.0f)
+          .field(VALUE_SYNONYMS, 0.5f);
+      // The identifiers of one vocabulary share most of their address, so a pattern open at both ends, such as *us*,
+      // would match them all. A pattern with one fixed end, such as *C67147, can name an identifier.
+      if (!(isStar(text, 0) && isStar(text, text.length() - 1))) {
+        pattern.field(VALUE_CONCEPTS, 1.0f);
+      }
+      return pattern;
+    }
+    String decoded = decodeUrls(value);
+    DisMaxQueryBuilder matches = QueryBuilders.disMaxQuery()
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_LABELS_KEYWORD, decoded)).boost(5.0f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CODES, decoded)).boost(5.0f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CONCEPTS, decoded)).boost(5.0f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CONCEPTS_NORMALIZED, decoded)).boost(2.5f))
+        .add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_SYNONYMS_KEYWORD, decoded)).boost(1.5f));
+    if (!value.equals(decoded)) {
+      // Keep matching documents indexed before valueConcepts stopped percent-encoding web addresses.
+      matches.add(QueryBuilders.constantScoreQuery(QueryBuilders.termQuery(VALUE_CONCEPTS, value)).boost(5.0f));
+    }
+    if (!whole) {
+      matches.add(QueryBuilders.constantScoreQuery(QueryBuilders.matchPhraseQuery(VALUE_LABELS, decoded)).boost(2.0f));
+      matches.add(QueryBuilders.constantScoreQuery(QueryBuilders.matchPhraseQuery(VALUE_SYNONYMS, decoded)).boost(0.5f));
+    }
+    return matches;
   }
 
   private String preprocessQuery(String query) throws CedarProcessingException {
     query = encodeUrls(query);
     query = encodeWildcards(query);
-    query = escapeDoubleQuotesInFieldName(query);
-    query = escapeForwardSlashes(query);
-    query = preprocessPossibleValuesQuery(query);
-    query = escapeSpecialSymbols(query);
+    query = escapeQuotedFieldNames(query);
+    query = markAnswerSearches(query);
+    query = escapeOrdinaryPunctuation(query);
     return query;
+  }
+
+  /** What a caller types before an answer, in either case. An equals sign after it asks for the whole answer. */
+  private static final String ANSWER_PREFIX = "[pv]";
+  /** The fields that carry an answer search through the parser. They are private-use characters, so no field has them. */
+  private static final String ANSWER_FIELD = "\uE000";
+  private static final String WHOLE_ANSWER_FIELD = "\uE001";
+
+  /**
+   * Turn the prefix of an answer search into a field name the parser reads, and escape unquoted colons inside
+   * answer tokens and groups so CURIEs and URNs such as {@code [pv]=HP:0000006} or {@code [pv]=urn:cadsr:2563278}
+   * parse without error.
+   * <p>
+   * [pv]female, [pv]"eye and orbit" and [pv](male OR female) match the words of an answer. [pv]=female and
+   * [pv]="Eye and Orbit" match a whole answer. Inside quotes or a word the prefix is ordinary text.
+   */
+  private String markAnswerSearches(String query) throws CedarProcessingException {
+    StringBuilder result = new StringBuilder();
+    boolean insideQuotes = false;
+    boolean termStart = true;
+    int answerGroupDepth = 0;
+    boolean inSingleAnswerToken = false;
+    for (int i = 0; i < query.length(); i++) {
+      char c = query.charAt(i);
+      if (c == '\\' && i + 1 < query.length()) {
+        result.append(c).append(query.charAt(++i));
+        termStart = false;
+        continue;
+      }
+      if (termStart && !insideQuotes && answerGroupDepth == 0
+          && query.regionMatches(true, i, ANSWER_PREFIX, 0, ANSWER_PREFIX.length())) {
+        int answer = i + ANSWER_PREFIX.length();
+        boolean whole = query.startsWith("=", answer);
+        if (whole) answer++;
+        if (answer >= query.length() || Character.isWhitespace(query.charAt(answer)) || query.charAt(answer) == ')') {
+          throw invalidQuery("Type an answer directly after " + ANSWER_PREFIX + (whole ? "=" : ""), null);
+        }
+        result.append(whole ? WHOLE_ANSWER_FIELD : ANSWER_FIELD).append(':');
+        i = answer - 1;
+        termStart = false;
+        char next = query.charAt(answer);
+        if (next != '(' && next != '"') {
+          inSingleAnswerToken = true;
+        }
+        continue;
+      }
+      if (c == '"') {
+        insideQuotes = !insideQuotes;
+        inSingleAnswerToken = false;
+        result.append(c);
+        termStart = false;
+        continue;
+      }
+      if (!insideQuotes) {
+        if (inSingleAnswerToken && (Character.isWhitespace(c) || c == ')')) {
+          inSingleAnswerToken = false;
+        }
+        if (c == '(' && (answerGroupDepth > 0 || endsWithAnswerFieldColon(result))) {
+          answerGroupDepth++;
+        } else if (c == ')' && answerGroupDepth > 0) {
+          answerGroupDepth--;
+        }
+        if (c == ':' && (inSingleAnswerToken || answerGroupDepth > 0)) {
+          result.append('\\');
+        }
+      }
+      result.append(c);
+      termStart = !insideQuotes && (Character.isWhitespace(c) || c == '('
+          || termStart && (c == '+' || c == '-' || c == '!'));
+    }
+    return result.toString();
+  }
+
+  private static boolean endsWithAnswerFieldColon(StringBuilder result) {
+    int len = result.length();
+    if (len < 2 || result.charAt(len - 1) != ':') {
+      return false;
+    }
+    char field = result.charAt(len - 2);
+    return field == ANSWER_FIELD.charAt(0) || field == WHOLE_ANSWER_FIELD.charAt(0);
   }
 
   private String encodeWildcards(String query) {
@@ -787,15 +1113,17 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   /**
+   * A web address runs to the first character no address may hold. The quantifier is possessive, so matching a long
+   * address uses no stack.
+   */
+  private static final Pattern URL = Pattern.compile("https?://[^\\s\"\\\\<>\\[\\]{}|^`]++");
+
+  /**
    * Encode URLs
    */
   private String encodeUrls(String query) throws CedarProcessingException {
 
-    final String URL_REGEX = "(((https?)://)" +
-        "(%[0-9A-Fa-f]{2}|[-()_.!~*';/?:@&=+$,#A-Za-z0-9])+)" +
-        "([).!';/?:,][[:blank:]])?";
-
-    Matcher matcher = Pattern.compile(URL_REGEX).matcher(query);
+    Matcher matcher = URL.matcher(query);
     StringBuffer processedQuery = new StringBuffer();
     while (matcher.find()) {
       String matchString = query.substring(matcher.start(), matcher.end());
@@ -822,78 +1150,91 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   }
 
   /**
-   * If the field name is enclosed in double quotes and (optionally) white spaces, encode them
+   * Turn each quoted field name into one escaped term that keeps its quotes.
    * <p>
    * Example 1: "title":"A nice study" -> \"title\":"A nice study"
-   * Example 2: "study title":"A nice study" -> \"study\ title\":"A nice study"
+   * Example 2: "study title (5)":"A nice study" -> \"study\ title\ \(5\)\":"A nice study"
    */
-  private String escapeDoubleQuotesInFieldName(String query) {
-    // The following regex will find all field names between double quotes, assuming that the field name itself does
-    // not contain any quotes. Example:
-    //    Input query: "studyidA":"aaa aaa" "studyid B":"bbb bbb" "study id C":"ccc ccc"
-    //    Match 1: "studyidA":
-    //    Match 2: "studyid B":
-    //    Match 3: "study id C":
-    Matcher matcherQuotesFieldName = Pattern.compile("\"([^\"]*)\":").matcher(query);
-    String processedQuery = query;
-    while (matcherQuotesFieldName.find()) {
-      String matchString = query.substring(matcherQuotesFieldName.start(), matcherQuotesFieldName.end());
-      // Escape quotes
-      String replacement = matchString.replace("\"", "\\\"");
-      // Escape white spaces (if there are any). Example: \"study id\": -> \"study\ id\"
-      replacement = replacement.replaceAll("\\s+", "\\\\ ");
-      processedQuery = processedQuery.replace(matchString, replacement);
-    }
-    return processedQuery;
-  }
-
-  private String escapeForwardSlashes(String query) {
+  private String escapeQuotedFieldNames(String query) {
     StringBuilder result = new StringBuilder();
-    boolean escaped = false;
     for (int i = 0; i < query.length(); i++) {
-      char c = query.charAt(i);
-      if (c == '/' && !escaped) result.append('\\');
-      result.append(c);
-      escaped = c == '\\' && !escaped;
+      int closingQuote = query.charAt(i) == '"' ? closingQuote(query, i) : -1;
+      if (closingQuote >= 0) {
+        String quoted = query.substring(i, closingQuote + 1);
+        result.append(query.startsWith(":", closingQuote + 1)
+            ? "\\\"" + escapeFieldName(removeEnclosingQuotes(quoted)) + "\\\"" : quoted);
+        i = closingQuote;
+      } else {
+        result.append(query.charAt(i));
+        if (query.charAt(i) == '\\' && i + 1 < query.length()) result.append(query.charAt(++i));
+      }
     }
     return result.toString();
   }
 
-  /**
-   * Preprocess possible values queries
-   *
-   * Syntax used for possible values queries:
-   * Partial match syntax
-   * [pv]term
-   * [pv]"term1 term2"
-   * Exact match syntax (full match between the query and the value in the index, ignoring case):
-   * [pv]=term, [pv]="term"
-   * [pv]="term1 term2"
-   */
-  private String preprocessPossibleValuesQuery(String query) {
-    // Convert to lower case [PV] -> [pv]
-    query = query.replace(POSSIBLE_VALUES_PREFIX.toUpperCase(Locale.ROOT), POSSIBLE_VALUES_PREFIX);
-    if (query.contains(POSSIBLE_VALUES_PREFIX)) {
-      // Translates [pv]"Not available" -> "[pv]Not available", so that the query is not identified as a boolean query
-      // Also [pv]="Not available" -> "[pv]=Not available"
-      query = query.replace(POSSIBLE_VALUES_EXACT_MATCH_PREFIX + "\"", "\"" + POSSIBLE_VALUES_EXACT_MATCH_PREFIX);
-      query = query.replace(POSSIBLE_VALUES_PREFIX + "\"", "\"" + POSSIBLE_VALUES_PREFIX);
-
-      // [pv]=term -> _pv_exact_term
-      query = query.replace(POSSIBLE_VALUES_EXACT_MATCH_PREFIX, POSSIBLE_VALUES_EXACT_MATCH_PREFIX_ENCODED);
-      // [pv]term -> _pv_term
-      query = query.replace(POSSIBLE_VALUES_PREFIX, POSSIBLE_VALUES_PREFIX_ENCODED);
+  private int closingQuote(String query, int openingQuote) {
+    for (int i = openingQuote + 1; i < query.length(); i++) {
+      if (query.charAt(i) == '\\') i++;
+      else if (query.charAt(i) == '"') return i;
     }
-    return query;
+    return -1;
   }
 
-  private String escapeSpecialSymbols(String query) {
-    query = query.replace("[", "\\[");
-    query = query.replace("]", "\\]");
-    return query;
+  /** Escape everything but letters and digits, so none of it is read as syntax, and keep the caller's own escapes. */
+  private String escapeFieldName(String name) {
+    StringBuilder result = new StringBuilder();
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      if (c == '\\' && i + 1 < name.length()) result.append(c).append(name.charAt(++i));
+      else if (Character.isLetterOrDigit(c)) result.append(c);
+      else result.append('\\').append(c);
+    }
+    return result.toString();
   }
 
-  private String removeEnclosingQuotes(String query) {
+  /** Punctuation the query parser gives a meaning CEDAR does not offer, such as ranges, boosts and fuzzy matches. */
+  private static final String ORDINARY_PUNCTUATION = "/[]{}<>=^~@";
+
+  /**
+   * Punctuation that CEDAR search gives no meaning is ordinary text, so escape each character the caller did not. A
+   * comparison that starts a field's value, such as age:>5 or age: (>5), is left for the parser to refuse: read as
+   * text it would match the number itself. An answer can start with one, as &lt;18 does. The parser takes a number
+   * for a value even before a colon, so escape a field name that is one.
+   */
+  private String escapeOrdinaryPunctuation(String query) {
+    StringBuilder result = new StringBuilder();
+    boolean insideQuotes = false;
+    boolean valueStart = false;
+    for (int i = 0; i < query.length(); i++) {
+      char c = query.charAt(i);
+      if (c == '\\' && i + 1 < query.length()) {
+        result.append(c).append(query.charAt(++i));
+        valueStart = false;
+        continue;
+      }
+      if (c == '"') insideQuotes = !insideQuotes;
+      char previous = i == 0 ? ' ' : query.charAt(i - 1);
+      boolean comparison = valueStart && "<>=".indexOf(c) >= 0;
+      if (ORDINARY_PUNCTUATION.indexOf(c) >= 0 && !comparison
+          || !insideQuotes && startsNumericFieldName(query, i, previous)) {
+        result.append('\\');
+      }
+      result.append(c);
+      valueStart = !insideQuotes && (c == ':'
+          ? previous != ANSWER_FIELD.charAt(0) && previous != WHOLE_ANSWER_FIELD.charAt(0)
+          : valueStart && (Character.isWhitespace(c) || c == '('));
+    }
+    return result.toString();
+  }
+
+  private static boolean startsNumericFieldName(String query, int start, char previous) {
+    if (!Character.isWhitespace(previous) && "(+-!".indexOf(previous) < 0) return false;
+    int end = start;
+    while (end < query.length() && (Character.isDigit(query.charAt(end)) || query.charAt(end) == '.')) end++;
+    return end > start && end < query.length() && query.charAt(end) == ':';
+  }
+
+  private static String removeEnclosingQuotes(String query) {
     return query.length() >= 2 ? query.substring(1, query.length() - 1) : "";
   }
 

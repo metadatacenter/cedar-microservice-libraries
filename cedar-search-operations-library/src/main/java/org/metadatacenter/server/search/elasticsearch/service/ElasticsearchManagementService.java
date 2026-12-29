@@ -188,11 +188,14 @@ public class ElasticsearchManagementService {
   /**
    * Atomically moves an alias to a single concrete index. The remove and add actions are submitted
    * together so clients never observe an intermediate cluster state without the alias.
+   * <p>
+   * The removal covers only the indices named after the alias, which are the only ones that carry it. Naming every
+   * index would fail the move whenever an unrelated index is deleted while it runs.
    */
   public boolean replaceAlias(String indexName, String aliasName) throws CedarProcessingException {
     IndicesAliasesRequest request = new IndicesAliasesRequest();
     request.addAliasAction(IndicesAliasesRequest.AliasActions.remove()
-        .indices("*")
+        .indices(aliasName + "-*")
         .alias(aliasName)
         .mustExist(false));
     request.addAliasAction(IndicesAliasesRequest.AliasActions.add()

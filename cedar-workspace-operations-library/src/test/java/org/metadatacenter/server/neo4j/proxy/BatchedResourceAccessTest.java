@@ -79,4 +79,44 @@ class BatchedResourceAccessTest {
           "a later page reads a revocation immediately, without a permission cache");
     }
   }
+
+  @Test
+  void onlyARoleGivenOnTheResourceItselfMakesItShared() throws Exception {
+    try (var driver = GraphDatabase.driver(ScratchNeo4j.boltURI(), AuthTokens.none());
+         var session = driver.session()) {
+      String own = USER + "-sharing";
+      String prefix = PREFIX + "sharing-";
+      session.run("CREATE (u:User {_id:$user}), (other:User {_id:$user + '-other'}), (g:Group {_id:$user + '-group'}) "
+          + "WITH u, other, g UNWIND ['private','user','group','open'] AS name "
+          + "CREATE (u)-[:OWNS]->(r:Folder:FileSystemResource {_id:$prefix + name, resourceType:'folder'}) "
+          + "FOREACH (x IN CASE name WHEN 'user' THEN [1] ELSE [] END | CREATE (other)-[:VIEWER_ROLE]->(r)) "
+          + "FOREACH (x IN CASE name WHEN 'group' THEN [1] ELSE [] END | CREATE (g)-[:MANAGER_ROLE]->(r)) "
+          + "FOREACH (x IN CASE name WHEN 'open' THEN [1] ELSE [] END | SET r.isOpen = true)",
+          Map.of("user", own, "prefix", prefix)).consume();
+      session.run("MATCH (u:User {_id:$user}), (folder {_id:$prefix + 'user'}) "
+          + "CREATE (u)-[:OWNS]->(r:Folder:FileSystemResource {_id:$prefix + 'inside', resourceType:'folder'}), "
+          + "(folder)-[:CONTAINS]->(r)", Map.of("user", own, "prefix", prefix)).consume();
+      var proxies = mock(Neo4JProxies.class);
+      var driverField = Neo4JProxies.class.getDeclaredField("driver");
+      driverField.setAccessible(true);
+      driverField.set(proxies, driver);
+      var proxy = new Neo4JProxyResourcePermission(proxies, mock(CedarConfig.class));
+      var ids = new ArrayList<CedarFilesystemResourceId>();
+      for (String name : List.of("private", "user", "group", "open", "inside")) {
+        ids.add(CedarFolderId.build(prefix + name));
+      }
+      var owner = CedarUserId.build(own);
+      var access = proxy.getResourceAccess(owner, ids);
+      assertFalse(access.get(prefix + "private").shared(), "an owner alone shares with nobody");
+      assertTrue(access.get(prefix + "user").shared());
+      assertTrue(access.get(prefix + "group").shared());
+      assertFalse(access.get(prefix + "open").shared(), "OpenView gives nobody a role");
+      assertFalse(access.get(prefix + "inside").shared(), "a role on the folder is not a role on what it holds");
+      assertTrue(proxy.getResourceAccess(CedarUserId.build(own + "-other"), ids).get(prefix + "user").shared(),
+          "the person it is shared with sees the same answer");
+      session.run("MATCH (:User {_id:$user})-[grant:VIEWER_ROLE]->() DELETE grant", Map.of("user", own + "-other")).consume();
+      assertFalse(proxy.getResourceAccess(owner, ids).get(prefix + "user").shared(),
+          "taking the last role away ends the sharing at once");
+    }
+  }
 }

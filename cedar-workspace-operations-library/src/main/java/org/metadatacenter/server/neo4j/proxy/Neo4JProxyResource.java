@@ -31,6 +31,9 @@ import org.jspecify.annotations.Nullable;
 
 public class Neo4JProxyResource extends AbstractNeo4JProxy {
 
+  /** The most owned resources a search of what is shared with a user is given, well within what one search clause takes. */
+  private static final int OWNED_ELSEWHERE_LIMIT = 10_000;
+
   Neo4JProxyResource(Neo4JProxies proxies, CedarConfig cedarConfig) {
     super(proxies, cedarConfig);
   }
@@ -185,6 +188,18 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
     ModifiedDateConditions.parameters(params, modified);
     CypherQuery q = new CypherQueryWithParameters(cypher, params);
     return executeReadGetLong(q);
+  }
+
+  public List<String> ownedElsewhereIds(CedarUserId userId) {
+    CypherParameters params = new CypherParameters();
+    params.put(ParameterPlaceholder.USER_ID, userId);
+    params.put(ParameterPlaceholder.LIMIT, OWNED_ELSEWHERE_LIMIT);
+    List<String> ids = executeReadGetStringList(new CypherQueryWithParameters(CypherQueryBuilderResource.getOwnedElsewhereIdsQuery(), params));
+    if (ids.size() == OWNED_ELSEWHERE_LIMIT) {
+      log.warn("A user owns at least {} resources inside folders they cannot open. A search of what is shared with"
+          + " them finds only these: {}", OWNED_ELSEWHERE_LIMIT, userId.getId());
+    }
+    return ids;
   }
 
   public long viewSharedWithEverybodyFilteredCount(List<CedarResourceType> resourceTypes, ResourceVersionFilter version,

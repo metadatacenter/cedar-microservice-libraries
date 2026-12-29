@@ -18,12 +18,6 @@ public enum IndexingPhase {
   /** Claimed, and on an executor, but not yet doing anything. */
   PENDING("waiting to start"),
 
-  /**
-   * Loading the caDSR value sets ontology, so CDE values can be indexed. Only CEDAR installations
-   * that manage CDEs do this; elsewhere it fails fast with a warning and the rebuild carries on.
-   */
-  LOADING_VALUE_SETS("loading the value sets ontology"),
-
   /** Paging every resource out of the graph into the work list. No document is written yet. */
   ENUMERATING("reading every resource from the graph"),
 

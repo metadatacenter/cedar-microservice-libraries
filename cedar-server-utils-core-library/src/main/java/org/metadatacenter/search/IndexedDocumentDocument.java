@@ -34,7 +34,12 @@ public class IndexedDocumentDocument {
 
   public void setBooleanAnswers(List<BooleanAnswer> answers) { booleanAnswers = answers; }
 
-  protected @Nullable PossibleValues possibleValues;
+  private @Nullable PossibleValues possibleValues;
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable PossibleValues getPossibleValues() { return possibleValues; }
+
+  public void setPossibleValues(@Nullable PossibleValues possibleValues) { this.possibleValues = possibleValues; }
 
   protected @Nullable NodeSharePermission computedEverybodyPermission;
 
@@ -79,10 +84,6 @@ public class IndexedDocumentDocument {
   public @Nullable List<InfoField> getInfoFields() { return infoFields; }
 
   public void setInfoFields(List<InfoField> infoFields) { this.infoFields = infoFields; }
-
-  public void setPossibleValues(PossibleValues possibleValues) { this.possibleValues = possibleValues; }
-
-  public @Nullable PossibleValues getPossibleValues() { return this.possibleValues; }
 
   public @Nullable NodeSharePermission getComputedEverybodyPermission() {
     return computedEverybodyPermission;

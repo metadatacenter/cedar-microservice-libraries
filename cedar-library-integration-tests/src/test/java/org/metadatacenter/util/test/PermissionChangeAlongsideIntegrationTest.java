@@ -25,7 +25,10 @@ import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Session;
+import org.neo4j.driver.Transaction;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -68,6 +71,43 @@ public class PermissionChangeAlongsideIntegrationTest {
     Assertions.assertFalse(result.isError(), String.valueOf(result));
     Assertions.assertEquals(1, probes(marker));
     Assertions.assertEquals(ResourceRole.VIEWER, roleOfUser2(folder));
+  }
+
+  /** The search relay is told of a permission change here. Told before the commit, it would find no event. */
+  @Test
+  public void aPermissionChangeReportsItsCommitOnceTheAddedWriteCanBeRead() throws Exception {
+    FolderServerFolder folder = folder("Alongside reported");
+    String marker = UUID.randomUUID().toString();
+    List<Long> readable = new ArrayList<>();
+
+    permissions().updateResourcePermissions(folder.getResourceId(), grantToUser2(ResourceRole.VIEWER),
+        RevisionPrecondition.any(), reporting(marker, readable));
+    long revision = permissions().getVersionedResourcePermissions(folder.getResourceId()).revision();
+    permissions().transferResourceOwnership(folder.getResourceId(), user2.getResourceId(),
+        RevisionPrecondition.exact(revision), reporting(marker, readable));
+
+    Assertions.assertEquals(List.of(1L, 2L), readable);
+  }
+
+  @Test
+  public void aFailedAddedWriteReportsNoCommit() {
+    FolderServerFolder folder = folder("Alongside not reported");
+    GraphWrite failing = new GraphWrite() {
+      @Override
+      public void writeIn(Transaction transaction) {
+        throw new IllegalStateException("the event could not be recorded");
+      }
+
+      @Override
+      public void afterCommit() {
+        Assertions.fail("nothing was committed");
+      }
+    };
+
+    RuntimeException refused = Assertions.assertThrows(RuntimeException.class, () -> permissions()
+        .updateResourcePermissions(folder.getResourceId(), grantToUser2(ResourceRole.VIEWER),
+            RevisionPrecondition.any(), failing));
+    Assertions.assertTrue(String.valueOf(refused.getMessage()).contains("could not be recorded"), refused.toString());
   }
 
   @Test
@@ -121,6 +161,21 @@ public class PermissionChangeAlongsideIntegrationTest {
 
   private static GraphWrite probe(String marker) {
     return transaction -> transaction.run("CREATE (:AlongsideProbe {marker: $marker})", Map.of("marker", marker)).consume();
+  }
+
+  /** A probe that notes, when it hears of the commit, how many probes another session can read. */
+  private static GraphWrite reporting(String marker, List<Long> readable) {
+    return new GraphWrite() {
+      @Override
+      public void writeIn(Transaction transaction) {
+        probe(marker).writeIn(transaction);
+      }
+
+      @Override
+      public void afterCommit() {
+        readable.add(probes(marker));
+      }
+    };
   }
 
   private static long probes(String marker) {

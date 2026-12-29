@@ -1,5 +1,7 @@
 package org.metadatacenter.server.neo4j;
 
+import org.jspecify.annotations.Nullable;
+
 public interface PathUtil {
   String getSeparator();
 
@@ -9,7 +11,8 @@ public interface PathUtil {
 
   String normalizePath(String path);
 
-  String sanitizeName(String name);
+  /** The first character of a folder name that no folder name may hold, or null when the name is allowed. */
+  @Nullable String refusedCharacter(String name);
 
   String extractName(String path);
 

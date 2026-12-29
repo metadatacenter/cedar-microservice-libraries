@@ -49,6 +49,7 @@ public enum ParameterPlaceholder implements CypherQueryParameter {
   CATEGORY_ID_LIST("categoryIdList"),
   SPECIAL_GROUP("specialGroup"),
   NAME("name"),
+  NAME_WORDS("nameWords"),
   PREVIOUS_VERSION("previousVersion"),
   PUBLICATION_STATUS("publicationStatus"),
   PARENT_CATEGORY_ID("parentCategoryId"),

@@ -118,7 +118,11 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
           resource:<LABEL.FOLDER> AND (coalesce(resource.<PROP.IS_ROOT>, false)
             OR coalesce(resource.<PROP.IS_SYSTEM>, false)
             OR coalesce(resource.<PROP.IS_USER_HOME>, false)) AS protectedFolder,
-          EXISTS { MATCH (user)-[:OWNS]->(resource) } AS owner, role
+          EXISTS { MATCH (user)-[:OWNS]->(resource) } AS owner, role,
+          EXISTS {
+            MATCH (principal)-[:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(resource)
+            WHERE principal:<LABEL.USER> OR principal:<LABEL.GROUP>
+          } AS shared
         """;
   }
 
@@ -152,7 +156,10 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         """.formatted(grantLabels);
   }
 
-  /** Traverse ancestors once for every named role; avoid six separate materialization reads. */
+  /**
+   * Traverse ancestors once for every named role; avoid six separate materialization reads. Each role says
+   * whether it comes from the Everybody group, so that it can be told from one given to the principal.
+   */
   public static String getMaterializedNamedRoles() {
     return """
         MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:{<PH.FS_RESOURCE_ID>}})
@@ -162,19 +169,19 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         CALL {
           WITH principal, grant
           WITH principal, grant WHERE principal:User
-          RETURN principal._id AS id, false AS isGroup, type(grant) AS role
+          RETURN principal._id AS id, false AS isGroup, type(grant) AS role, false AS throughEverybody
           UNION
           WITH principal, grant
           MATCH (user:User)-[:MEMBEROF]->(principal:Group)
           WHERE type(grant) <> 'OWNS'
-          RETURN user._id AS id, false AS isGroup, type(grant) AS role
+          RETURN user._id AS id, false AS isGroup, type(grant) AS role, %1$s AS throughEverybody
           UNION
           WITH principal, grant
           WITH principal, grant WHERE principal:Group AND type(grant) <> 'OWNS'
-          RETURN principal._id AS id, true AS isGroup, type(grant) AS role
+          RETURN principal._id AS id, true AS isGroup, type(grant) AS role, %1$s AS throughEverybody
         }
-        RETURN DISTINCT id, isGroup, role
-        """;
+        RETURN DISTINCT id, isGroup, role, throughEverybody
+        """.formatted(isEverybodyGroup("principal"));
   }
 
   public static String getTransitiveEverybodyPermission() {
@@ -203,20 +210,21 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
           CALL {
             WITH principal, grant
             WITH principal, grant WHERE principal:User
-            RETURN principal._id AS principalId, false AS isGroup, type(grant) AS role
+            RETURN principal._id AS principalId, false AS isGroup, type(grant) AS role, false AS throughEverybody
             UNION
             WITH principal, grant
             MATCH (user:User)-[:MEMBEROF]->(principal:Group)
             WHERE type(grant) <> 'OWNS'
-            RETURN user._id AS principalId, false AS isGroup, type(grant) AS role
+            RETURN user._id AS principalId, false AS isGroup, type(grant) AS role, %1$s AS throughEverybody
             UNION
             WITH principal, grant
             WITH principal, grant WHERE principal:Group AND type(grant) <> 'OWNS'
-            RETURN principal._id AS principalId, true AS isGroup, type(grant) AS role
+            RETURN principal._id AS principalId, true AS isGroup, type(grant) AS role, %1$s AS throughEverybody
           }
-          RETURN collect(DISTINCT {id:principalId, isGroup:isGroup, role:role}) AS grants
+          RETURN collect(DISTINCT {id:principalId, isGroup:isGroup, role:role,
+            throughEverybody:throughEverybody}) AS grants
         }
         RETURN id, resource.<PROP.EVERYBODY_PERMISSION> AS everybody, inheritedEverybody, grants
-        """;
+        """.formatted(isEverybodyGroup("principal"));
   }
 }

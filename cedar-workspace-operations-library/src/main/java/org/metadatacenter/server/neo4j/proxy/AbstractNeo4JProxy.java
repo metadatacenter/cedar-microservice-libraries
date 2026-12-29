@@ -17,6 +17,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.result.ResultTuple;
 import org.metadatacenter.server.logging.AppLogger;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.ResourcePage;
 import org.metadatacenter.server.SiblingNameConflictException;
 import org.metadatacenter.server.logging.filter.LoggingContext;
@@ -30,7 +31,10 @@ import org.metadatacenter.server.neo4j.CypherQueryLiteral;
 import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.GraphTransactionTimeouts;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
+import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.log.CypherQueryLog;
+import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import org.metadatacenter.server.neo4j.util.Neo4JUtil;
 import org.metadatacenter.util.json.JsonMapper;
 import org.neo4j.driver.*;
@@ -44,11 +48,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -67,6 +73,11 @@ public abstract class AbstractNeo4JProxy {
   protected final Driver driver;
 
   protected static final Logger log = LoggerFactory.getLogger(AbstractNeo4JProxy.class);
+
+  /** The code Neo4j gives a query that matched a node which another transaction then deleted. */
+  private static final String DELETED_DURING_READ = "Neo.ClientError.Statement.EntityNotFound";
+
+  private static final int MAX_READ_ATTEMPTS = 5;
 
   protected AbstractNeo4JProxy(Neo4JProxies proxies, CedarConfig cedarConfig) {
     this.proxies = proxies;
@@ -208,10 +219,29 @@ public abstract class AbstractNeo4JProxy {
     }
   }
 
+  /**
+   * Runs a change and the write a caller added to it in one transaction, then tells the caller's write that both
+   * have committed. Work that answers null or false changed nothing, so nothing is written with it.
+   */
+  protected <T> T executeInWriteTransaction(Function<Transaction, T> change, GraphWrite alongside,
+                                            String eventDescription) {
+    T result = executeInWriteTransaction(tx -> {
+      T changed = change.apply(tx);
+      if (hasChanged(changed)) alongside.writeIn(tx);
+      return changed;
+    }, eventDescription);
+    if (hasChanged(result)) alongside.afterCommit();
+    return result;
+  }
+
+  private static boolean hasChanged(@Nullable Object result) {
+    return result != null && !Boolean.FALSE.equals(result);
+  }
+
   /** Runs caller-supplied work against one consistent read transaction. */
   protected <T> T executeInReadTransaction(Function<Transaction, T> work, String eventDescription) {
     try (Session session = driver.session()) {
-      return session.readTransaction(work::apply, GraphTransactionTimeouts.request());
+      return readPastDeletions(session, work::apply, GraphTransactionTimeouts.request());
     } catch (ClientException ex) {
       log.error("Error while " + eventDescription, ex);
       throw new RuntimeException("Error while " + eventDescription + ": " + ex.getMessage(), ex);
@@ -369,6 +399,24 @@ public abstract class AbstractNeo4JProxy {
     return null;
   }
 
+  /**
+   * Runs a read, and runs it again when Neo4j reports that a node the query matched was deleted before
+   * the query finished with it. A read changes nothing, so the next one answers from the graph after the
+   * deletion. The attempts are limited, since each further deletion can fail another read.
+   */
+  private <R extends @Nullable Object> R readPastDeletions(Session session, TransactionWork<R> work,
+                                                           TransactionConfig txConfig) {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return session.readTransaction(work, txConfig);
+      } catch (ClientException ex) {
+        if (attempt == MAX_READ_ATTEMPTS || !DELETED_DURING_READ.equals(ex.code())) {
+          throw ex;
+        }
+      }
+    }
+  }
+
   private org.neo4j.driver.@Nullable Record executeQueryGetRecord(Session session, CypherQuery q) {
     org.neo4j.driver.Record record = null;
     CypherQueryLog queryLog = null;
@@ -377,7 +425,7 @@ public abstract class AbstractNeo4JProxy {
         final String runnableQuery = qp.getRunnableQuery();
         final Map<String, Object> parameterMap = qp.getParameterMap();
         queryLog = prepareQueryLog("getRecord", qp);
-        record = session.readTransaction(tx -> {
+        record = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery, parameterMap);
           return result.hasNext() ? result.next() : null;
         }, GraphTransactionTimeouts.request());
@@ -385,7 +433,7 @@ public abstract class AbstractNeo4JProxy {
       case CypherQueryLiteral literal -> {
         final String runnableQuery = literal.getRunnableQuery();
         queryLog = prepareQueryLog("getRecord", literal);
-        record = session.readTransaction(tx -> {
+        record = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery);
           return result.hasNext() ? result.next() : null;
         }, GraphTransactionTimeouts.request());
@@ -450,9 +498,10 @@ public abstract class AbstractNeo4JProxy {
     try (Session session = driver.session()) {
       org.neo4j.driver.Record record = executeQueryGetRecord(session, q);
       // A concurrent delete can remove the matched node before Neo4j reads its properties.
-      // Recheck an empty resource in a fresh transaction. Only a missing row means absence.
+      // A typed folder lookup can see the same empty node as an untyped lookup.
+      // Recheck in a fresh transaction. Only a missing row means absence.
       // A persistent empty node or an unknown resource type still fails deserialization.
-      if (type == FileSystemResource.class && record != null && record.get(0).asNode().size() == 0) {
+      if (readsEveryResourceType(type) && record != null && record.get(0).asNode().size() == 0) {
         record = executeQueryGetRecord(session, q);
       }
       return extractClassFromRecord(record, type);
@@ -471,7 +520,7 @@ public abstract class AbstractNeo4JProxy {
         final String runnableQuery = qp.getRunnableQuery();
         final Map<String, Object> parameterMap = qp.getParameterMap();
         queryLog = prepareQueryLog("getRecordList", qp);
-        records = session.readTransaction(tx -> {
+        records = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery, parameterMap);
           List<org.neo4j.driver.Record> nodes = new ArrayList<>();
           while (result.hasNext()) {
@@ -483,7 +532,7 @@ public abstract class AbstractNeo4JProxy {
       case CypherQueryLiteral literal -> {
         final String runnableQuery = literal.getRunnableQuery();
         queryLog = prepareQueryLog("getRecordList", literal);
-        records = session.readTransaction(tx -> {
+        records = readPastDeletions(session, tx -> {
           Result result = tx.run(runnableQuery);
           List<org.neo4j.driver.Record> nodes = new ArrayList<>();
           while (result.hasNext()) {
@@ -499,6 +548,67 @@ public abstract class AbstractNeo4JProxy {
     return records;
   }
 
+  /**
+   * The query's rows, without the nodes a concurrent transaction deleted while the query read them.
+   * Neo4j returns such a node with no properties, which reads as no resource at all.
+   *
+   * <p>A row of one node is an item of a listing, and is left out once the node is confirmed gone. A
+   * path, or a row of several nodes, also states how its nodes are connected, so leaving one out would
+   * misstate it. The query runs once more instead, and answers from the graph after the deletion. A
+   * node that exists without properties stays in its row, so it still fails deserialization.</p>
+   */
+  private @Nullable List<org.neo4j.driver.Record> readRecordsWithoutDeletedNodes(Session session, CypherQuery q,
+                                                                                 TransactionConfig txConfig) {
+    List<org.neo4j.driver.Record> records = executeQueryGetRecordList(session, q, txConfig);
+    if (records != null && records.stream().anyMatch(this::isConnectedRowWithAnEmptyNode)) {
+      records = executeQueryGetRecordList(session, q, txConfig);
+    }
+    if (records == null) {
+      return null;
+    }
+    Set<String> deleted = new HashSet<>();
+    for (org.neo4j.driver.Record r : records) {
+      if (isOneEmptyNode(r)) {
+        deleted.add(r.get(0).asNode().elementId());
+      }
+    }
+    if (deleted.isEmpty()) {
+      return records;
+    }
+    CypherParameters params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID_LIST, List.copyOf(deleted));
+    List<org.neo4j.driver.Record> present = executeQueryGetRecordList(session,
+        new CypherQueryWithParameters(CypherQueryBuilderResource.getEmptyNodesByElementIds(), params),
+        GraphTransactionTimeouts.request());
+    if (present != null) {
+      present.forEach(r -> deleted.remove(r.get(0).asString()));
+    }
+    return records.stream()
+        .filter(r -> !isOneEmptyNode(r) || !deleted.contains(r.get(0).asNode().elementId()))
+        .toList();
+  }
+
+  private boolean isEmptyNode(Value value) {
+    return value.type().equals(driver.defaultTypeSystem().NODE()) && value.asNode().size() == 0;
+  }
+
+  private boolean isOneEmptyNode(org.neo4j.driver.Record r) {
+    return r.size() == 1 && isEmptyNode(r.get(0));
+  }
+
+  private boolean isConnectedRowWithAnEmptyNode(org.neo4j.driver.Record r) {
+    if (r.size() > 1) {
+      return r.values().stream().anyMatch(this::isEmptyNode);
+    }
+    if (r.size() == 1 && r.get(0).type().equals(driver.defaultTypeSystem().PATH())) {
+      for (Node n : r.get(0).asPath().nodes()) {
+        if (n.size() == 0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   protected <T extends CedarResource> List<T> executeReadGetList(CypherQuery q, Class<T> type) {
     return executeReadGetList(q, type, GraphTransactionTimeouts.request());
@@ -512,7 +622,7 @@ public abstract class AbstractNeo4JProxy {
                                                                  TransactionConfig txConfig) {
     List<T> folderServerNodeList = new ArrayList<>();
     try (Session session = driver.session()) {
-      List<org.neo4j.driver.Record> records = executeQueryGetRecordList(session, q, txConfig);
+      List<org.neo4j.driver.Record> records = readRecordsWithoutDeletedNodes(session, q, txConfig);
       if (records != null) {
         for (org.neo4j.driver.Record r : records) {
           if (r.size() == 1) {
@@ -679,7 +789,7 @@ public abstract class AbstractNeo4JProxy {
 
     List<Map<String, Object>> folderServerNodeList = new ArrayList<>();
     try (Session session = driver.session()) {
-      List<org.neo4j.driver.Record> records = executeQueryGetRecordList(session, q, GraphTransactionTimeouts.request());
+      List<org.neo4j.driver.Record> records = readRecordsWithoutDeletedNodes(session, q, GraphTransactionTimeouts.request());
       if (records != null) {
         for (org.neo4j.driver.Record r : records) {
           if (r.size() == 1) {

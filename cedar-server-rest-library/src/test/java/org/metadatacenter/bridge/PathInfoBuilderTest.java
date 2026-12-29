@@ -68,7 +68,7 @@ class PathInfoBuilderTest {
   }
 
   private void grant(FolderServerResourceExtract resource, ResourceAuthority authority) {
-    access.put(resource.getId(), new ResourceAccess(authority, ResourceAccessContext.ordinary(resource.getType())));
+    access.put(resource.getId(), new ResourceAccess(authority, ResourceAccessContext.ordinary(resource.getType()), false));
   }
 
   @Test

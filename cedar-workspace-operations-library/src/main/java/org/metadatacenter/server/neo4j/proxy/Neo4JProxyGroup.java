@@ -12,13 +12,17 @@ import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedGroupUsers;
 import org.metadatacenter.server.VersionedResource;
+import org.metadatacenter.server.CallerGroup;
+import org.metadatacenter.server.GroupAdministrator;
 import org.metadatacenter.server.GroupCallerMembership;
+import org.metadatacenter.server.GroupDeparture;
 import org.metadatacenter.server.neo4j.cypher.NodeProperty;
 import org.metadatacenter.server.neo4j.cypher.parameter.AbstractCypherParamBuilder;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderGroup;
 import org.metadatacenter.server.neo4j.cypher.parameter.CypherParamBuilderUser;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderGroup;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import org.metadatacenter.server.security.model.auth.CedarGroupUser;
 import org.metadatacenter.server.security.model.auth.CedarGroupUsers;
 import org.metadatacenter.util.json.JsonMapper;
@@ -142,16 +146,66 @@ public class Neo4JProxyGroup extends AbstractNeo4JProxy {
   }
 
   GroupCallerMembership findCallerMembership(CedarGroupId groupId, CedarUserId callerId) {
-    CypherParameters params = CypherParamBuilderGroup.matchId(groupId);
-    params.put(org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder.USER_ID, callerId);
     CypherQueryWithParameters query = new CypherQueryWithParameters(
-        CypherQueryBuilderGroup.getCallerMembership(), params);
-    return executeInReadTransaction(tx -> {
-      Result result = run(tx, query);
-      if (!result.hasNext()) return null;
-      Record record = result.next();
-      return new GroupCallerMembership(record.get("member").asBoolean(), record.get("administrator").asBoolean());
-    }, "reading the caller's group membership");
+        CypherQueryBuilderGroup.getCallerMembership(), groupAndUser(groupId, callerId));
+    return executeInReadTransaction(tx -> readCallerMembership(run(tx, query)),
+        "reading the caller's group membership");
+  }
+
+  private static CypherParameters groupAndUser(CedarGroupId groupId, CedarUserId userId) {
+    CypherParameters params = CypherParamBuilderGroup.matchId(groupId);
+    params.put(ParameterPlaceholder.USER_ID, userId);
+    return params;
+  }
+
+  private static @Nullable GroupCallerMembership readCallerMembership(Result result) {
+    if (!result.hasNext()) {
+      return null;
+    }
+    Record record = result.next();
+    return new GroupCallerMembership(record.get("member").asBoolean(), record.get("administrator").asBoolean());
+  }
+
+  List<GroupAdministrator> findGroupAdministrators(CedarGroupId groupId) {
+    CypherQueryWithParameters query = new CypherQueryWithParameters(
+        CypherQueryBuilderGroup.getGroupAdministrators(), CypherParamBuilderGroup.matchId(groupId));
+    return executeInReadTransaction(tx -> run(tx, query).list(record -> new GroupAdministrator(
+        record.get("firstName").asString(null), record.get("lastName").asString(null))),
+        "listing a group's administrators");
+  }
+
+  /**
+   * Ends the caller's membership. The group is locked before the caller's relationships are read, so
+   * one who is made an administrator meanwhile is not left administering a group they left.
+   */
+  GroupDeparture leaveGroup(CedarGroupId groupId, CedarUserId callerId) {
+    return executeInWriteTransaction(tx -> {
+      Result locked = run(tx, new CypherQueryWithParameters(
+          CypherQueryBuilderGroup.lockGroupMembership(), CypherParamBuilderGroup.matchId(groupId)));
+      if (!locked.hasNext()) {
+        return GroupDeparture.NO_SUCH_GROUP;
+      }
+      locked.consume();
+      CypherParameters params = groupAndUser(groupId, callerId);
+      GroupCallerMembership membership = readCallerMembership(run(tx, new CypherQueryWithParameters(
+          CypherQueryBuilderGroup.getCallerMembership(), params)));
+      if (membership == null || !membership.member() && !membership.administrator()) {
+        return GroupDeparture.NOT_A_MEMBER;
+      }
+      if (membership.administrator()) {
+        return GroupDeparture.ADMINISTRATOR;
+      }
+      run(tx, new CypherQueryWithParameters(CypherQueryBuilderGroup.endMembership(), params)).consume();
+      return GroupDeparture.LEFT;
+    }, "leaving a group");
+  }
+
+  List<CallerGroup> findCallerGroups(CedarUserId callerId) {
+    CypherQueryWithParameters query = new CypherQueryWithParameters(
+        CypherQueryBuilderGroup.getCallerGroups(), CypherParamBuilderUser.matchUserId(callerId));
+    return executeInReadTransaction(tx -> run(tx, query).list(record -> new CallerGroup(
+        record.get("id").asString(), record.get("member").asBoolean(), record.get("administrator").asBoolean())),
+        "listing the caller's groups");
   }
 
   /**

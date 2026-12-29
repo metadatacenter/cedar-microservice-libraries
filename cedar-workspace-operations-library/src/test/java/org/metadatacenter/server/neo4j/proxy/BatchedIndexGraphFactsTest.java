@@ -6,7 +6,11 @@ import org.metadatacenter.id.*;
 import org.metadatacenter.model.folderserver.basic.*;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.server.*;
+import org.metadatacenter.server.neo4j.CypherQueryWithParameters;
 import org.metadatacenter.server.neo4j.ScratchNeo4j;
+import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFilesystemResource;
+import org.metadatacenter.server.neo4j.parameter.CypherParameters;
+import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
 import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.util.json.JsonMapper;
@@ -98,6 +102,33 @@ class BatchedIndexGraphFactsTest {
     assertEquals(ResourceRole.MANAGER, materialized.getUserRoles().get("https://metadatacenter.org/users/batch-owner"));
   }
 
+  @Test void whatEverybodyMayReadIsRecordedOnceAndWhatSomeoneWasGivenIsRecordedForThem() throws Exception {
+    try (var session = driver.session()) {
+      session.run("""
+          MATCH (parent {_id:$parent}), (viewer {_id:'viewer'}), (member {_id:'member'})
+          SET parent.everybodyPermission='read'
+          CREATE (everybody:Group {_id:'everybody', specialGroup:'EVERYBODY'})-[:VIEWER_ROLE]->(parent),
+            (viewer)-[:MEMBEROF]->(everybody), (member)-[:MEMBEROF]->(everybody),
+            (:User {_id:'outsider'})-[:MEMBEROF]->(everybody)
+          """, Map.of("parent", parent.getId())).consume();
+    }
+    assertScalarEquivalence();
+    var given = permissions.getResourceMaterializedPermissions(ids).get(template.getId());
+    assertEquals(ResourceRole.VIEWER, given.getUserRoles().get("viewer"));
+    assertEquals(ResourceRole.EDITOR, given.getUserRoles().get("member"));
+    assertFalse(given.getUserRoles().containsKey("outsider"));
+    assertEquals(java.util.Set.of("group"), given.getGroupRoles().keySet());
+
+    // Without the public permission on the folder, the role each member holds is the only record of it.
+    try (var session = driver.session()) {
+      session.run("MATCH (p {_id:$id}) REMOVE p.everybodyPermission", Map.of("id", parent.getId())).consume();
+    }
+    assertScalarEquivalence();
+    var unmarked = permissions.getResourceMaterializedPermissions(ids).get(template.getId());
+    assertEquals(ResourceRole.VIEWER, unmarked.getUserRoles().get("outsider"));
+    assertEquals(ResourceRole.VIEWER, unmarked.getGroupRoles().get("everybody"));
+  }
+
   @Test void nextBatchSeesMovesGrantRevocationGroupChangesAndDeletion() throws Exception {
     assertScalarEquivalence();
     try (var session = driver.session()) {
@@ -143,6 +174,45 @@ class BatchedIndexGraphFactsTest {
           JsonMapper.STRICT_MAPPER.valueToTree(batched.getCurrentUserPermissions()));
       assertEquals(!successor, batched.getCurrentUserPermissions().isCanPublish());
     }
+  }
+
+  /** A folder of many items elsewhere in the tree must not cost anything for each item whose parent is read. */
+  @Test void readingParentsWalksUpFromEachItemRatherThanDownTheWholeTree() {
+    int items = 2000;
+    try (var session = driver.session()) {
+      // The planner looks the root up by its name first only where the deployment's index offers it.
+      session.run("CREATE INDEX folder_name IF NOT EXISTS FOR (f:Folder) ON (f.schema_name)").consume();
+      session.run("CREATE INDEX resource_id IF NOT EXISTS FOR (r:FileSystemResource) ON (r._id)").consume();
+      session.run("CALL db.awaitIndexes()").consume();
+      // A large folder on each side of the item's own, so that a walk down reads one of them in either order.
+      for (String wide : List.of("before", "after")) {
+        session.run("MATCH (root {_id:$root}) "
+            + "CREATE (root)-[:CONTAINS]->(wide:Folder:FileSystemResource:Resource {_id:$wide, schema_name:$wide}) "
+            + "WITH wide UNWIND range(1, $items) AS i "
+            + "CREATE (wide)-[:CONTAINS]->(:Field:Artifact:FileSystemResource:Resource {_id:$wide + i})",
+            Map.of("root", root.getId(), "wide", wide, "items", items)).consume();
+        if (wide.equals("before")) {
+          session.run("MATCH (root {_id:$root})-[r:CONTAINS]->(parent {_id:$parent}) DELETE r "
+              + "CREATE (root)-[:CONTAINS]->(parent)",
+              Map.of("root", root.getId(), "parent", parent.getId())).consume();
+        }
+      }
+      var parameters = new CypherParameters();
+      parameters.put(ParameterPlaceholder.ID_LIST, List.of(template.getId()));
+      parameters.put(ParameterPlaceholder.NAME, "/");
+      var query = new CypherQueryWithParameters(CypherQueryBuilderFilesystemResource.getParentFolderIds(), parameters);
+      var profile = session.run("PROFILE " + query.getRunnableQuery(), query.getParameterMap()).consume().profile();
+      long hits = walkHits(profile);
+      session.run("DROP INDEX folder_name").consume();
+      session.run("DROP INDEX resource_id").consume();
+      assertTrue(hits > 0 && hits < 100, "the walk for one item cost " + hits + " database hits");
+    }
+    assertEquals(parent.getId(), folders.findParentFolderIds(ids).get(template.getId()));
+  }
+
+  private static long walkHits(org.neo4j.driver.summary.ProfiledPlan plan) {
+    long own = plan.operatorType().startsWith("VarLengthExpand") ? plan.dbHits() : 0;
+    return own + plan.children().stream().mapToLong(BatchedIndexGraphFactsTest::walkHits).sum();
   }
 
   @Test void emptyAndOversizedBatchesHaveExplicitBounds() {

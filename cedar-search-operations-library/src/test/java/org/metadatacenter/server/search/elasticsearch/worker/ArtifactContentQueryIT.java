@@ -5,9 +5,11 @@ import org.apache.http.HttpHost;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.metadatacenter.config.OpensearchConfig;
 import org.metadatacenter.model.request.ModifiedDateRange;
 import org.metadatacenter.model.request.SearchSharingFilter;
@@ -30,6 +32,7 @@ import org.opensearch.search.SearchHit;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -98,14 +101,31 @@ class ArtifactContentQueryIT {
     index("slash", List.of(field("Units", "Units", "Moles/volume")), false,
         "Moles/volume in Dried blood spot", "corpus Moles/volume in Dried blood spot");
     index("hyphen", List.of(), false, "2-Dimensional Electrophoresis", "corpus 2-Dimensional Electrophoresis");
+    index("cde-status", List.of(field("Patient Vital Status (5)", "Vital Status", "Alive")), false);
+    index("cde-other-status", List.of(field("Patient Vital Status (2847330)", "Vital Status", "Alive")), false);
+    index("cde-same-words", List.of(field("Status of Patient (5)", "Patient", "Vital")), false,
+        "Patient Vital Status", "corpus Patient Vital Status 5");
+    index("cde-question", List.of(field("Tumor [size]: mm", "Is the tumor (primary) known?", "Yes")), false);
+    index("email", List.of(), false, "Contact", "corpus write to help-desk@example.org for access");
+    index("url", List.of(), false, "Protocol", "corpus see https://example.org/guide/part-1?x=2 for the protocol");
+    index("p-value", List.of(field("5", "5", "p<0.05")), false, "Significance p<0.05", "corpus grown 50% in C++");
+    index("japanese", List.of(), false, "臨床試験", "corpus 臨床試験");
+    index("x".repeat(400), List.of(field("Notes", "Notes", "w".repeat(40000))), false, "Long description",
+        "corpus " + "word ".repeat(9000) + "finalword");
+    index("accent", List.of(field("Notes", "Notes", "Entérite aiguë")), false, "Étude Clinique", "corpus Étude Clinique");
+    index("accent-marks", List.of(), false, "e\u0301tude marks", "corpus e\u0301tude marks");
+    index("devanagari", List.of(), false, "हिन्दी नाम", "corpus हिन्दी नाम");
+    // Ranking: only the last of these is named exactly what a person types.
+    index("rank-words", List.of(), false, "Protocol for a rankprobe", "corpus");
+    index("rank-phrase", List.of(), false, "A rankprobe protocol", "corpus");
+    index("rank-prefix", List.of(), false, "Rankprobe protocol for adults", "corpus");
+    index("rank-one-word", List.of(), false, "Aardvark rankprobe", "corpus");
+    index("rank-description", List.of(), false, "Aardvark", "corpus rankprobe protocol");
+    index("rank-z-exact", List.of(), false, "Ránkprobe Protocol", "corpus");
+    for (String name : List.of("order zebra", "order Éclair", "order Banana", "order apple", "order eclipse"))
+      index("order-" + name.substring(6), List.of(), false, name, "corpus sortprobe");
     index("tie-z", List.of(), false, "Paging tie", "Paging tie");
     index("tie-a", List.of(), false, "Paging tie", "Paging tie");
-    index("pv-word", List.of(), false);
-    index("pv-substring", List.of(), false);
-    client.update(new org.opensearch.action.update.UpdateRequest(INDEX, "pv-word").doc(Map.of(
-        "possibleValues", Map.of("valueLabels", List.of("Rad", "Yes", "Not available")))), RequestOptions.DEFAULT);
-    client.update(new org.opensearch.action.update.UpdateRequest(INDEX, "pv-substring").doc(Map.of(
-        "possibleValues", Map.of("valueLabels", List.of("Radiation", "Yes indeed", "Not always available")))), RequestOptions.DEFAULT);
     indexSharing("owner-private", "owner", List.of(key("owner")), null);
     indexSharing("reader-owned", "reader", List.of(key("reader")), null);
     for (ResourceRole role : List.of(ResourceRole.VIEWER, ResourceRole.EDITOR, ResourceRole.MANAGER))
@@ -113,6 +133,7 @@ class ArtifactContentQueryIT {
           CedarNodeMaterializedPermissions.getKey("reader", role)), null);
     indexSharing("public-read", "owner", List.of(key("owner")), "read");
     indexSharing("public-write", "owner", List.of(key("owner")), "write");
+    indexSharing("public-and-shared", "owner", List.of(key("owner"), key("reader")), "read");
     indexSharing("inaccessible", "third", List.of(key("third")), null);
     client.indices().refresh(new RefreshRequest(INDEX), RequestOptions.DEFAULT);
   }
@@ -128,7 +149,7 @@ class ArtifactContentQueryIT {
                             String name, String summary) throws Exception {
     client.index(new IndexRequest(INDEX).id(id).source(Map.of(
         "cid", id, "summaryText", summary, "infoFields", fields,
-        "info", Map.of("resourceType", "instance", "schema:name", name),
+        "info", Map.of("resourceType", "instance", "schema:name", name, "schema:description", summary),
         "users", hidden ? List.of(key("owner")) : List.of(key("owner"), key("reader")))), RequestOptions.DEFAULT);
   }
   private static String key(String user) { return CedarNodeMaterializedPermissions.getKey(user, ResourceRole.VIEWER); }
@@ -200,14 +221,43 @@ class ArtifactContentQueryIT {
         c("Notes:Rad\\*", "rad-word"),
         c("Notes: Rad", "rad-word"),
         c("Notes: AND \"Rad\"", "rad-word"),
-        c("[pv]Rad", "pv-word"),
-        c("[pv]rad*", "pv-word", "pv-substring"),
-        c("[pv]\"rad*\"", "pv-word"),
-        c("[pv]=YES", "pv-word"),
-        c("[pv]=\"Yes\"", "pv-word"),
-        c("[pv]\"Not available\"", "pv-word"),
-        c("[pv]=\"Not available\"", "pv-word"),
-        c("[pv]Yes AND NOT [pv]=\"Yes indeed\"", "pv-word"));
+        c("[pv]Rad"),
+        c("[pv](Rad OR Astronomy)"),
+        c("help-desk@example.org", "email"),
+        c("desk@example.org", "email"),
+        c("https://example.org/guide/part-1?x=2", "url"),
+        c("\"https://example.org/guide/part-1?x=2\"", "url"),
+        c("(https://example.org/guide/part-1?x=2)", "url"),
+        c("<https://example.org/guide/part-1?x=2>", "url"),
+        c("see=https://example.org/guide/part-1?x=2", "url"),
+        c("<https://example.org/guide/part-3>"),
+        c("https://example.org/guide/part-3"),
+        c("\"see https://example.org/guide/part-1?x=2 for\"", "url"),
+        c("\"see https://example.org/guide/part-3 for\""),
+        c("p<0.05", "p-value"),
+        c("50%", "p-value"),
+        c("Moles/volume", "slash"),
+        c("Moles/mass"),
+        c("臨床", "japanese"),
+        c("試験臨床"),
+        c("etude", "accent", "accent-marks"),
+        c("ÉTUDE", "accent", "accent-marks"),
+        c("étud*", "accent", "accent-marks"),
+        c("\"etude clinique\"", "accent"),
+        c("Notes:enterite", "accent"),
+        c("Notes:\"Enterite aigue\"", "accent"),
+        c("हिन्दी", "devanagari"),
+        c("5:p<0.05", "p-value"),
+        c("Units:Moles/volume", "slash"),
+        c("finalword", "x".repeat(400)),
+        c("\"Patient Vital Status (5)\":", "cde-status"),
+        c("\"Patient Vital Status \\(5\\)\":", "cde-status"),
+        c("\"Patient Vital Status (5)\":Alive", "cde-status"),
+        c("\"Patient Vital Status (5)\":Dead"),
+        c("\"Patient Vital Status (5)\": OR \"Patient Vital Status (2847330)\":", "cde-status", "cde-other-status"),
+        c("\"Vital Status\": NOT \"Patient Vital Status (5)\":", "cde-other-status"),
+        c("\"Tumor [size]: mm\":Yes", "cde-question"),
+        c("\"Is the tumor (primary) known?\":Yes", "cde-question"));
     return cases.stream().flatMap(test -> Stream.of(false, true).flatMap(wrapped ->
         Stream.of("owner", "reader").flatMap(user -> Stream.of(false, true).map(deep -> Arguments.of(
             wrapped ? "corpus AND (" + test.query + ")" : test.query, user, deep,
@@ -228,10 +278,69 @@ class ArtifactContentQueryIT {
     assertEquals(expected, Set.copyOf(ids));
   }
 
+  @Test
+  void optionalNameRankingDoesNotRejectLongQuotedPhrases() throws Exception {
+    for (String phrase : List.of("ab ".repeat(1300), "界".repeat(400), "ß".repeat(600))) {
+      String query = "\"" + phrase + "\"";
+      assertEquals(List.of(), names(query, null));
+      assertEquals(List.of(), names(query, List.of("foldersFirst")));
+    }
+  }
+
+  @Test
+  void aSearchWithoutASortPutsTheNameThatWasTypedFirst() throws Exception {
+    for (String query : List.of("rankprobe protocol", "\"Rankprobe protocol\"", "RANKPROBE PROTOCOL")) {
+      List<String> ids = names(query, null);
+      assertEquals(List.of("rank-z-exact", "rank-prefix", "rank-phrase"), ids.subList(0, 3), query);
+    }
+    assertEquals(List.of("rank-z-exact", "rank-prefix", "rank-phrase", "rank-words", "rank-one-word", "rank-description"),
+        names("rankprobe protocol", null).stream().filter(id -> id.startsWith("rank-")).toList());
+  }
+
+  @Test
+  void foldersFirstAloneRanksTheRestByBestMatch() throws Exception {
+    assertEquals(names("rankprobe protocol", null), names("rankprobe protocol", List.of("foldersFirst")));
+  }
+
+  @Test
+  void aSortByNameIgnoresCaseAndAccents() throws Exception {
+    List<String> ascending = List.of("order-apple", "order-Banana", "order-Éclair", "order-eclipse", "order-zebra");
+    assertEquals(ascending, names("sortprobe", List.of("name")));
+    assertEquals(ascending.reversed(), names("sortprobe", List.of("-name")));
+    assertEquals(ascending, names("sortprobe", null), "results that rank alike follow their names");
+  }
+
+  private static List<String> names(String query, List<String> sort) throws Exception {
+    return worker.search(context("owner"), query, List.of("instance"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, sort, 100, 0, ModifiedDateRange.ALL, SearchSharingFilter.ALL)
+        .getHits().stream().map(SearchHit::getId).toList();
+  }
+
   static Stream<Arguments> sharingMatrix() {
     return Stream.of(SearchSharingFilter.values()).flatMap(sharing -> Stream.of("owner", "reader")
         .flatMap(user -> Stream.of("search", "search-deep", "continuation")
             .map(path -> Arguments.of(sharing, user, path))));
+  }
+
+  /** A search of what is shared with a user finds what they own only where it is told they cannot open the folder. */
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"search", "search-deep", "continuation"})
+  void whatAUserOwnsInAFolderTheyCannotOpenIsAmongWhatIsSharedWithThem(String path) throws Exception {
+    List<String> elsewhere = List.of("reader-owned", "owner-private", "no-such-document");
+    var hits = switch (path) {
+      case "search" -> worker.search(context("reader"), "Notes:Sharingprobe", List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0, ModifiedDateRange.ALL,
+          SearchSharingFilter.SHARED_WITH_ME, Optional.empty(), List.of(), elsewhere).getHits();
+      case "search-deep" -> worker.searchDeep(context("reader"), "Notes:Sharingprobe", List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0, ModifiedDateRange.ALL,
+          SearchSharingFilter.SHARED_WITH_ME, Optional.empty(), List.of(), elsewhere).getHits();
+      default -> worker.searchDeepPage(context("reader"), "Notes:Sharingprobe", List.of("instance"), ResourceVersionFilter.ALL,
+          ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, null, null, ModifiedDateRange.ALL,
+          SearchSharingFilter.SHARED_WITH_ME, Optional.empty(), List.of(), elsewhere).result().getHits();
+    };
+    // Naming someone else's document does not disclose it.
+    assertEquals(Set.of("shared-VIEWER", "shared-EDITOR", "shared-MANAGER", "public-and-shared", "reader-owned"),
+        hits.stream().map(SearchHit::getId).collect(Collectors.toSet()));
   }
 
   @ParameterizedTest(name = "{0} / {1} / {2}")
@@ -239,9 +348,10 @@ class ArtifactContentQueryIT {
   void sharingConstrainsCountsAndEveryPage(SearchSharingFilter sharing, String user, String path) throws Exception {
     Set<String> shared = Set.of("shared-VIEWER", "shared-EDITOR", "shared-MANAGER");
     Set<String> expected = switch (sharing) {
-      case SHARED_WITH_EVERYBODY -> Set.of("public-read", "public-write");
-      case SHARED_WITH_ME -> user.equals("reader") ? shared : Set.of();
-      case ALL -> Stream.concat(shared.stream(), Stream.of("public-read", "public-write",
+      case SHARED_WITH_EVERYBODY -> Set.of("public-read", "public-write", "public-and-shared");
+      case SHARED_WITH_ME -> user.equals("reader")
+          ? Stream.concat(shared.stream(), Stream.of("public-and-shared")).collect(Collectors.toSet()) : Set.of();
+      case ALL -> Stream.concat(shared.stream(), Stream.of("public-read", "public-write", "public-and-shared",
           user.equals("reader") ? "reader-owned" : "owner-private")).collect(Collectors.toSet());
     };
     List<String> ids = new ArrayList<>();

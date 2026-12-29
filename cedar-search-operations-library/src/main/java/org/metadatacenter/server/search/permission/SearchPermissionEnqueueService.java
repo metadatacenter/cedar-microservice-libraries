@@ -6,6 +6,7 @@ import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.queue.util.PermissionQueueService;
 import org.metadatacenter.server.search.SearchPermissionQueueEvent;
 import org.metadatacenter.server.search.SearchPermissionQueueEventType;
+import org.neo4j.driver.Transaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,8 +48,16 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
   private void enqueue(String id, SearchPermissionQueueEventType eventType) {
     SearchPermissionQueueEvent event = new SearchPermissionQueueEvent(id, eventType);
     outbox.append(event);
-    // Only persistence belongs on the request thread. Coalesce notifications; the durable
-    // outbox, not the wakeup, is the source of truth (including across process restarts).
+    // Only persistence belongs on the request thread.
+    wakeRelay();
+  }
+
+  /**
+   * Sends the relay to look for events now. Call it once an event has committed: a relay that looks sooner finds
+   * nothing and then waits out its interval. Notifications coalesce, because the durable outbox, not the wakeup,
+   * is the source of truth (including across process restarts).
+   */
+  private void wakeRelay() {
     if (wakeup.availablePermits() == 0) {
       wakeup.release();
     }
@@ -154,14 +163,19 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
   /**
    * The event a permission change of this resource requires, written in the change's own graph
    * transaction (see {@link GraphWrite}), so the change cannot commit without it. The relay delivers it
-   * like an appended event; it is woken at once, and otherwise finds the event on its next pass.
+   * like an appended event. It is woken when the change commits, and otherwise finds the event on its next pass.
    */
   public GraphWrite permissionsChangedEvent(CedarFilesystemResourceId id, boolean folder) {
     SearchPermissionQueueEventType type = folder ? FOLDER_PERMISSION_CHANGED : RESOURCE_PERMISSION_CHANGED;
-    return transaction -> {
-      Neo4jSearchPermissionOutbox.appendIn(transaction, new SearchPermissionQueueEvent(id.getId(), type));
-      if (wakeup.availablePermits() == 0) {
-        wakeup.release();
+    return new GraphWrite() {
+      @Override
+      public void writeIn(Transaction transaction) {
+        Neo4jSearchPermissionOutbox.appendIn(transaction, new SearchPermissionQueueEvent(id.getId(), type));
+      }
+
+      @Override
+      public void afterCommit() {
+        wakeRelay();
       }
     };
   }

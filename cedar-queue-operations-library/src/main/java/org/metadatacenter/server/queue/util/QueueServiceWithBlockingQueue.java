@@ -162,9 +162,15 @@ public abstract class QueueServiceWithBlockingQueue extends QueueService {
     }
   }
 
+  /**
+   * Uses a pooled connection. The consumer's own connection serves one thread, so a count read through it from
+   * another thread can take the reply to a claim.
+   */
   @Override
   public long messageCount() {
-    return blockingQueue().llen(queueName);
+    try (Jedis jedis = pool.getResource()) {
+      return jedis.llen(queueName);
+    }
   }
 
   /** The connection the consumer holds between opening and closing the queue. */

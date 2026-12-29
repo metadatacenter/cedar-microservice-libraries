@@ -239,8 +239,8 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public String sanitizeName(String name) {
-    return proxies.pathUtil.sanitizeName(name);
+  public @Nullable String refusedFolderNameCharacter(String name) {
+    return proxies.pathUtil.refusedCharacter(name);
   }
 
   @Override
@@ -478,6 +478,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
                                     ResourcePublicationStatusFilter publicationStatus, ModifiedDateRange modified) {
     return proxies.resource().viewSharedWithMeFilteredCount(resourceTypeList, version, publicationStatus,
         cu.getResourceId(), modified);
+  }
+
+  @Override
+  public List<String> ownedElsewhereIds() {
+    return proxies.resource().ownedElsewhereIds(cu.getResourceId());
   }
 
   @Override

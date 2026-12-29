@@ -7,11 +7,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.server.search.extraction.model.TemplateNode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -25,16 +22,11 @@ import static org.metadatacenter.model.ModelNodeNames.JSON_SCHEMA_ONE_OF;
 import static org.metadatacenter.model.ModelNodeNames.JSON_SCHEMA_PROPERTIES;
 import static org.metadatacenter.model.ModelNodeNames.SCHEMA_ORG_NAME;
 import static org.metadatacenter.model.ModelNodeNames.SKOS_PREFLABEL;
-import static org.metadatacenter.model.ModelNodeNames.VALUE_CONSTRAINTS;
-import static org.metadatacenter.model.ModelNodeNames.VALUE_CONSTRAINTS_URI;
-import static org.metadatacenter.model.ModelNodeNames.VALUE_CONSTRAINTS_VALUE_SETS;
 
 /**
  * Utilities to extract information from CEDAR Templates/Elements/Fields
  */
 public class TemplateContentExtractor {
-
-  private static final Logger log = LoggerFactory.getLogger(TemplateContentExtractor.class);
 
   public List<TemplateNode> getTemplateNodes(JsonNode node, CedarResourceType resourceType) throws CedarProcessingException {
     // If it's a field, we nest it in a JsonNode to make the getTemplateNodes method work
@@ -119,34 +111,11 @@ public class TemplateContentExtractor {
             // Get instance type (@type) if it exists)
             Optional<String> instanceType = getInstanceType(jsonFieldNode);
 
-            List<String> valueSetURIs = new ArrayList<>();
-            JsonNode valueConstraintsNode = jsonFieldNode.get(VALUE_CONSTRAINTS);
-            if (valueConstraintsNode != null) {
-              JsonNode valueSetsArrayNode = valueConstraintsNode.get(VALUE_CONSTRAINTS_VALUE_SETS);
-              if (valueSetsArrayNode != null) {
-                for (JsonNode valueSetNode : valueSetsArrayNode) {
-                  JsonNode valueSetURINode = valueSetNode.get(VALUE_CONSTRAINTS_URI);
-                  if (valueSetURINode == null || valueSetURINode.isNull()) {
-                    log.warn("Null value set URI value sets array in _valueConstraints node at path "
-                      + currentPath + "; node=" + valueConstraintsNode);
-                    continue;
-                  }
-                  String valueSetURI = valueSetURINode.asText();
-                  if (valueSetURI.isEmpty())
-                    log.warn("Empty value set URI value sets array in _valueConstraints node at path "
-                      + currentPath + "; node=" + valueConstraintsNode);
-                  else
-                    valueSetURIs.add(valueSetURI);
-                }
-              }
-            }
-
-            results.add(new TemplateNode(id, name, prefLabel, jsonFieldPath, CedarResourceType.FIELD, isArray, valueSetURIs));
+            results.add(new TemplateNode(id, name, prefLabel, jsonFieldPath, CedarResourceType.FIELD, isArray));
           }
           // Element
           else if (isTemplateElementNode(jsonFieldNode)) {
-            results.add(new TemplateNode(id, name, prefLabel, jsonFieldPath, CedarResourceType.ELEMENT, isArray,
-              Collections.emptyList()));
+            results.add(new TemplateNode(id, name, prefLabel, jsonFieldPath, CedarResourceType.ELEMENT, isArray));
             getTemplateNodes(jsonFieldNode, jsonFieldPath, results);
           }
         }

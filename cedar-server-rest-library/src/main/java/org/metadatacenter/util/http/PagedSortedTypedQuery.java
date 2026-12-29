@@ -11,6 +11,8 @@ import org.metadatacenter.server.security.model.user.ResourcePublicationStatusFi
 import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
 import org.metadatacenter.util.CedarResourceTypeUtil;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -191,10 +193,22 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
     }
   }
 
+  /** Whether the value has the form of an identifier CEDAR mints, which is an http or https address. */
+  static boolean isWebAddress(String value) {
+    try {
+      URI address = new URI(value);
+      return address.getHost() != null
+          && ("https".equalsIgnoreCase(address.getScheme()) || "http".equalsIgnoreCase(address.getScheme()));
+    } catch (URISyntaxException e) {
+      return false;
+    }
+  }
+
   private void validateCategoryId() throws CedarException {
     if (categoryIdInput.isPresent()) {
-      if (categoryIdInput.get().trim().isEmpty()) {
-        throw new CedarAssertionException("You must pass in a valid 'category_id'!")
+      if (!isWebAddress(categoryIdInput.get())) {
+        throw new CedarAssertionException("'category_id' must be the full identifier of a category, which is an "
+            + "http or https address!")
             .badRequest()
             .parameter("category_id", categoryIdInput.get());
       } else {

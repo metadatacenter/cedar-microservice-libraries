@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.metadatacenter.config.OpensearchConfig;
 import org.metadatacenter.exception.CedarDependencyUnavailableException;
 import org.metadatacenter.model.request.ModifiedDateRange;
@@ -49,6 +50,7 @@ import java.util.List;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import org.mockito.ArgumentCaptor;
 
@@ -104,6 +106,21 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     }
     for (String template : List.of("", "other", "https://example.org/fields/a", TEMPLATE + "?q=true", TEMPLATE + "*")) {
       assertThrows(IllegalArgumentException.class, () -> new BooleanAnswerFilter(template, "/a", "false"));
+    }
+  }
+
+  @Test
+  void aSharedSearchAdmitsOnlyTheOwnedResourcesItIsGiven() throws Exception {
+    for (List<String> elsewhere : List.of(List.<String>of(), List.of("https://example.org/templates/handed-over"))) {
+      worker.search(requestContext, "heart", List.of(), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+          null, List.of(), 2, 0, ModifiedDateRange.ALL, SearchSharingFilter.SHARED_WITH_ME, java.util.Optional.empty(),
+          List.of(), elsewhere);
+      var owned = new ObjectMapper().readTree(capturedRequest.get().source().toString()).at("/query/bool/filter/1/bool");
+      var notOwned = elsewhere.isEmpty() ? owned : owned.at("/should/0/bool");
+      assertEquals("user-1", notOwned.at("/must_not/0/term/info.ownedBy/value").textValue());
+      if (elsewhere.isEmpty()) continue;
+      assertEquals("1", owned.path("minimum_should_match").asText());
+      assertEquals(elsewhere.get(0), owned.at("/should/1/terms/cid/0").textValue());
     }
   }
 
@@ -292,9 +309,6 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         Arguments.of("*:cancer", List.of("nested", "infoFields.fieldValue")),
         Arguments.of("disease:*", List.of("nested", "infoFields.fieldName")),
         Arguments.of("disease:https://example.org/concept/A", List.of("infoFields.fieldValueUri", "https%3A%2F%2F")),
-        Arguments.of("[pv]female", List.of("possibleValues.valueLabels", "possibleValues.valueConcepts")),
-        Arguments.of("[pv]=female", List.of("possibleValues.valueLabels.keyword", "possibleValues.valueConcepts")),
-        Arguments.of("[PV]=Female", List.of("possibleValues.valueLabels.keyword", "Female")),
         Arguments.of("kidney AND liver", List.of("must", "kidney", "liver")),
         Arguments.of("kidney NOT liver", List.of("must_not", "kidney", "liver")),
         Arguments.of("disease:\"colorectal cancer\"", List.of("nested", "colorectal cancer")),
@@ -354,8 +368,67 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         Arguments.of("(disease:https://example.org/a_(b))", "/nested/query/bool/must/1/term/infoFields.fieldValueUri/value",
             "https%3A%2F%2Fexample.org%2Fa_%28b%29"),
         Arguments.of("disease:\"x :y\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query", "x :y"),
-        Arguments.of("[pv]\"blood pressure\"", "/bool/should/0/match_phrase/possibleValues.valueLabels/query",
+        Arguments.of("[pv]liver", "/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value", "liver"),
+        Arguments.of("[pv]liver", "/dis_max/queries/1/constant_score/filter/term/possibleValues.valueCodes/value", "liver"),
+        Arguments.of("[pv]liver", "/dis_max/queries/2/constant_score/filter/term/possibleValues.valueConcepts/value", "liver"),
+        Arguments.of("[pv]liver", "/dis_max/queries/3/constant_score/filter/term/possibleValues.valueConcepts.normalized/value", "liver"),
+        Arguments.of("[pv]liver", "/dis_max/queries/4/constant_score/filter/term/possibleValues.valueSynonyms.keyword/value", "liver"),
+        Arguments.of("[pv]liver", "/dis_max/queries/5/constant_score/filter/match_phrase/possibleValues.valueLabels/query", "liver"),
+        Arguments.of("[pv]liver", "/dis_max/queries/6/constant_score/filter/match_phrase/possibleValues.valueSynonyms/query", "liver"),
+        Arguments.of("[pv]\"blood pressure\"", "/dis_max/queries/5/constant_score/filter/match_phrase/possibleValues.valueLabels/query",
             "blood pressure"),
+        Arguments.of("[PV]=\"Blood Pressure\"", "/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value",
+            "Blood Pressure"),
+        Arguments.of("[pv]=https://example.org/a", "/dis_max/queries/2/constant_score/filter/term/possibleValues.valueConcepts/value",
+            "https://example.org/a"),
+        Arguments.of("[pv]=https://example.org/a", "/dis_max/queries/3/constant_score/filter/term/possibleValues.valueConcepts.normalized/value",
+            "https://example.org/a"),
+        Arguments.of("[pv]=https://example.org/a", "/dis_max/queries/5/constant_score/filter/term/possibleValues.valueConcepts/value",
+            "https%3A%2F%2Fexample.org%2Fa"),
+        Arguments.of("[pv]=HP:0000006", "/dis_max/queries/1/constant_score/filter/term/possibleValues.valueCodes/value", "HP:0000006"),
+        Arguments.of("[pv]=urn:cadsr:2563278", "/dis_max/queries/2/constant_score/filter/term/possibleValues.valueConcepts/value", "urn:cadsr:2563278"),
+        Arguments.of("[pv](HP:0000006 OR CHEBI:102166)",
+            "/bool/should/1/dis_max/queries/1/constant_score/filter/term/possibleValues.valueCodes/value", "CHEBI:102166"),
+        Arguments.of("[pv]liv*", "/query_string/query", "liv*"),
+        Arguments.of("[pv]*liv", "/query_string/fields/1", "possibleValues.valueConcepts^1.0"),
+        Arguments.of("[pv]*liv*", "/query_string/fields/1", "possibleValues.valueLabels^2.0"),
+        Arguments.of("[pv]<18", "/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value", "<18"),
+        Arguments.of("[pv]=>=65", "/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value", ">=65"),
+        Arguments.of("[pv](<18)", "/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value", "<18"),
+        Arguments.of("Tumor\\:>5", "/bool/should/2/match_phrase/info.schema:name.raw/query", "Tumor:>5"),
+        Arguments.of("<https://example.org/a>", "/bool/should/2/match_phrase/info.schema:name.raw/query",
+            "<https://example.org/a>"),
+        Arguments.of("see=https://example.org/a", "/bool/should/3/match_phrase/summaryText.raw/query",
+            "see=https://example.org/a"),
+        Arguments.of("[pv]liv\\*", "/dis_max/queries/5/constant_score/filter/match_phrase/possibleValues.valueLabels/query", "liv*"),
+        Arguments.of("-[pv]liver", "/bool/must_not/0/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value", "liver"),
+        Arguments.of("([pv]a/b)", "/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value", "a/b"),
+        Arguments.of("[pv](liver kidney)", "/bool/should/1/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value",
+            "kidney"),
+        Arguments.of("\"[pv]liver\"", "/bool/should/0/match_phrase/info.schema:name.raw/query", "[pv]liver"),
+        Arguments.of("\"see [pv]liver\"", "/bool/should/0/match_phrase/info.schema:name.raw/query", "see [pv]liver"),
+        Arguments.of("\"age: >5\"", "/bool/should/0/match_phrase/info.schema:name.raw/query", "age: >5"),
+        Arguments.of("a[pv]liver", "/bool/should/0/query_string/query", "*a\\[pv\\]liver*"),
+        Arguments.of("https://example.org/a%20b", "/bool/should/0/match_phrase/info.schema:name.raw/query",
+            "https://example.org/a%20b"),
+        Arguments.of("\"see https://example.org/a b\"", "/bool/should/0/match_phrase/info.schema:name.raw/query",
+            "see https://example.org/a b"),
+        Arguments.of("notes:\"https://example.org/a b\"", "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query",
+            "https://example.org/a b"),
+        Arguments.of("https%3A%2F%2Fexample.org%2F%zz", "/bool/should/0/match_phrase/info.schema:name.raw/query",
+            "https%3A%2F%2Fexample.org%2F%zz"),
+        Arguments.of("[pv]=\"see https://example.org/a\"", "/dis_max/queries/0/constant_score/filter/term/possibleValues.valueLabels.keyword/value",
+            "see https://example.org/a"),
+        Arguments.of("help@example.org", "/bool/should/2/match_phrase/info.schema:name.raw/query", "help@example.org"),
+        Arguments.of("a=b", "/bool/should/0/query_string/query", "*a=b*"),
+        Arguments.of("heart~", "/bool/should/0/query_string/query", "*heart\\~*"),
+        Arguments.of("heart^2", "/bool/should/2/match_phrase/info.schema:name.raw/query", "heart^2"),
+        Arguments.of("{z}", "/bool/should/0/query_string/query", "*\\{z\\}*"),
+        Arguments.of("5:cancer", "/nested/query/bool/must/0/query_string/query", "5"),
+        Arguments.of("(1.5:cancer)", "/nested/query/bool/must/0/query_string/query", "1.5"),
+        Arguments.of("disease:https://example.org/é", "/nested/query/bool/must/1/term/infoFields.fieldValueUri/value",
+            "https%3A%2F%2Fexample.org%2F%C3%A9"),
+        Arguments.of("\\[pv\\]liver", "/bool/should/0/query_string/query", "*\\[pv\\]liver*"),
         Arguments.of("+liver", "/bool/should/0/query_string/query", "*liver*"));
   }
 
@@ -371,12 +444,21 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
   /**
    * Each case counts the clauses of one occurrence of the compiled text query. The counts state the
    * Boolean grammar and which parts of a field search take part: a lone star leaves its side out, a
-   * quoted phrase is never also matched as a pattern, and only a hyphenated code adds phrase clauses.
+   * quoted phrase is never also matched as a pattern, and only a term that analysis splits adds phrase clauses.
    */
   static Stream<Arguments> compiledClauseCounts() {
     return Stream.of(
         Arguments.of("kidney", "/bool/should", 2),
         Arguments.of("atlas-1611", "/bool/should", 4),
+        Arguments.of("a/b", "/bool/should", 4),
+        Arguments.of("50%", "/bool/should", 4),
+        Arguments.of("臨床", "/bool/should", 4),
+        Arguments.of("étude", "/bool/should", 2),
+        Arguments.of("atlas-*", "/bool/should", 2),
+        Arguments.of("atlas\\*", "/bool/should", 2),
+        Arguments.of("[pv]liver", "/dis_max/queries", 7),
+        Arguments.of("[pv]=liver", "/dis_max/queries", 5),
+        Arguments.of("[pv]=https://example.org/a", "/dis_max/queries", 6),
         Arguments.of("\"kidney stone\"", "/bool/should", 2),
         Arguments.of("kidney OR liver", "/bool/should", 2),
         Arguments.of("kidney OR liver", "/bool/must", 0),
@@ -407,6 +489,65 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
     var compiled = textQuery();
     assertEquals(clauses, compiled.at(pointer).size(), compiled::toString);
+  }
+
+  /**
+   * Everything between the quotes of a field name is the name. Punctuation that the query grammar
+   * reads as syntax elsewhere, such as the parentheses in the name of every caDSR CDE, stays part of
+   * it, and so does punctuation the caller already escaped.
+   */
+  static Stream<Arguments> quotedFieldNames() {
+    return Stream.of(
+        Arguments.of("Patient Vital Status (5)", "Patient Vital Status \\(5\\)"),
+        Arguments.of("Patient Vital Status \\(5\\)", "Patient Vital Status \\(5\\)"),
+        Arguments.of("(Vital) Status", "\\(Vital\\) Status"),
+        Arguments.of("Unmatched (paren", "Unmatched \\(paren"),
+        Arguments.of("Size [mm]", "Size \\[mm\\]"),
+        Arguments.of("Size \\[mm\\]", "Size \\[mm\\]"),
+        Arguments.of("Range {a TO b}", "Range \\{a TO b\\}"),
+        Arguments.of("Tumor: size", "Tumor\\: size"),
+        Arguments.of("Is the patient alive?", "Is the patient alive\\?"),
+        Arguments.of("Dose * weight", "Dose \\* weight"),
+        Arguments.of("Yes/No", "Yes\\/No"),
+        Arguments.of("Yes OR No AND NOT Maybe", "Yes OR No AND NOT Maybe"),
+        Arguments.of("Blood && plasma || !serum", "Blood \\&\\& plasma \\|\\| \\!serum"),
+        Arguments.of("+Rh - type", "\\+Rh \\- type"),
+        Arguments.of("Mass ~ m^2", "Mass \\~ m\\^2"),
+        Arguments.of("Score < 5 > 2 = x", "Score < 5 > 2 = x"),
+        Arguments.of("Étude µg 体重 \uD83E\uDDEC", "Étude µg 体重 \uD83E\uDDEC"),
+        Arguments.of("Known as \\\"HER2\\\" status", "Known as \\\"HER2\\\" status"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("quotedFieldNames")
+  void aQuotedFieldNameIsOneNameWhateverPunctuationItHolds(String name, String expected) throws Exception {
+    for (String value : List.of("", "Alive", "\"Alive (now)\"")) {
+      for (String query : List.of("\"" + name + "\":" + value, "(\"" + name + "\":" + value + ")")) {
+        executeSearch(query, null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+
+        var fields = textQuery().at("/nested/query/bool/must");
+        assertEquals("\"" + expected + "\"", fields.at("/0/query_string/query").asText(), textQuery()::toString);
+        assertEquals(value.isEmpty() ? 1 : 2, fields.size(), textQuery()::toString);
+        assertEquals(value.replace("\"", ""), fields.at("/1/match_phrase/infoFields.fieldValue/query").asText(),
+            textQuery()::toString);
+      }
+    }
+  }
+
+  @Test
+  void onlyTheQuotedTextBeforeAColonIsAFieldName() throws Exception {
+    executeSearch("\"Vital Status (5)\":\"Dead (all)\" AND \"Vital Status (6)\":Alive AND \": (note)\"", null,
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+
+    var clauses = textQuery().at("/bool/must");
+    assertEquals(3, clauses.size(), clauses::toString);
+    String name = "/nested/query/bool/must/0/query_string/query";
+    String value = "/nested/query/bool/must/1/match_phrase/infoFields.fieldValue/query";
+    assertEquals("\"Vital Status \\(5\\)\"", clauses.get(0).at(name).asText());
+    assertEquals("Dead (all)", clauses.get(0).at(value).asText());
+    assertEquals("\"Vital Status \\(6\\)\"", clauses.get(1).at(name).asText());
+    assertEquals("Alive", clauses.get(1).at(value).asText());
+    assertEquals(": (note)", clauses.get(2).at("/bool/should/0/match_phrase/info.schema:name.raw/query").asText());
   }
 
   @Test
@@ -453,9 +594,102 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     var sorted = new ObjectMapper().readTree(capturedQuery()).get("sort");
 
     assertEquals("[{\"_score\":{\"order\":\"desc\"}},{\"cid\":{\"order\":\"asc\"}}]", unsorted.toString());
-    assertEquals(2, sorted.size(), sorted::toString);
-    assertTrue(sorted.get(0).has("info.schema:name"), sorted::toString);
-    assertTrue(sorted.get(1).has("cid"), sorted::toString);
+    assertEquals(3, sorted.size(), sorted::toString);
+    assertTrue(sorted.get(0).has("info.schema:name.sort"), sorted::toString);
+    assertTrue(sorted.get(1).has("info.schema:name"), sorted::toString);
+    assertTrue(sorted.get(2).has("cid"), sorted::toString);
+  }
+
+  @Test
+  void aLongPhraseStillFiltersWithoutExpandingTheNameRanking() throws Exception {
+    executeSearch("\"" + "ab ".repeat(1300) + "\"", null, ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+    var query = new ObjectMapper().readTree(capturedQuery()).at("/query/bool");
+    assertTrue(query.path("should").isMissingNode(), query::toString);
+    assertTrue(query.toString().contains("match_phrase"), query::toString);
+  }
+
+  /** Ranking is asked for by naming no sort. A sorted search has no use for the clauses that rank. */
+  @Test
+  void aTextSearchWithoutASortRanksTheNameThatWasTypedFirst() throws Exception {
+    executeSearch(" \"Site Metadata\" ", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+    var ranked = new ObjectMapper().readTree(capturedQuery());
+    executeSearch("Site Metadata", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 10, 0);
+    var sorted = new ObjectMapper().readTree(capturedQuery());
+
+    List<String> clauses = new ArrayList<>();
+    double previous = Double.MAX_VALUE;
+    for (var clause : ranked.at("/query/bool/should")) {
+      var score = clause.get("constant_score");
+      String kind = score.get("filter").fieldNames().next();
+      var named = score.get("filter").get(kind).properties().iterator().next();
+      clauses.add(kind + " " + named.getKey() + " " + named.getValue().path(kind.startsWith("match") ? "query" : "value").asText());
+      assertTrue(score.get("boost").asDouble() < previous, ranked::toString);
+      previous = score.get("boost").asDouble();
+    }
+    assertEquals(List.of("term info.schema:name.sort Site Metadata", "prefix info.schema:name.sort Site Metadata",
+        "match_phrase info.schema:name.raw Site Metadata", "match info.schema:name.raw Site Metadata"), clauses);
+    assertEquals(List.of("_score", "info.schema:name.sort", "cid"),
+        StreamSupport.stream(ranked.get("sort").spliterator(), false).map(key -> key.fieldNames().next()).toList());
+    assertTrue(sorted.at("/query/bool/should").isMissingNode(), sorted::toString);
+
+    executeSearch("Site Metadata", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+        List.of("foldersFirst"), 10, 0);
+    var grouped = new ObjectMapper().readTree(capturedQuery());
+    assertEquals(ranked.at("/query/bool/should"), grouped.at("/query/bool/should"));
+    assertEquals(List.of("_script", "_score", "info.schema:name.sort", "cid"),
+        StreamSupport.stream(grouped.get("sort").spliterator(), false).map(key -> key.fieldNames().next()).toList());
+  }
+
+  @Test
+  void pureAnswerSearchSkipsNameRankingAddsSpecificityAndValueConstraintBoostsAndHighlights() throws Exception {
+    executeSearch("[pv]=\"Former Smoker\"", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 10, 0);
+    var ranked = new ObjectMapper().readTree(capturedQuery());
+    String shouldJson = ranked.at("/query/bool/should").toString();
+    assertFalse(shouldJson.contains("info.schema:name"), "pure [pv] query must not run rankByName: " + shouldJson);
+    assertTrue(shouldJson.contains("possibleValues.valueCount"), shouldJson);
+    assertTrue(shouldJson.contains("value-constraint"), shouldJson);
+    assertTrue(ranked.path("highlight").has("fields"), ranked::toString);
+    assertTrue(ranked.path("docvalue_fields").toString().contains("possibleValues.valueCount"), ranked::toString);
+
+    executeSearch("viability AND [pv]smoker", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, null, 10, 0);
+    String mixedShould = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/should").toString();
+    assertTrue(mixedShould.contains("\"value\":\"viability\""), mixedShould);
+    assertFalse(mixedShould.contains("[pv]"), mixedShould);
+
+    executeSearch("[pv]=smoker", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL,
+        null, List.of("name"), 10, 0);
+    var sorted = new ObjectMapper().readTree(capturedQuery());
+    assertTrue(sorted.at("/query/bool/should").isMissingNode(), sorted::toString);
+    assertTrue(sorted.path("highlight").has("fields"), sorted::toString);
+
+    executeSearch("kidney", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0);
+    var plain = new ObjectMapper().readTree(capturedQuery());
+    assertTrue(plain.path("highlight").isMissingNode(), "plain queries should not enable answer highlighting");
+  }
+
+  @Test
+  void valueCountFilterValidatesBoundsAndAppliesTermOrRangeFilter() throws Exception {
+    assertThrows(IllegalArgumentException.class, () -> ValueCountFilter.exact(0));
+    assertThrows(IllegalArgumentException.class, () -> new ValueCountFilter(0, null));
+    assertThrows(IllegalArgumentException.class, () -> new ValueCountFilter(null, 0));
+    assertThrows(IllegalArgumentException.class, () -> new ValueCountFilter(5, 2));
+
+    worker.search(requestContext, "[pv]=Yes", List.of("value-constraint"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL, java.util.Optional.empty(), List.of(), List.of(),
+        java.util.Optional.of(ValueCountFilter.exact(2)));
+    String exactQuery = capturedQuery();
+    assertTrue(exactQuery.contains("\"possibleValues.valueCount\":{\"value\":2"), exactQuery);
+
+    worker.search(requestContext, "[pv]=Yes", List.of("value-constraint"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0, ModifiedDateRange.ALL,
+        SearchSharingFilter.ALL, java.util.Optional.empty(), List.of(), List.of(),
+        java.util.Optional.of(new ValueCountFilter(2, 10)));
+    String rangeQuery = capturedQuery();
+    assertTrue(rangeQuery.contains("\"possibleValues.valueCount\":{\"from\":2,\"to\":10"), rangeQuery);
   }
 
   @Test
@@ -468,6 +702,39 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertTrue(error.getMessage().contains("Error processing query"), error.getMessage());
     assertEquals(CedarResponseStatus.BAD_REQUEST, error.getErrorPack().getStatus());
     assertEquals(null, capturedRequest.get());
+  }
+
+  /** An answer prefix with no answer, and a comparison CEDAR does not offer, are refused before any search. */
+  @ParameterizedTest
+  @ValueSource(strings = {"[pv]", "[pv]=", "[pv] liver", "([pv])", "liver AND [pv]= ", "age:>5", "age:<=5", "age: >5",
+      "age:( >5)", "a@b\"", "5::a"})
+  void aQueryThatCannotMeanWhatItSaysIsRefused(String query) {
+    CedarException error = assertThrows(CedarException.class, () -> executeSearch(query, null,
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0));
+    assertEquals(CedarResponseStatus.BAD_REQUEST, error.getErrorPack().getStatus());
+    assertEquals(null, capturedRequest.get());
+  }
+
+  /** The address a query names can be as long as a request allows, and must not exhaust the stack. */
+  @Test
+  void aLongWebAddressIsSearchedLikeAnyOther() throws Exception {
+    String address = "https://example.org/" + "a%2Fb".repeat(20_000);
+    executeSearch("disease:" + address, null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
+        null, 10, 0);
+    assertEquals(java.net.URLEncoder.encode(address, java.nio.charset.StandardCharsets.UTF_8),
+        textQuery().at("/nested/query/bool/must/1/term/infoFields.fieldValueUri/value").asText());
+  }
+
+  @Test
+  void aQueryWithMoreClausesThanOpenSearchAllowsIsTheCallersToCorrect() throws Exception {
+    doThrow(new OpenSearchStatusException("OpenSearch exception [type=search_phase_execution_exception]",
+        RestStatus.INTERNAL_SERVER_ERROR, new org.opensearch.OpenSearchException(
+        "OpenSearch exception [type=too_many_nested_clauses, reason=Query contains too many nested clauses]")))
+        .when(client).search(any(SearchRequest.class), any(RequestOptions.class));
+
+    CedarException error = assertThrows(CedarException.class, () -> executeSearch("a:b", null,
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, null, 10, 0));
+    assertEquals(CedarResponseStatus.BAD_REQUEST, error.getErrorPack().getStatus());
   }
 
   @Test

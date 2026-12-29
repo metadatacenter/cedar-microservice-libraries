@@ -129,6 +129,23 @@ public class ViewAllListingIntegrationTest {
     return CedarDataServices.getInstance().getFolderServiceSession(context);
   }
 
+  /** A folder lists its names as a person reads them, so É stands among the names beginning with E. */
+  @Test
+  public void aFolderSortsItsNamesWithoutRegardToCaseOrAccents() {
+    CedarFolderId parent = folder("Listing sort order", foldersOf(user1Context).findHomeFolderOf().getResourceId()).getResourceId();
+    for (String name : List.of("zebra", "Éclair", "e\u0301tude", "Banana", "eclipse", "apple")) folder(name, parent);
+    List<String> expected = List.of("apple", "Banana", "Éclair", "eclipse", "e\u0301tude", "zebra");
+
+    assertSorted(expected, parent, "name");
+    assertSorted(expected.reversed(), parent, "-name");
+  }
+
+  private static void assertSorted(List<String> expected, CedarFolderId parent, String sort) {
+    Assertions.assertEquals(expected, foldersOf(user1Context).findFolderContentsFiltered(parent,
+        List.of(CedarResourceType.FOLDER), ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, 100, 0,
+        List.of(sort)).stream().map(FileSystemResource::getName).toList());
+  }
+
   private static Set<String> ids(List<FolderServerResourceExtract> listed) {
     return listed.stream().map(FolderServerResourceExtract::getId).collect(Collectors.toSet());
   }
