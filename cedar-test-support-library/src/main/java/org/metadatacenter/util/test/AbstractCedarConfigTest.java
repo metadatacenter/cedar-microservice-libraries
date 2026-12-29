@@ -13,7 +13,11 @@ import org.metadatacenter.config.environment.CedarEnvironmentVariableProvider;
 import org.metadatacenter.model.ServerName;
 import org.metadatacenter.model.SystemComponent;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -74,6 +78,42 @@ public abstract class AbstractCedarConfigTest {
     Assertions.assertNotNull(instance);
     assertOwnServerCoordinates(instance);
     assertServerSpecificConfig(instance);
+
+    switch (getSystemComponent()) {
+      case SERVER_MESSAGING, SERVER_MONITOR, SERVER_WORKER -> assertServerSchemaAction(environment);
+      default -> { }
+    }
+  }
+
+  /** Check the actual service classpath on its own CI run, without opening a database. */
+  private void assertServerSchemaAction(Map<String, String> environment) throws IOException {
+    // Only change the component-local map. The shared test environment still builds empty schemas.
+    environment.remove("CEDAR_MYSQL_SCHEMA_ACTION");
+    CedarConfig server = CedarConfig.buildForEnvironment(environment);
+    var database = getSystemComponent() == SystemComponent.SERVER_MESSAGING
+        ? server.getMessagingServerConfig() : server.getDBLoggingConfig();
+    String action = "hibernate.hbm2ddl.auto";
+    Assertions.assertEquals("validate", database.getProperties().get(action),
+        getSystemComponent() + " must explicitly override the Hibernate fallback on a server");
+
+    Properties properties = new Properties();
+    try (InputStream input = getClass().getResourceAsStream("/hibernate.properties")) {
+      if (input != null) {
+        properties.load(input);
+      }
+    }
+    // The existing update fallback is overridden above. Catch new destructive defaults and
+    // JPA actions, which can take precedence even when hbm2ddl specifies validate.
+    Assertions.assertTrue(Set.of("none", "validate", "update").contains(properties.getProperty(action, "none")),
+        getSystemComponent() + " has an unexpected schema action in hibernate.properties");
+    properties.putAll(database.getProperties());
+    for (String api : Set.of("jakarta", "javax")) {
+      for (String target : Set.of("database", "scripts")) {
+        String key = api + ".persistence.schema-generation." + target + ".action";
+        Assertions.assertFalse(properties.containsKey(key),
+            getSystemComponent() + " must not override validation via " + key);
+      }
+    }
   }
 
   /**
