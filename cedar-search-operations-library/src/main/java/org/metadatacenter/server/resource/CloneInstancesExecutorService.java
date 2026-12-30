@@ -266,72 +266,88 @@ public class CloneInstancesExecutorService implements AutoCloseable {
       instance.put(SCHEMA_IS_BASED_ON, newTemplateId.getId());
       // The copy is a distinct artifact, so it does not inherit the identifier naming the original.
       instance.remove(SCHEMA_ORG_IDENTIFIER);
+      CedarTemplateInstanceId mintedId = linkedDataUtil.buildNewLinkedDataIdObject(CedarTemplateInstanceId.class);
+      instance.put("@id", mintedId.getId());
       originalDocument = instance.toString();
+
+      String cleanupJob = cleanupService.prepare(resourceType, "worker-clone", java.util.Optional.of(mintedId));
+      try {
+        String url = microserviceUrlUtil.getArtifact().getArtifactTypeWithId(resourceType, mintedId);
+
+        ClassicHttpResponse templateProxyResponse;
+        try {
+          templateProxyResponse = artifactClient.put(url, c, originalDocument, null, HttpTimeouts.BATCH);
+        } catch (ArtifactRequestNotSentException notSent) {
+          cleanupService.notSent(cleanupJob);
+          throw notSent;
+        } catch (org.metadatacenter.exception.CedarDependencyUnavailableException lost) {
+          try (ClassicHttpResponse stored = artifactClient.get(url, c, HttpTimeouts.BATCH)) {
+            Header etagHeader = stored.getFirstHeader(HttpHeaders.ETAG);
+            EntityUtils.consume(stored.getEntity());
+            if (stored.getCode() == HttpStatus.SC_OK && etagHeader != null && etagHeader.getValue() != null) {
+              cleanupService.created(cleanupJob, mintedId.getId(), etagHeader.getValue());
+            } else {
+              log.warn("The clone create of {} lost its answer and reading it back answered {}; its cleanup job "
+                  + "retains the identity for relay removal", mintedId.getId(), stored.getCode());
+            }
+          } catch (Exception unreadable) {
+            log.warn("The clone create of {} lost its answer and could not be read back; its cleanup job "
+                + "retains the identity for relay removal", mintedId.getId(), unreadable);
+          }
+          throw lost;
+        }
+
+        int statusCode = templateProxyResponse.getCode();
+        if (statusCode != HttpStatus.SC_CREATED) {
+          cleanupService.rejected(cleanupJob, statusCode);
+          throw new CedarProcessingException("Error when creating artifact from template: " + statusCode);
+        } else {
+          // artifact was created
+          HttpEntity entity = templateProxyResponse.getEntity();
+          String entityContent = EntityUtils.toString(entity, StandardCharsets.UTF_8);
+          JsonNode jsonNode = JsonMapper.STRICT_MAPPER.readTree(entityContent);
+          String createdId = jsonNode.get("@id").asText();
+          CedarArtifactId newInstanceId = CedarArtifactId.build(createdId, resourceType);
+          if (newInstanceId == null) {
+            throw new IllegalStateException("The type " + resourceType + " is not an artifact type");
+          }
+          String createdName = ModelUtil.extractNameFromResource(resourceType, jsonNode).getValue();
+          if (createdName == null) {
+            throw new IllegalStateException("The created artifact " + createdId + " carries no schema:name");
+          }
+          Header validator = templateProxyResponse.getFirstHeader(HttpHeaders.ETAG);
+          cleanupService.created(cleanupJob, createdId, validator == null ? null : validator.getValue());
+
+          FolderServerArtifact folderServerCreatedResource =
+              ArtifactCopyOperations.registerCopy(folderSession, oldInstanceId, newInstanceId,
+                  destinationFolderId, resourceType,
+                  createdName,
+                  ModelUtil.extractDescriptionFromResource(resourceType, jsonNode).getValue(),
+                  ModelUtil.extractIdentifierFromResource(resourceType, jsonNode).getValue(),
+                  newTemplateId,
+                  userId, cleanupJob, ArtifactCreationProvenance.fromDocument(jsonNode));
+
+          if (folderServerCreatedResource == null) {
+            throw new CedarProcessingException("The cloned instance could not be registered in its destination");
+          }
+          if (templateProxyResponse.getEntity() != null) {
+            // index the artifact that has been created
+            indexClone(folderServerCreatedResource);
+            URI location = CedarUrlUtil.getLocationURI(templateProxyResponse);
+            return Response.created(location).entity(templateProxyResponse.getEntity().getContent()).build();
+          } else {
+            return Response.ok().build();
+          }
+        }
+      } catch (Exception e) {
+        throw new CedarProcessingException(e);
+      } finally {
+        cleanupService.cleanupNow(cleanupJob, c);
+      }
     } catch (CedarProcessingException e) {
       throw e;
     } catch (Exception e) {
       throw new CedarProcessingException(e);
-    }
-
-    String cleanupJob = cleanupService.prepare(resourceType, "worker-clone");
-    try {
-      String url = microserviceUrlUtil.getArtifact().getResourceType(resourceType);
-
-      ClassicHttpResponse templateProxyResponse;
-      try {
-        templateProxyResponse = artifactClient.post(url, c, originalDocument, HttpTimeouts.BATCH);
-      } catch (ArtifactRequestNotSentException notSent) {
-        cleanupService.notSent(cleanupJob);
-        throw notSent;
-      }
-
-      int statusCode = templateProxyResponse.getCode();
-      if (statusCode != HttpStatus.SC_CREATED) {
-        cleanupService.rejected(cleanupJob, statusCode);
-        throw new CedarProcessingException("Error when creating artifact from template: " + statusCode);
-      } else {
-        // artifact was created
-        HttpEntity entity = templateProxyResponse.getEntity();
-        Header locationHeader = templateProxyResponse.getFirstHeader(HttpHeaders.LOCATION);
-        String entityContent = EntityUtils.toString(entity, StandardCharsets.UTF_8);
-        JsonNode jsonNode = JsonMapper.STRICT_MAPPER.readTree(entityContent);
-        String createdId = jsonNode.get("@id").asText();
-        CedarArtifactId newInstanceId = CedarArtifactId.build(createdId, resourceType);
-        if (newInstanceId == null) {
-          throw new IllegalStateException("The type " + resourceType + " is not an artifact type");
-        }
-        String createdName = ModelUtil.extractNameFromResource(resourceType, jsonNode).getValue();
-        if (createdName == null) {
-          throw new IllegalStateException("The created artifact " + createdId + " carries no schema:name");
-        }
-        Header validator = templateProxyResponse.getFirstHeader(HttpHeaders.ETAG);
-        cleanupService.created(cleanupJob, createdId, validator == null ? null : validator.getValue());
-
-        FolderServerArtifact folderServerCreatedResource =
-            ArtifactCopyOperations.registerCopy(folderSession, oldInstanceId, newInstanceId,
-                destinationFolderId, resourceType,
-                createdName,
-                ModelUtil.extractDescriptionFromResource(resourceType, jsonNode).getValue(),
-                ModelUtil.extractIdentifierFromResource(resourceType, jsonNode).getValue(),
-                newTemplateId,
-                userId, cleanupJob, ArtifactCreationProvenance.fromDocument(jsonNode));
-
-        if (folderServerCreatedResource == null) {
-          throw new CedarProcessingException("The cloned instance could not be registered in its destination");
-        }
-        if (templateProxyResponse.getEntity() != null) {
-          // index the artifact that has been created
-          indexClone(folderServerCreatedResource);
-          URI location = CedarUrlUtil.getLocationURI(templateProxyResponse);
-          return Response.created(location).entity(templateProxyResponse.getEntity().getContent()).build();
-        } else {
-          return Response.ok().build();
-        }
-      }
-    } catch (Exception e) {
-      throw new CedarProcessingException(e);
-    } finally {
-      cleanupService.cleanupNow(cleanupJob, c);
     }
   }
 

@@ -55,8 +55,13 @@ public final class ArtifactServiceClient {
 
   public ClassicHttpResponse put(String url, CedarRequestContext context, String content, @Nullable String ifMatch)
       throws CedarProcessingException {
+    return put(url, context, content, ifMatch, HttpTimeouts.INTERACTIVE);
+  }
+
+  public ClassicHttpResponse put(String url, CedarRequestContext context, String content, @Nullable String ifMatch,
+                                 HttpTimeouts timeouts) throws CedarProcessingException {
     return execute(url, Request.put(url).bodyString(content, ContentType.APPLICATION_JSON), Method.PUT, ifMatch, context,
-        HttpTimeouts.INTERACTIVE);
+        timeouts);
   }
 
   public ClassicHttpResponse delete(String url, CedarRequestContext context, @Nullable String ifMatch)

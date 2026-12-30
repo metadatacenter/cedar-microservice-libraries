@@ -48,7 +48,7 @@ class CloneInstancesExecutorServiceTest {
   void injectIndexing() {
     indexing = mock(NodeIndexingService.class);
     cleanup = mock(ArtifactCreateCleanupService.class);
-    when(cleanup.prepare(any(), any())).thenReturn("cleanup-job");
+    when(cleanup.prepare(any(), any(), any())).thenReturn("cleanup-job");
     CloneInstancesExecutorService.injectServices(indexing);
   }
 
@@ -98,8 +98,8 @@ class CloneInstancesExecutorServiceTest {
     var client = mock(ArtifactServiceClient.class);
     var old = CedarTemplateInstanceId.build("https://repo.metadatacenter.org/template-instances/old");
     var template = CedarTemplateId.build("https://repo.metadatacenter.org/templates/target");
-    var createdId = org.metadatacenter.id.CedarArtifactId.build(
-        "https://repo.metadatacenter.org/template-instances/clone", CedarResourceType.INSTANCE);
+    var createdId = CedarTemplateInstanceId.build(
+        "https://repo.metadatacenter.org/template-instances/clone");
     var source = new org.apache.hc.core5.http.message.BasicClassicHttpResponse(200);
     source.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity(
         "{\"@id\":\"" + old.getId() + "\",\"schema:name\":\"Example\"}"));
@@ -111,12 +111,12 @@ class CloneInstancesExecutorServiceTest {
         "{\"@id\":\"" + createdId.getId() + "\",\"schema:name\":\"Example\"}"));
     when(urls.getArtifact().getArtifactTypeWithId(CedarResourceType.INSTANCE, old)).thenReturn("source");
     when(urls.getArtifact().getArtifactTypeWithId(CedarResourceType.TEMPLATE, template)).thenReturn("template");
-    when(urls.getArtifact().getResourceType(CedarResourceType.INSTANCE)).thenReturn("instances");
     when(urls.getArtifact().getArtifactTypeWithId(CedarResourceType.INSTANCE, createdId)).thenReturn("clone");
     when(client.get(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(context),
         org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH))).thenReturn(source, schema);
-    when(client.post(org.mockito.ArgumentMatchers.eq("instances"), org.mockito.ArgumentMatchers.eq(context),
-        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH)))
+    when(client.put(org.mockito.ArgumentMatchers.eq("clone"), org.mockito.ArgumentMatchers.eq(context),
+        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.isNull(),
+        org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH)))
         .thenReturn(created);
     when(client.delete("clone", context, "\"7\"")).thenReturn(
         new org.apache.hc.core5.http.message.BasicClassicHttpResponse(204));
@@ -133,7 +133,9 @@ class CloneInstancesExecutorServiceTest {
           org.mockito.ArgumentMatchers.eq(destination), org.mockito.ArgumentMatchers.eq(owner),
           org.mockito.ArgumentMatchers.eq("cleanup-job"), org.mockito.ArgumentMatchers.isNull())).thenReturn(registered);
     }
-    var service = new CloneInstancesExecutorService(folders, context, urls, mock(LinkedDataUtil.class), client, cleanup);
+    var linkedDataUtil = mock(LinkedDataUtil.class);
+    when(linkedDataUtil.buildNewLinkedDataIdObject(CedarTemplateInstanceId.class)).thenReturn(createdId);
+    var service = new CloneInstancesExecutorService(folders, context, urls, linkedDataUtil, client, cleanup);
     return new InstanceClone(service, folders, context, client, old, template, createdId, destination, owner);
   }
 
@@ -150,13 +152,47 @@ class CloneInstancesExecutorServiceTest {
         org.mockito.ArgumentMatchers.eq(clone.owner()), org.mockito.ArgumentMatchers.eq("cleanup-job"),
         org.mockito.ArgumentMatchers.isNull());
     var order = org.mockito.Mockito.inOrder(cleanup, clone.client());
-    order.verify(cleanup).prepare(CedarResourceType.INSTANCE, "worker-clone");
-    order.verify(clone.client()).post(org.mockito.ArgumentMatchers.eq("instances"),
+    order.verify(cleanup).prepare(CedarResourceType.INSTANCE, "worker-clone", java.util.Optional.of(clone.createdId()));
+    order.verify(clone.client()).put(org.mockito.ArgumentMatchers.eq("clone"),
         org.mockito.ArgumentMatchers.eq(clone.context()), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.isNull(),
         org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH));
     order.verify(cleanup).created("cleanup-job", clone.createdId().getId(), "\"7\"");
     order.verify(cleanup).cleanupNow("cleanup-job", clone.context());
     org.mockito.Mockito.verifyNoInteractions(indexing);
+  }
+
+  @Test
+  void aCloneWhosePutAnswerIsLostRecordsItsMintedIdentityAndReadsBackEtag() throws Exception {
+    InstanceClone clone = instanceClone(true, null);
+    var readBack = new org.apache.hc.core5.http.message.BasicClassicHttpResponse(200);
+    readBack.setHeader("ETag", "\"9\"");
+    readBack.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity(
+        "{\"@id\":\"" + clone.createdId().getId() + "\"}"));
+    var source = new org.apache.hc.core5.http.message.BasicClassicHttpResponse(200);
+    source.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity(
+        "{\"@id\":\"" + clone.old().getId() + "\",\"schema:name\":\"Example\"}"));
+    var schema = new org.apache.hc.core5.http.message.BasicClassicHttpResponse(200);
+    schema.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity("{\"properties\":{}}"));
+    when(clone.client().get(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(clone.context()),
+        org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH)))
+        .thenReturn(source, schema, readBack);
+    when(clone.client().put(org.mockito.ArgumentMatchers.eq("clone"), org.mockito.ArgumentMatchers.eq(clone.context()),
+        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.isNull(),
+        org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH)))
+        .thenThrow(new org.metadatacenter.exception.CedarDependencyUnavailableException(new java.io.IOException("timeout")));
+
+    assertThrows(CedarProcessingException.class, clone::copy);
+
+    var order = org.mockito.Mockito.inOrder(cleanup, clone.client());
+    order.verify(cleanup).prepare(CedarResourceType.INSTANCE, "worker-clone", java.util.Optional.of(clone.createdId()));
+    order.verify(clone.client()).put(org.mockito.ArgumentMatchers.eq("clone"),
+        org.mockito.ArgumentMatchers.eq(clone.context()), org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.isNull(),
+        org.mockito.ArgumentMatchers.eq(org.metadatacenter.util.http.HttpTimeouts.BATCH));
+    order.verify(clone.client()).get("clone", clone.context(), org.metadatacenter.util.http.HttpTimeouts.BATCH);
+    order.verify(cleanup).created("cleanup-job", clone.createdId().getId(), "\"9\"");
+    order.verify(cleanup).cleanupNow("cleanup-job", clone.context());
   }
 
   /**
