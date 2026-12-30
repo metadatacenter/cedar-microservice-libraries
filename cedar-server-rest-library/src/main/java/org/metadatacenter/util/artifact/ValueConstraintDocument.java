@@ -62,7 +62,7 @@ public class ValueConstraintDocument extends ArtifactDocument {
 
   @Schema(name = ModelNodeNames.VALUE_CONSTRAINTS, description = "The rules: the datatype under `datatype` and "
       + "the rule keys that datatype admits, such as a string's length and pattern, a number's range, or a coded "
-      + "constraint's ontologies, classes, branches, value sets, intersections, references and exclusions.",
+      + "constraint's ontologies, classes, branches, intersections, references and exclusions.",
       additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
   public Map<String, Object> valueConstraints;
 

@@ -159,7 +159,7 @@ final class ListedAnswers {
     return new PossibleValues(labels, concepts, codes, synonyms, null);
   }
 
-  /** Whether {@code rules} uses any intensional set expression (ontology, branch, reference, intersection or valueSet). */
+  /** Whether the answers cannot safely be determined from explicit terms alone. */
   static boolean hasIntensionalOperands(JsonNode rules) {
     if (rules == null || !rules.isObject()) {
       return false;

@@ -524,7 +524,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
           if (!nonAnswerTerms.isEmpty()) {
             rankByName(mainQuery, String.join(" ", nonAnswerTerms));
           }
-          // Prefer compact value sets over catch-all lists, and standalone value constraints over bound field copies.
+          // Prefer short lists of permitted terms over catch-all lists, and standalone value constraints over bound field copies.
           mainQuery.should(QueryBuilders.functionScoreQuery(
               QueryBuilders.existsQuery(VALUE_COUNT),
               ScoreFunctionBuilders.exponentialDecayFunction(VALUE_COUNT, 1, 20, 0, 0.5).setWeight(3.0f))
