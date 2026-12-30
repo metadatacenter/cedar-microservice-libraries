@@ -1,6 +1,7 @@
 package org.metadatacenter.cedar.util.dw;
 
 import io.dropwizard.db.DataSourceFactory;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The JDBC properties come straight from {@code cedar-main.yml} through {@link CedarConfig} and
  * {@link CedarHibernateBundle#buildDataSourceFactory(HibernateConfig)}.
  */
+@Tag("integration")
 class MySqlTlsVerificationTest {
 
   private static final String STORE_PASSWORD = "test-store-password";
