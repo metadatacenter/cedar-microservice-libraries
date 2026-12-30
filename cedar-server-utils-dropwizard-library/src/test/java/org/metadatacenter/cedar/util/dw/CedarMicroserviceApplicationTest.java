@@ -1,12 +1,25 @@
 package org.metadatacenter.cedar.util.dw;
 
+import io.dropwizard.configuration.ConfigurationSourceProvider;
+import io.dropwizard.configuration.EnvironmentVariableSubstitutor;
+import io.dropwizard.configuration.SubstitutingSourceProvider;
+import io.dropwizard.configuration.YamlConfigurationFactory;
+import io.dropwizard.core.setup.Bootstrap;
+import io.dropwizard.jackson.Jackson;
+import io.dropwizard.logging.common.DefaultLoggingFactory;
+import jakarta.validation.Validation;
+import org.apache.commons.text.StringSubstitutor;
 import org.junit.jupiter.api.Test;
 import org.eclipse.jetty.http.UriCompliance;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CedarMicroserviceApplicationTest {
@@ -98,5 +111,47 @@ class CedarMicroserviceApplicationTest {
   @Test
   void findsNoApiSpecWhereTheServiceShipsNone() {
     assertFalse(CedarMicroserviceApplication.shipsApiSpec("/assets/swagger-api/absent.json"));
+  }
+
+  @Test
+  void relaxedEnvironmentSubstitutionDefaultsUnsetLogLevelToInfoAndHonorsOverrides() throws Exception {
+    String yaml = """
+        logging:
+          level: INFO
+          loggers:
+            org.metadatacenter: "${CEDAR_LOG_LEVEL:-INFO}"
+        """;
+    ConfigurationSourceProvider source = path -> new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8));
+    YamlConfigurationFactory<CedarMicroserviceConfiguration> factory = new YamlConfigurationFactory<>(
+        CedarMicroserviceConfiguration.class,
+        Validation.buildDefaultValidatorFactory().getValidator(),
+        Jackson.newObjectMapper(),
+        "dw.test.unused"
+    );
+
+    // Relaxed EnvironmentVariableSubstitutor(false) must resolve ${VAR:-INFO} when VAR is absent.
+    SubstitutingSourceProvider relaxedProvider =
+        new SubstitutingSourceProvider(source, new EnvironmentVariableSubstitutor(false));
+    String unsetVarYaml = """
+        logging:
+          level: INFO
+          loggers:
+            org.metadatacenter: "${CEDAR_UNSET_LOG_LEVEL_TEST_VAR:-INFO}"
+        """;
+    ConfigurationSourceProvider unsetSource =
+        path -> new ByteArrayInputStream(unsetVarYaml.getBytes(StandardCharsets.UTF_8));
+    CedarMicroserviceConfiguration withRelaxedEnv = factory.build(
+        new SubstitutingSourceProvider(unsetSource, new EnvironmentVariableSubstitutor(false)), "config.yml");
+    DefaultLoggingFactory relaxedLogging =
+        assertInstanceOf(DefaultLoggingFactory.class, withRelaxedEnv.getLoggingFactory());
+    assertEquals("INFO", relaxedLogging.getLoggers().get("org.metadatacenter").asText());
+
+    // Controlled override map proves setting CEDAR_LOG_LEVEL=DEBUG switches the logger level.
+    CedarMicroserviceConfiguration withDebug = factory.build(
+        new SubstitutingSourceProvider(source, new StringSubstitutor(Map.of("CEDAR_LOG_LEVEL", "DEBUG"))),
+        "config.yml");
+    DefaultLoggingFactory debugLogging =
+        assertInstanceOf(DefaultLoggingFactory.class, withDebug.getLoggingFactory());
+    assertEquals("DEBUG", debugLogging.getLoggers().get("org.metadatacenter").asText());
   }
 }

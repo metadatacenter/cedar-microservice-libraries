@@ -55,6 +55,11 @@ public final class EmbeddedCedarMySql {
     environment.put(envPrefix + "_PORT", String.valueOf(db.getConfiguration().getPort()));
     environment.put(envPrefix + "_USER", "root");
     environment.put(envPrefix + "_PASSWORD", "");
+    // The in-process MariaDB4j binary starts without TLS certificates, so tests running against it
+    // explicitly opt out of the verified-TLS defaults in cedar-main.yml unless extraEnvironment
+    // overrides these settings.
+    environment.put("CEDAR_MYSQL_SSL_MODE", "DISABLED");
+    environment.put("CEDAR_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL", "true");
     environment.putAll(extraEnvironment);
     CedarEnvironmentSource.setOverride(environment);
   }

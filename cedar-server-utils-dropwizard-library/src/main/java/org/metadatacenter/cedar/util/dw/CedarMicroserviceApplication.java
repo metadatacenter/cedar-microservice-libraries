@@ -109,9 +109,10 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
 
   @Override
   public void initialize(Bootstrap<T> bootstrap) {
-    // Enable variable substitution with environment variables
+    // Enable relaxed variable substitution with environment variables so default expressions such as
+    // `${CEDAR_LOG_LEVEL:-INFO}` resolve to their default when the variable is unset.
     bootstrap.setConfigurationSourceProvider(
-        new SubstitutingSourceProvider(bootstrap.getConfigurationSourceProvider(), new EnvironmentVariableSubstitutor())
+        new SubstitutingSourceProvider(bootstrap.getConfigurationSourceProvider(), new EnvironmentVariableSubstitutor(false))
     );
 
     // Only where there is a spec to serve; registering unconditionally would answer 404 on any

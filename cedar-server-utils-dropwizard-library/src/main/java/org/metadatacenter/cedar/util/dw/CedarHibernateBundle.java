@@ -42,7 +42,11 @@ public class CedarHibernateBundle<T extends Configuration> extends HibernateBund
     database.setPassword(databaseConfig.getPassword());
     database.setDriverClass(databaseConfig.getDriverClass());
     Map<String, String> properties = database.getProperties();
-    properties.putAll(databaseConfig.getProperties());
+    databaseConfig.getProperties().forEach((key, value) -> {
+      if (value != null && !value.isBlank()) {
+        properties.put(key, value);
+      }
+    });
     database.setMinSize(databaseConfig.getMinSize());
     database.setInitialSize(databaseConfig.getInitialSize());
     database.setMaxSize(databaseConfig.getMaxSize());

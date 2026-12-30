@@ -47,6 +47,55 @@ class CedarHibernateBundleTest {
     assertFalse(properties.containsKey("javax.persistence.schema-generation.database.action"));
   }
 
+  @ParameterizedTest
+  @EnumSource(value = SystemComponent.class, names = {"SERVER_MESSAGING", "SERVER_MONITOR", "SERVER_WORKER"})
+  void carriesVerifiedTlsAndProfileControlledTimezoneIntoDropwizard(SystemComponent component) {
+    Map<String, String> environment = CedarEnvironmentVariableProvider.getFor(component);
+    environment.remove("CEDAR_MYSQL_SSL_MODE");
+    environment.remove("CEDAR_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL");
+    environment.remove("CEDAR_MYSQL_SERVER_TIMEZONE");
+    environment.remove("CEDAR_MYSQL_TRUSTSTORE_URL");
+    environment.remove("CEDAR_MYSQL_TRUSTSTORE_PASSWORD");
+    environment.remove("CEDAR_MYSQL_TRUSTSTORE_TYPE");
+
+    CedarConfig config = CedarConfig.buildForEnvironment(environment);
+    HibernateConfig database = component == SystemComponent.SERVER_MESSAGING
+        ? config.getMessagingServerConfig() : config.getDBLoggingConfig();
+    var bundle = new CedarHibernateBundle<CedarConfig>(database, Object.class);
+    var factory = assertInstanceOf(DataSourceFactory.class, bundle.getDataSourceFactory(config));
+    Map<String, String> properties = factory.getProperties();
+
+    assertEquals("VERIFY_CA", properties.get("sslMode"));
+    assertEquals("false", properties.get("allowPublicKeyRetrieval"));
+    assertEquals("UTC", properties.get("serverTimezone"));
+    assertFalse(properties.containsKey("useSSL"));
+    // Unset optional truststore settings must be omitted so Connector/J uses the JVM default truststore.
+    assertFalse(properties.containsKey("trustCertificateKeyStoreUrl"));
+    assertFalse(properties.containsKey("trustCertificateKeyStorePassword"));
+    assertFalse(properties.containsKey("trustCertificateKeyStoreType"));
+
+    environment.put("CEDAR_MYSQL_SSL_MODE", "VERIFY_IDENTITY");
+    environment.put("CEDAR_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL", "false");
+    environment.put("CEDAR_MYSQL_SERVER_TIMEZONE", "America/Los_Angeles");
+    environment.put("CEDAR_MYSQL_TRUSTSTORE_URL", "file:///etc/cedar/mysql-truststore.p12");
+    environment.put("CEDAR_MYSQL_TRUSTSTORE_PASSWORD", "changeit");
+    environment.put("CEDAR_MYSQL_TRUSTSTORE_TYPE", "PKCS12");
+
+    CedarConfig overridden = CedarConfig.buildForEnvironment(environment);
+    HibernateConfig overriddenDb = component == SystemComponent.SERVER_MESSAGING
+        ? overridden.getMessagingServerConfig() : overridden.getDBLoggingConfig();
+    var overriddenFactory = assertInstanceOf(DataSourceFactory.class,
+        new CedarHibernateBundle<CedarConfig>(overriddenDb, Object.class).getDataSourceFactory(overridden));
+    Map<String, String> overriddenProps = overriddenFactory.getProperties();
+
+    assertEquals("VERIFY_IDENTITY", overriddenProps.get("sslMode"));
+    assertEquals("false", overriddenProps.get("allowPublicKeyRetrieval"));
+    assertEquals("America/Los_Angeles", overriddenProps.get("serverTimezone"));
+    assertEquals("file:///etc/cedar/mysql-truststore.p12", overriddenProps.get("trustCertificateKeyStoreUrl"));
+    assertEquals("changeit", overriddenProps.get("trustCertificateKeyStorePassword"));
+    assertEquals("PKCS12", overriddenProps.get("trustCertificateKeyStoreType"));
+  }
+
   @Test
   void carriesTheCompletePoolBudgetIntoDropwizard() throws Exception {
     HibernateConfig config = new ObjectMapper().readValue("""

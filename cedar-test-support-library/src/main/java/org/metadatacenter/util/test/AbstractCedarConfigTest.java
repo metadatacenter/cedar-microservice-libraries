@@ -4,7 +4,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.metadatacenter.config.CedarConfig;
+import org.metadatacenter.config.ClasspathConfigurationSourceProvider;
 import org.metadatacenter.config.ServerConfig;
 import org.metadatacenter.config.environment.CedarConfigEnvironmentDescriptor;
 import org.metadatacenter.config.environment.CedarEnvironmentSource;
@@ -15,6 +17,7 @@ import org.metadatacenter.model.SystemComponent;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -80,21 +83,37 @@ public abstract class AbstractCedarConfigTest {
     assertServerSpecificConfig(instance);
 
     switch (getSystemComponent()) {
-      case SERVER_MESSAGING, SERVER_MONITOR, SERVER_WORKER -> assertServerSchemaAction(environment);
+      case SERVER_MESSAGING, SERVER_MONITOR, SERVER_WORKER -> assertServerSchemaActionAndMySqlPolicy(environment);
       default -> { }
     }
   }
 
+  @Test
+  public void testShippedDropwizardConfigLoggingContract(@TempDir Path tempHome) throws Exception {
+    DropwizardLoggingConfigContract.verify(new ClasspathConfigurationSourceProvider(), "config.yml", tempHome);
+  }
+
   /** Check the actual service classpath on its own CI run, without opening a database. */
-  private void assertServerSchemaAction(Map<String, String> environment) throws IOException {
+  private void assertServerSchemaActionAndMySqlPolicy(Map<String, String> environment) throws IOException {
     // Only change the component-local map. The shared test environment still builds empty schemas.
     environment.remove("CEDAR_MYSQL_SCHEMA_ACTION");
+    environment.remove("CEDAR_MYSQL_SSL_MODE");
+    environment.remove("CEDAR_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL");
+    environment.remove("CEDAR_MYSQL_SERVER_TIMEZONE");
     CedarConfig server = CedarConfig.buildForEnvironment(environment);
     var database = getSystemComponent() == SystemComponent.SERVER_MESSAGING
         ? server.getMessagingServerConfig() : server.getDBLoggingConfig();
     String action = "hibernate.hbm2ddl.auto";
     Assertions.assertEquals("validate", database.getProperties().get(action),
         getSystemComponent() + " must explicitly override the Hibernate fallback on a server");
+    Assertions.assertEquals("VERIFY_CA", database.getProperties().get("sslMode"),
+        getSystemComponent() + " must default MySQL connections to verified TLS");
+    Assertions.assertEquals("false", database.getProperties().get("allowPublicKeyRetrieval"),
+        getSystemComponent() + " must disable MySQL public-key retrieval by default");
+    Assertions.assertEquals("UTC", database.getProperties().get("serverTimezone"),
+        getSystemComponent() + " must default MySQL serverTimezone to UTC when unset");
+    Assertions.assertFalse(database.getProperties().containsKey("useSSL"),
+        getSystemComponent() + " must not ship legacy hardcoded useSSL");
 
     Properties properties = new Properties();
     try (InputStream input = getClass().getResourceAsStream("/hibernate.properties")) {
