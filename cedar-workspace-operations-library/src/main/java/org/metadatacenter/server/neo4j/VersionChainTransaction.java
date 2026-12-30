@@ -63,6 +63,42 @@ public final class VersionChainTransaction {
     return true;
   }
 
+  /**
+   * Enforces the graph-side invariants for renumbering a draft: the artifact must be the head of its
+   * series (no successor and no pending deletion in the series), must still be a draft, and the new
+   * version must be valid and strictly exceed the published predecessor's version when one exists.
+   */
+  public static boolean requireRenumberDraft(Transaction tx, String id, @org.jspecify.annotations.Nullable String version) {
+    requireHead(tx, id);
+    var found = tx.run("MATCH (a:Artifact {_id:$id}) "
+        + "OPTIONAL MATCH (a)-[:PREVIOUSVERSION]->(pEdge:Artifact) "
+        + "OPTIONAL MATCH (pProp:Artifact {_id:a.pav_previousVersion}) "
+        + "WITH a, coalesce(pEdge, pProp) AS p "
+        + "RETURN a.bibo_status AS status, a.pav_previousVersion AS prevId, p.pav_version AS prevVersion",
+        Map.of("id", id));
+    if (!found.hasNext()) return false;
+    var current = found.next();
+    String status = current.get("status").isNull() ? null : current.get("status").asString();
+    if (!"bibo:draft".equals(status)) {
+      throw new VersionTransitionConflictException("Only a draft may be renumbered");
+    }
+    var newVersion = ResourceVersion.forValueWithValidation(version);
+    if (!newVersion.isValid()) {
+      throw new VersionTransitionConflictException("The new version is not valid");
+    }
+    String prevId = current.get("prevId").isNull() ? null : current.get("prevId").asString();
+    String prevVersionStr = current.get("prevVersion").isNull() ? null : current.get("prevVersion").asString();
+    if (prevVersionStr != null) {
+      var prevVersion = ResourceVersion.forValueWithValidation(prevVersionStr);
+      if (!prevVersion.isValid() || !prevVersion.isBefore(newVersion)) {
+        throw new VersionTransitionConflictException("The draft version must exceed its published predecessor's version");
+      }
+    } else if (prevId != null && !prevId.isBlank()) {
+      throw new VersionTransitionConflictException("The draft's predecessor version is missing from the graph");
+    }
+    return true;
+  }
+
   public static void requireHead(Transaction tx, String id) {
     if (tx.run("MATCH (n:Artifact {`pav_previousVersion`:$id}) RETURN n LIMIT 1", Map.of("id",id)).hasNext()) {
       throw new VersionTransitionConflictException("Only the latest version may advance");

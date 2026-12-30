@@ -137,4 +137,77 @@ class VersionChainTransactionTest {
       assertThrows(IllegalStateException.class,() -> s.writeTransaction(tx -> { VersionChainTransaction.lock(tx); VersionChainTransaction.requireDraftSource(tx,"c","3.0.1"); return null; }));
     }
   }
+  @Test void renumberDraftAllowsUpAndDownStrictlyAbovePublishedPredecessor() {
+    chain("bibo:draft"); // a=1.0.0 pub, b=2.0.0 pub, c=3.0.0 draft
+    try (var s = driver.session()) {
+      assertTrue(s.<Boolean>writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "4.0.0");
+      }));
+      assertTrue(s.<Boolean>writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "2.0.1");
+      }));
+      // Equal to or lower than published predecessor b=2.0.0 is refused
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "2.0.0");
+      }));
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "1.9.9");
+      }));
+      // Invalid version strings are refused
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "0.0.0");
+      }));
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "not-a-version");
+      }));
+    }
+  }
+  @Test void renumberDraftRefusesPublishedArtifactNonHeadDraftAndPendingDeletion() {
+    chain("bibo:draft"); // a=1.0.0 pub, b=2.0.0 pub, c=3.0.0 draft
+    try (var s = driver.session()) {
+      // Published head (re-chain as published)
+      s.run("MATCH (c:Artifact {_id:'c'}) SET c.bibo_status='bibo:published'").consume();
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "4.0.0");
+      }));
+      // Non-head draft (draft b with successor c)
+      s.run("MATCH (b:Artifact {_id:'b'}) SET b.bibo_status='bibo:draft'").consume();
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "b", "2.5.0");
+      }));
+      // Pending deletion in series refuses head draft renumber
+      s.run("MATCH (b:Artifact {_id:'b'}) SET b.bibo_status='bibo:published'").consume();
+      s.run("MATCH (c:Artifact {_id:'c'}) SET c.bibo_status='bibo:draft'").consume();
+      s.run("CREATE (:CedarArtifactDeletionOutbox {resourceId:'a'})").consume();
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "c", "4.0.0");
+      }));
+    }
+  }
+  @Test void renumberDraftAllowsAnyValidVersionOnInitialDraftWithoutPredecessor() {
+    try (var s = driver.session()) {
+      s.run("CREATE (:Artifact {`_id`:'init',`pav_version`:'1.0.0',`bibo_status`:'bibo:draft'})").consume();
+      assertTrue(s.<Boolean>writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "init", "0.0.1");
+      }));
+      assertTrue(s.<Boolean>writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "init", "2.0.0");
+      }));
+      assertThrows(IllegalStateException.class, () -> s.writeTransaction(tx -> {
+        VersionChainTransaction.lock(tx);
+        return VersionChainTransaction.requireRenumberDraft(tx, "init", "0.0.0");
+      }));
+    }
+  }
 }

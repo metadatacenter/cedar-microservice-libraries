@@ -206,12 +206,14 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
       CedarUserId updatedBy, @Nullable String restoreJobId, @Nullable String projectionContent,
       org.metadatacenter.server.@Nullable ArtifactModificationProvenance modificationProvenance) {
     initializeVersioning();
-    boolean lifecycleTransition = updateFields.containsKey(NodeProperty.PUBLICATION_STATUS);
+    boolean publishing = updateFields.containsKey(NodeProperty.PUBLICATION_STATUS);
+    boolean renumbering = !publishing && updateFields.containsKey(NodeProperty.VERSION);
+    boolean lifecycleTransition = publishing || renumbering;
     return executeInWriteTransaction(tx -> {
-      // Only lifecycle transitions (publication, draft creation, deletion) touch multi-node
-      // version chains and require the global lifecycle lock. Ordinary saves serialize per artifact
-      // via the artifact node lock (which VersionProjectionService acquires in ascending _id order
-      // before reading or settling a job), avoiding global serialization across unrelated saves.
+      // Only lifecycle transitions (publication, draft creation, draft renumbering, deletion) touch
+      // multi-node version chains and require the global lifecycle lock. Ordinary saves serialize per
+      // artifact via the artifact node lock (which VersionProjectionService acquires in ascending _id
+      // order before reading or settling a job), avoiding global serialization across unrelated saves.
       if (lifecycleTransition) {
         VersionChainTransaction.lock(tx);
       }
@@ -225,8 +227,12 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
         };
         return new ArtifactGraphUpdateResult(null, outcome);
       }
-      if (updateFields.containsKey(NodeProperty.PUBLICATION_STATUS)
+      if (publishing
           && !VersionChainTransaction.requirePublish(tx, artifactId.getId(), updateFields.get(NodeProperty.VERSION))) {
+        return ArtifactGraphUpdateResult.updated(null);
+      }
+      if (renumbering
+          && !VersionChainTransaction.requireRenumberDraft(tx, artifactId.getId(), updateFields.get(NodeProperty.VERSION))) {
         return ArtifactGraphUpdateResult.updated(null);
       }
       FolderServerArtifact result = runInTransactionGetOne(tx, new CypherQueryWithParameters(
@@ -234,7 +240,7 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
           CypherParamBuilderArtifact.updateArtifactById(artifactId, updateFields, updatedBy, modificationProvenance)),
           FolderServerArtifact.class);
       if (result != null) {
-        if (updateFields.containsKey(NodeProperty.PUBLICATION_STATUS)) VersionChainTransaction.reconcile(tx,artifactId.getId());
+        if (publishing) VersionChainTransaction.reconcile(tx,artifactId.getId());
         if (projectionContent == null) VersionChainTransaction.enqueue(tx, artifactId.getId(), false);
         else VersionChainTransaction.enqueueContent(tx, artifactId.getId(), projectionContent);
         if (restoreJobId != null) ArtifactRestoreTransaction.remove(tx, restoreJobId);
