@@ -8,6 +8,7 @@ import org.metadatacenter.id.CedarArtifactId;
 import org.metadatacenter.id.CedarCategoryId;
 import org.metadatacenter.id.CedarFilesystemResourceId;
 import org.metadatacenter.id.CedarFolderId;
+import org.metadatacenter.id.CedarTemplateId;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
@@ -16,6 +17,7 @@ import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServer
 import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServerCategoryCurrentUserReport;
 import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServerFolderCurrentUserReport;
 import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServerResourceCurrentUserReport;
+import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServerTemplateCurrentUserReport;
 import org.metadatacenter.permission.currentuserpermission.CurrentUserCategoryPermissionUpdater;
 import org.metadatacenter.permission.currentuserpermission.CurrentUserPermissionUpdater;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -55,6 +57,12 @@ public class GraphDbPermissionReader {
       ResourcePermissionServiceSession permissionSession, FolderServerArtifact artifact) {
     var access = preparePath(context, folderSession, permissionSession, artifact);
     var report = (FolderServerArtifactCurrentUserReport) FolderServerResourceCurrentUserReport.fromResource(artifact);
+    if (report instanceof FolderServerTemplateCurrentUserReport templateReport) {
+      try (var phase = GraphReadPhaseEvent.start("report-instance-count", 1)) {
+        templateReport.setNumberOfInstances(
+            folderSession.getNumberOfInstances((CedarTemplateId) templateReport.getResourceId()));
+      }
+    }
     decorateResourceWithCurrentUserPermissions(context, report, access);
     return report;
   }

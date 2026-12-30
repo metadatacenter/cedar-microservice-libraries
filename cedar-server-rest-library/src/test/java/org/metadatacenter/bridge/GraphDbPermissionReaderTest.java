@@ -8,8 +8,10 @@ import org.metadatacenter.exception.CedarObjectNotFoundException;
 import org.metadatacenter.id.CedarCategoryId;
 import org.metadatacenter.id.CedarFolderId;
 import org.metadatacenter.id.CedarTemplateId;
+import org.metadatacenter.id.CedarElementId;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
+import org.metadatacenter.model.folderserver.basic.FolderServerElement;
 import org.metadatacenter.model.folderserver.basic.FolderServerFolder;
 import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.model.folderserver.currentuserpermissions.FolderServerArtifactCurrentUserReport;
@@ -51,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -130,6 +133,7 @@ class GraphDbPermissionReaderTest {
     template.setName("Study");
     CedarTemplateId id = CedarTemplateId.build(TEMPLATE_ID);
     when(folderSession.findArtifactById(id)).thenReturn(template);
+    when(folderSession.getNumberOfInstances(id)).thenReturn(21L);
     ResourceAuthority viewer = new ResourceAuthority(ResourceRole.VIEWER, false);
     access.put(template.getId(), new ResourceAccess(viewer, ResourceAccessContext.ordinary(CedarResourceType.TEMPLATE), false));
     ResourceAuthority parentManager = new ResourceAuthority(ResourceRole.MANAGER, false);
@@ -147,6 +151,7 @@ class GraphDbPermissionReaderTest {
     }
 
     assertInstanceOf(FolderServerTemplateCurrentUserReport.class, report);
+    assertEquals(21L, ((FolderServerTemplateCurrentUserReport) report).getNumberOfInstances());
     assertEquals(TEMPLATE_ID, report.getId());
     assertEquals("Study", report.getName());
     assertSame(ResourceRole.VIEWER, report.getCurrentUserPermissions().getRole());
@@ -158,7 +163,34 @@ class GraphDbPermissionReaderTest {
     // breadcrumb carries what the graph grants on it.
     verify(permissionSession).getResourceAccess(List.of(template.getResourceId(), parent.getResourceId()));
     verify(folderSession).addPathAndParentId(template, List.of(parent));
+    verify(folderSession).getNumberOfInstances(id);
     assertSame(ResourceRole.MANAGER, report.getPathInfo().get(0).getCurrentUserPermissions().getRole());
+  }
+
+  @Test
+  void nonTemplateArtifactReportDoesNotQueryInstanceCount() throws Exception {
+    String elementIdValue = "https://repo.metadatacenter.org/template-elements/2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b";
+    FolderServerElement element = new FolderServerElement();
+    element.setId(elementIdValue);
+    element.setName("Subject");
+    CedarElementId id = CedarElementId.build(elementIdValue);
+    when(folderSession.findArtifactById(id)).thenReturn(element);
+    ResourceAuthority viewer = new ResourceAuthority(ResourceRole.VIEWER, false);
+    access.put(element.getId(), new ResourceAccess(viewer, ResourceAccessContext.ordinary(CedarResourceType.ELEMENT), false));
+    VersionServiceSession versionSession = mock(VersionServiceSession.class);
+    when(versionSession.userCanPerformVersioning(any()))
+        .thenReturn(OutcomeWithReason.negative(CedarErrorKey.VERSIONING_ONLY_BY_OWNER));
+    CedarDataServices dataServices = mock(CedarDataServices.class);
+    when(dataServices.getVersionServiceSession(context)).thenReturn(versionSession);
+
+    FolderServerArtifactCurrentUserReport report;
+    try (MockedStatic<CedarDataServices> services = mockStatic(CedarDataServices.class)) {
+      services.when(CedarDataServices::getInstance).thenReturn(dataServices);
+      report = GraphDbPermissionReader.getArtifactCurrentUserReport(context, folderSession, permissionSession, id);
+    }
+
+    assertEquals(elementIdValue, report.getId());
+    verify(folderSession, never()).getNumberOfInstances(any());
   }
 
   @Test
