@@ -257,4 +257,144 @@ class Neo4jSearchPermissionOutboxTest {
 
     assertTrue(Neo4jSearchPermissionOutbox.entryFromRecord(record).isEmpty());
   }
+
+  @Test
+  void relayedEntriesStayDurableInNeo4jAndBecomeEligibleAgainAfterLeaseExpiry() {
+    try (var driver = GraphDatabase.driver(neo4j.boltURI(), AuthTokens.none());
+         var outbox = new Neo4jSearchPermissionOutbox(driver)) {
+      String outboxId = outbox.append(new SearchPermissionQueueEvent(
+          "resource-1", SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED));
+
+      var initial = outbox.pending(100, 10_000L);
+      assertEquals(1, initial.size());
+      assertEquals(outboxId, initial.get(0).outboxId());
+      assertEquals(outboxId, initial.get(0).event().getOutboxId(),
+          "relayed queue events must carry their outbox identifier");
+
+      outbox.markRelayed(List.of(outboxId), 40_000L);
+      assertEquals(1, outbox.count(), "marking an entry relayed must keep it durable until the worker removes it");
+      assertTrue(outbox.pending(100, 40_000L).isEmpty(),
+          "a relayed entry must stay suppressed while its lease is active");
+
+      var expired = outbox.pending(100, 40_001L);
+      assertEquals(1, expired.size(), "an unacknowledged entry must be re-selected once the relay lease expires");
+      assertEquals(outboxId, expired.get(0).outboxId());
+
+      outbox.remove(List.of(outboxId));
+      assertEquals(0, outbox.count());
+
+      // A racing markRelayed after the worker already removed the entry must not recreate a node.
+      outbox.markRelayed(List.of(outboxId), 50_000L);
+      assertEquals(0, outbox.count());
+    }
+  }
+
+  @Test
+  void quarantineMovesDeadLetteredOutboxEntriesOutOfTheActiveLabel() {
+    try (var driver = GraphDatabase.driver(neo4j.boltURI(), AuthTokens.none());
+         var outbox = new Neo4jSearchPermissionOutbox(driver)) {
+      String outboxId = outbox.append(new SearchPermissionQueueEvent(
+          "resource-poison", SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED));
+
+      outbox.quarantine(List.of(outboxId), "indexing blew up");
+
+      assertEquals(0, outbox.count());
+      try (var session = driver.session()) {
+        Record row = session.readTransaction(tx -> tx.run(
+            "MATCH (e:CedarSearchPermissionOutboxDeadLetter {outboxId: $id}) "
+                + "RETURN e.deadLetterReason AS reason, e.deadLetteredAtTS IS NOT NULL AS stamped",
+            Map.of("id", outboxId)).single());
+        assertEquals("indexing blew up", row.get("reason").asString());
+        assertTrue(row.get("stamped").asBoolean());
+      }
+    }
+  }
+
+  /**
+   * End-to-end regression for redis-kill: an event relayed to Redis just before Redis is killed
+   * (losing its in-memory queue before the worker projects it) stays durable in Neo4j, is
+   * re-relayed into a fresh Redis instance once the lease expires, and is removed from Neo4j only
+   * after SearchPermissionExecutorService finishes projecting it to search.
+   */
+  @Test
+  void aPermissionEventLostWhenRedisIsKilledIsReRelayedAndRemovedOnlyAfterProjection() throws Exception {
+    String resourceId = "https://repo.metadatacenter.orgx/template-fields/0c19fa81-80e3-4251-9175-1d7fe697a9ca";
+    var clockMillis = new java.util.concurrent.atomic.AtomicLong(1_000_000L);
+    java.time.Clock clock = new java.time.Clock() {
+      @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+      @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+      @Override public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(clockMillis.get()); }
+    };
+
+    try (var driver = GraphDatabase.driver(neo4j.boltURI(), AuthTokens.none());
+         var outbox = new Neo4jSearchPermissionOutbox(driver)) {
+      String outboxId = outbox.append(new SearchPermissionQueueEvent(
+          resourceId, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED));
+
+      // Phase 1: Relay delivers the event to Redis #1, then Redis #1 is killed before any worker claims it.
+      try (var redisBeforeKill = org.metadatacenter.server.queue.util.EmbeddedRedis.start()) {
+        var queueBeforeKill = new PermissionQueueService(
+            org.metadatacenter.server.queue.util.QueueTestConfig.onPort(redisBeforeKill.port()));
+        try {
+          var relay = new SearchPermissionEnqueueService(
+              queueBeforeKill, outbox, java.time.Duration.ofSeconds(30), clock);
+          assertEquals(SearchPermissionEnqueueService.RelayResult.IDLE, relay.relayPending());
+          assertEquals(1, queueBeforeKill.messageCount(), "event reached Redis #1");
+          assertEquals(1, outbox.count(), "event must stay durable in Neo4j while unprojected in Redis");
+        } finally {
+          queueBeforeKill.close();
+        }
+      }
+
+      // Phase 2: Redis #2 comes back completely empty. Once the relay lease expires, the relay re-enqueues it.
+      try (var redisAfterRestart = org.metadatacenter.server.queue.util.EmbeddedRedis.start()) {
+        var queueAfterRestart = new PermissionQueueService(
+            org.metadatacenter.server.queue.util.QueueTestConfig.onPort(redisAfterRestart.port()));
+        try {
+          assertEquals(0, queueAfterRestart.messageCount(), "fresh Redis starts empty after SIGKILL");
+          var relay = new SearchPermissionEnqueueService(
+              queueAfterRestart, outbox, java.time.Duration.ofSeconds(30), clock);
+
+          clockMillis.addAndGet(30_001L);
+          assertEquals(SearchPermissionEnqueueService.RelayResult.IDLE, relay.relayPending());
+          assertEquals(1, queueAfterRestart.messageCount(), "expired unacknowledged event must be re-relayed");
+
+          queueAfterRestart.initializeBlockingQueue();
+          List<String> claimed = queueAfterRestart.waitForMessages();
+          assertEquals(2, claimed.size());
+          SearchPermissionQueueEvent replayed = org.metadatacenter.util.json.JsonMapper.TOLERANT_MAPPER
+              .readValue(claimed.get(1), SearchPermissionQueueEvent.class);
+          assertEquals(resourceId, replayed.getId());
+          assertEquals(outboxId, replayed.getOutboxId());
+
+          var indexing = mock(org.metadatacenter.server.search.elasticsearch.service.NodeIndexingService.class);
+          var folders = mock(org.metadatacenter.server.FolderServiceSession.class);
+          var field = new org.metadatacenter.model.folderserver.basic.FolderServerField();
+          field.setId(resourceId);
+          when(folders.findResourceById(org.metadatacenter.id.CedarUntypedArtifactId.build(resourceId)))
+              .thenReturn(field);
+
+          var executor = new SearchPermissionExecutorService(
+              mock(org.metadatacenter.server.search.util.IndexUtils.class),
+              mock(org.metadatacenter.server.search.elasticsearch.service.NodeSearchingService.class),
+              indexing, folders,
+              mock(org.metadatacenter.server.ResourcePermissionServiceSession.class),
+              mock(org.metadatacenter.server.CategoryServiceSession.class),
+              mock(org.metadatacenter.rest.context.CedarRequestContext.class),
+              outbox);
+          try {
+            executor.handleEvent(replayed);
+          } finally {
+            // Do not close the shared outbox/driver before asserting below; close executor's pool only via close().
+          }
+          org.mockito.Mockito.verify(indexing).updatePermissionProjection(
+              org.mockito.ArgumentMatchers.eq(field), any(), any(), any(), any());
+          assertEquals(0, outbox.count(), "projection completion must remove the durable outbox entry");
+          executor.close();
+        } finally {
+          queueAfterRestart.close();
+        }
+      }
+    }
+  }
 }

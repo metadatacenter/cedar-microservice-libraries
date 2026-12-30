@@ -7,6 +7,7 @@ import org.metadatacenter.util.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import redis.clients.jedis.Jedis;
+import redis.clients.jedis.exceptions.JedisConnectionException;
 
 public class PermissionQueueService extends QueueServiceWithBlockingQueue {
 
@@ -18,7 +19,7 @@ public class PermissionQueueService extends QueueServiceWithBlockingQueue {
 
   public boolean enqueueEvent(SearchPermissionQueueEvent event) {
     // This low-level Redis operation is best-effort and reports whether Redis accepted the event.
-    // SearchPermissionEnqueueService uses the result to retain or remove its durable outbox entry.
+    // SearchPermissionEnqueueService retains the durable outbox entry until the worker finishes projecting it.
     String json;
     try {
       json = JsonMapper.STRICT_MAPPER.writeValueAsString(event);
@@ -26,12 +27,24 @@ public class PermissionQueueService extends QueueServiceWithBlockingQueue {
       log.error("The permission event could not be serialized. Dropping it.", e);
       return false;
     }
-    try (Jedis jedis = pool.getResource()) {
-      jedis.rpush(queueName, json);
-      return true;
-    } catch (Exception e) {
-      reportDroppedEvent(log, "permission event", e);
-      return false;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try (Jedis jedis = pool.getResource()) {
+        jedis.rpush(queueName, json);
+        return true;
+      } catch (JedisConnectionException e) {
+        // After a Redis restart the pool may still hold idle sockets from the previous process.
+        // Evicting them and retrying once heals immediately when Redis is already back up.
+        if (attempt == 0 && !pool.isClosed() && !Thread.currentThread().isInterrupted()) {
+          pool.clear();
+          continue;
+        }
+        reportDroppedEvent(log, "permission event", e);
+        return false;
+      } catch (Exception e) {
+        reportDroppedEvent(log, "permission event", e);
+        return false;
+      }
     }
+    return false;
   }
 }

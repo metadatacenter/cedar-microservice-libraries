@@ -7,14 +7,19 @@ import org.metadatacenter.server.queue.util.PermissionQueueService;
 import org.metadatacenter.server.search.SearchPermissionQueueEvent;
 import org.metadatacenter.server.search.SearchPermissionQueueEventType;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -71,46 +76,99 @@ class SearchPermissionEnqueueServiceTest {
     PermissionQueueService queue = mock(PermissionQueueService.class);
     InMemoryOutbox outbox = new InMemoryOutbox();
     when(queue.enqueueEvent(any())).thenReturn(false, true);
-    SearchPermissionEnqueueService service = new SearchPermissionEnqueueService(queue, outbox);
+    MutableClock clock = new MutableClock(100_000L);
+    SearchPermissionEnqueueService service =
+        new SearchPermissionEnqueueService(queue, outbox, Duration.ofSeconds(30), clock);
     service.resourceMoved("resource-1");
 
     assertEquals(SearchPermissionEnqueueService.RelayResult.RETRY, service.relayPending());
     assertEquals(1, outbox.count());
-    service.relayPending();
+    assertEquals(SearchPermissionEnqueueService.RelayResult.IDLE, service.relayPending());
 
-    assertEquals(0, outbox.count());
+    assertEquals(1, outbox.count(), "event must stay durable in the outbox until the worker acknowledges it");
+    assertTrue(outbox.pending(100, clock.millis() - 30_000L).isEmpty(),
+        "a freshly relayed event must not be re-enqueued before its lease expires");
     verify(queue, times(2)).enqueueEvent(any());
   }
 
+  /**
+   * Regression for the redis-kill fault: Redis can lose accepted in-memory messages when killed
+   * before the worker projects them. Keeping the outbox node until worker completion ensures the
+   * relay re-enqueues the event once the lease expires, and stops only after worker acknowledgement.
+   */
   @Test
-  void partialDeliveryAcknowledgesOnlyTheSuccessfulPrefixInOneBatch() {
+  void relayedEventsSurviveRedisLossAndAreReEnqueuedOnceTheLeaseExpires() {
+    PermissionQueueService queue = mock(PermissionQueueService.class);
+    InMemoryOutbox outbox = new InMemoryOutbox();
+    List<SearchPermissionQueueEvent> enqueued = new ArrayList<>();
+    when(queue.enqueueEvent(any())).thenAnswer(invocation -> {
+      enqueued.add(invocation.getArgument(0));
+      return true;
+    });
+    MutableClock clock = new MutableClock(100_000L);
+    SearchPermissionEnqueueService service =
+        new SearchPermissionEnqueueService(queue, outbox, Duration.ofSeconds(30), clock);
+    service.resourcePermissionsChanged(
+        CedarTemplateId.build("https://repo.metadatacenter.org/templates/lost-in-redis"));
+
+    assertEquals(SearchPermissionEnqueueService.RelayResult.IDLE, service.relayPending());
+    assertEquals(1, enqueued.size());
+    String outboxId = enqueued.get(0).getOutboxId();
+    assertNotNull(outboxId, "relayed event must carry its outbox identifier so the worker can acknowledge it");
+
+    // Redis is killed and restarts empty; before the lease expires, nothing re-enqueues.
+    clock.advanceMillis(15_000L);
+    assertEquals(SearchPermissionEnqueueService.RelayResult.IDLE, service.relayPending());
+    assertEquals(1, enqueued.size());
+
+    // Once the lease expires without worker acknowledgement, the relay re-enqueues the event.
+    clock.advanceMillis(15_001L);
+    assertEquals(SearchPermissionEnqueueService.RelayResult.IDLE, service.relayPending());
+    assertEquals(2, enqueued.size());
+    assertEquals(outboxId, enqueued.get(1).getOutboxId());
+
+    // The worker projects the event and removes the outbox entry; later passes see nothing.
+    outbox.remove(List.of(outboxId));
+    assertEquals(0, outbox.count());
+    clock.advanceMillis(60_000L);
+    assertEquals(SearchPermissionEnqueueService.RelayResult.IDLE, service.relayPending());
+    assertEquals(2, enqueued.size());
+  }
+
+  @Test
+  void partialDeliveryMarksOnlyTheSuccessfulPrefixAsRelayedInOneBatch() {
     PermissionQueueService queue = mock(PermissionQueueService.class);
     InMemoryOutbox outbox = spy(new InMemoryOutbox());
     when(queue.enqueueEvent(any())).thenReturn(true, true, false);
-    SearchPermissionEnqueueService service = new SearchPermissionEnqueueService(queue, outbox);
+    MutableClock clock = new MutableClock(100_000L);
+    SearchPermissionEnqueueService service =
+        new SearchPermissionEnqueueService(queue, outbox, Duration.ofSeconds(30), clock);
     for (int i = 0; i < 4; i++) service.resourceMoved("resource-" + i);
     List<String> expected = outbox.pending(2).stream().map(SearchPermissionOutbox.Entry::outboxId).toList();
 
     assertEquals(SearchPermissionEnqueueService.RelayResult.RETRY, service.relayPending());
 
-    verify(outbox).remove(expected);
+    verify(outbox).markRelayed(eq(expected), eq(clock.millis()));
     assertEquals(List.of("resource-2", "resource-3"),
-        outbox.pending(100).stream().map(entry -> entry.event().getId()).toList());
+        outbox.pending(100, clock.millis() - 30_000L).stream().map(entry -> entry.event().getId()).toList());
   }
 
   @Test
-  void acknowledgementFailureRetainsEventsForSafeRedelivery() {
+  void markRelayedFailureRetainsEventsForSafeRedelivery() {
     PermissionQueueService queue = mock(PermissionQueueService.class);
     InMemoryOutbox outbox = spy(new InMemoryOutbox());
     when(queue.enqueueEvent(any())).thenReturn(true);
-    doThrow(new IllegalStateException("Neo4j unavailable")).doCallRealMethod().when(outbox).remove(anyList());
-    SearchPermissionEnqueueService service = new SearchPermissionEnqueueService(queue, outbox);
+    doThrow(new IllegalStateException("Neo4j unavailable")).doCallRealMethod()
+        .when(outbox).markRelayed(anyList(), anyLong());
+    MutableClock clock = new MutableClock(100_000L);
+    SearchPermissionEnqueueService service =
+        new SearchPermissionEnqueueService(queue, outbox, Duration.ofSeconds(30), clock);
     service.resourceMoved("resource-1");
 
     assertThrows(IllegalStateException.class, service::relayPending);
-    assertEquals(1, outbox.count());
+    assertEquals(1, outbox.pending(100, clock.millis() - 30_000L).size());
     service.relayPending();
-    assertEquals(0, outbox.count());
+    assertEquals(0, outbox.pending(100, clock.millis() - 30_000L).size());
     verify(queue, times(2)).enqueueEvent(any());
   }
 
@@ -124,15 +182,15 @@ class SearchPermissionEnqueueServiceTest {
     CountDownLatch drained = new CountDownLatch(1);
     doAnswer(invocation -> {
       invocation.callRealMethod();
-      if (outbox.count() == 0) drained.countDown();
+      if (outbox.pending(1, System.currentTimeMillis() - 30_000L).isEmpty()) drained.countDown();
       return null;
-    }).when(outbox).remove(anyList());
+    }).when(outbox).markRelayed(anyList(), anyLong());
 
     try (SearchPermissionEnqueueService restarted = new SearchPermissionEnqueueService(queue, outbox)) {
       restarted.start();
       restarted.start();
       assertTrue(drained.await(3, TimeUnit.SECONDS), "a backlog must drain without a five-second pause per batch");
-      verify(outbox, times(3)).remove(anyList());
+      verify(outbox, times(3)).markRelayed(anyList(), anyLong());
       verify(queue, times(250)).enqueueEvent(any());
     }
   }
@@ -181,7 +239,7 @@ class SearchPermissionEnqueueServiceTest {
       Object entries = invocation.callRealMethod();
       readEmpty.countDown();
       return entries;
-    }).when(outbox).pending(anyInt());
+    }).when(outbox).pending(anyInt(), anyLong());
     when(queue.enqueueEvent(any())).thenAnswer(invocation -> { delivered.countDown(); return true; });
     try (SearchPermissionEnqueueService service = new SearchPermissionEnqueueService(queue, outbox)) {
       service.start();
@@ -191,27 +249,77 @@ class SearchPermissionEnqueueServiceTest {
     }
   }
 
+  private static final class MutableClock extends Clock {
+    private final AtomicLong millis;
+
+    MutableClock(long initialMillis) {
+      this.millis = new AtomicLong(initialMillis);
+    }
+
+    void advanceMillis(long delta) {
+      millis.addAndGet(delta);
+    }
+
+    @Override
+    public ZoneOffset getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(java.time.ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return Instant.ofEpochMilli(millis.get());
+    }
+  }
+
   private static class InMemoryOutbox implements SearchPermissionOutbox {
     private final Map<String, SearchPermissionQueueEvent> entries = new LinkedHashMap<>();
+    private final Map<String, Long> relayedAt = new HashMap<>();
 
     @Override
     public synchronized String append(SearchPermissionQueueEvent event) {
       String id = UUID.randomUUID().toString();
-      entries.put(id, event);
+      entries.put(id, new SearchPermissionQueueEvent(event.getId(), event.getEventType(), id));
       return id;
     }
 
     @Override
-    public synchronized List<Entry> pending(int limit) {
+    public synchronized List<Entry> pending(int limit, long relayedBeforeMillis) {
       List<Entry> pending = new ArrayList<>();
-      entries.entrySet().stream().limit(limit)
+      entries.entrySet().stream()
+          .filter(entry -> {
+            Long relayed = relayedAt.get(entry.getKey());
+            return relayed == null || relayed < relayedBeforeMillis;
+          })
+          .limit(limit)
           .forEach(entry -> pending.add(new Entry(entry.getKey(), entry.getValue())));
       return pending;
     }
 
     @Override
+    public synchronized void markRelayed(List<String> outboxIds, long relayedAtMillis) {
+      for (String id : outboxIds) {
+        if (entries.containsKey(id)) {
+          relayedAt.put(id, relayedAtMillis);
+        }
+      }
+    }
+
+    @Override
     public synchronized void remove(List<String> outboxIds) {
-      outboxIds.forEach(entries::remove);
+      outboxIds.forEach(id -> {
+        entries.remove(id);
+        relayedAt.remove(id);
+      });
+    }
+
+    @Override
+    public synchronized void quarantine(List<String> outboxIds, String reason) {
+      remove(outboxIds);
     }
 
     @Override

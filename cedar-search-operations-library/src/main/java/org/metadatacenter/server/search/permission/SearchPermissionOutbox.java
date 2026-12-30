@@ -12,9 +12,25 @@ interface SearchPermissionOutbox extends AutoCloseable {
 
   String append(SearchPermissionQueueEvent event);
 
-  List<Entry> pending(int limit);
+  default List<Entry> pending(int limit) {
+    return pending(limit, Long.MAX_VALUE);
+  }
+
+  /**
+   * Pending entries eligible for relay: never relayed, or relayed before {@code relayedBeforeMillis}
+   * without yet being removed by the worker after projection.
+   */
+  List<Entry> pending(int limit, long relayedBeforeMillis);
+
+  /**
+   * Records that these entries were handed to Redis at {@code relayedAtMillis} while keeping them
+   * durable in the outbox until the worker removes them after projecting to search.
+   */
+  void markRelayed(List<String> outboxIds, long relayedAtMillis);
 
   void remove(List<String> outboxIds);
+
+  void quarantine(List<String> outboxIds, String reason);
 
   void quarantineMalformed();
 

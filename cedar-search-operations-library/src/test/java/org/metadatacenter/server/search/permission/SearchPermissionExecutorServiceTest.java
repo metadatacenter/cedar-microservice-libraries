@@ -418,4 +418,49 @@ class SearchPermissionExecutorServiceTest {
     }
   }
 
+  @Test
+  void completedProjectionRemovesTheOutboxEntryAndFailureLeavesItDurable() throws Exception {
+    String resourceId = "https://repo.metadatacenter.orgx/templates/outbox-ack";
+    CedarUntypedFilesystemResourceId cedarResourceId = CedarUntypedFilesystemResourceId.build(resourceId);
+    NodeIndexingService indexing = mock(NodeIndexingService.class);
+    FolderServiceSession folders = mock(FolderServiceSession.class);
+    SearchPermissionOutbox outbox = mock(SearchPermissionOutbox.class);
+    FileSystemResource resource = mock(FileSystemResource.class);
+    when(resource.getType()).thenReturn(CedarResourceType.TEMPLATE);
+    when(folders.findResourceById(cedarResourceId)).thenReturn(resource);
+    doThrow(new CedarProcessingException("OpenSearch down")).doReturn(false)
+        .when(indexing).updatePermissionProjection(any(), any(), any(), any(), any());
+
+    var event = new SearchPermissionQueueEvent(
+        resourceId, SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED, "outbox-42");
+    try (var service = new SearchPermissionExecutorService(
+        mock(IndexUtils.class), mock(NodeSearchingService.class), indexing, folders,
+        mock(ResourcePermissionServiceSession.class), mock(CategoryServiceSession.class),
+        mock(CedarRequestContext.class), outbox)) {
+      assertThrows(CedarProcessingException.class, () -> service.handleEvent(event));
+      verify(outbox, never()).remove(any());
+
+      service.handleEvent(event);
+      verify(outbox).remove(List.of("outbox-42"));
+    }
+    verify(outbox).close();
+  }
+
+  @Test
+  void quarantineOutboxEntryParksOnlyEventsWithAnOutboxIdentifier() throws Exception {
+    SearchPermissionOutbox outbox = mock(SearchPermissionOutbox.class);
+    try (var service = new SearchPermissionExecutorService(
+        mock(IndexUtils.class), mock(NodeSearchingService.class), mock(NodeIndexingService.class),
+        mock(FolderServiceSession.class), mock(ResourcePermissionServiceSession.class),
+        mock(CategoryServiceSession.class), mock(CedarRequestContext.class), outbox)) {
+      service.quarantineOutboxEntry(new SearchPermissionQueueEvent(
+          "resource-without-id", SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED), "boom");
+      verify(outbox, never()).quarantine(any(), any());
+
+      service.quarantineOutboxEntry(new SearchPermissionQueueEvent(
+          "resource-with-id", SearchPermissionQueueEventType.RESOURCE_PERMISSION_CHANGED, "outbox-99"), "boom");
+      verify(outbox).quarantine(List.of("outbox-99"), "boom");
+    }
+  }
+
 }

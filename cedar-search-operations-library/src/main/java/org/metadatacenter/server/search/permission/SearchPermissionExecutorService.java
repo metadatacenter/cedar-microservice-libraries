@@ -53,6 +53,7 @@ public class SearchPermissionExecutorService implements AutoCloseable {
   private final NodeIndexingService nodeIndexingService;
   private final IndexUtils indexUtils;
   private final CedarRequestContext cedarRequestContext;
+  private final @Nullable SearchPermissionOutbox outbox;
 
   public SearchPermissionExecutorService(CedarConfig cedarConfig, IndexUtils indexUtils, NodeSearchingService nodeSearchingService,
                                          NodeIndexingService nodeIndexingService) {
@@ -65,12 +66,22 @@ public class SearchPermissionExecutorService implements AutoCloseable {
     folderSession = CedarDataServices.getInstance().getFolderServiceSession(context);
     permissionSession = CedarDataServices.getInstance().getResourcePermissionServiceSession(context);
     categorySession = CedarDataServices.getInstance().getCategoryServiceSession(context);
+    outbox = new Neo4jSearchPermissionOutbox(cedarConfig);
   }
 
   SearchPermissionExecutorService(IndexUtils indexUtils, NodeSearchingService nodeSearchingService,
                                   NodeIndexingService nodeIndexingService, FolderServiceSession folderSession,
                                   ResourcePermissionServiceSession permissionSession,
                                   CategoryServiceSession categorySession, CedarRequestContext cedarRequestContext) {
+    this(indexUtils, nodeSearchingService, nodeIndexingService, folderSession, permissionSession, categorySession,
+        cedarRequestContext, null);
+  }
+
+  SearchPermissionExecutorService(IndexUtils indexUtils, NodeSearchingService nodeSearchingService,
+                                  NodeIndexingService nodeIndexingService, FolderServiceSession folderSession,
+                                  ResourcePermissionServiceSession permissionSession,
+                                  CategoryServiceSession categorySession, CedarRequestContext cedarRequestContext,
+                                  @Nullable SearchPermissionOutbox outbox) {
     this.indexUtils = indexUtils;
     this.nodeSearchingService = nodeSearchingService;
     this.nodeIndexingService = nodeIndexingService;
@@ -78,6 +89,7 @@ public class SearchPermissionExecutorService implements AutoCloseable {
     this.permissionSession = permissionSession;
     this.categorySession = categorySession;
     this.cedarRequestContext = cedarRequestContext;
+    this.outbox = outbox;
   }
 
   public void handleEvent(SearchPermissionQueueEvent event) throws CedarProcessingException {
@@ -129,6 +141,40 @@ public class SearchPermissionExecutorService implements AutoCloseable {
       upsertOnePermissions(Upsert.UPDATE, targets.values().iterator().next());
     } else {
       projectResources(new ArrayList<>(targets.values()));
+    }
+    acknowledgeOutbox(events);
+  }
+
+  private void acknowledgeOutbox(List<SearchPermissionQueueEvent> events) {
+    if (outbox == null) {
+      return;
+    }
+    List<String> outboxIds = events.stream()
+        .map(SearchPermissionQueueEvent::getOutboxId)
+        .filter(id -> id != null && !id.isBlank())
+        .distinct()
+        .toList();
+    if (!outboxIds.isEmpty()) {
+      outbox.remove(outboxIds);
+    }
+  }
+
+  /**
+   * Moves a dead-lettered event's outbox entry to the dead-letter label so the relay does not
+   * keep re-enqueuing an unprocessable event once the worker has parked it.
+   */
+  public void quarantineOutboxEntry(SearchPermissionQueueEvent event, String reason) {
+    if (outbox == null) {
+      return;
+    }
+    String outboxId = event.getOutboxId();
+    if (outboxId == null || outboxId.isBlank()) {
+      return;
+    }
+    try {
+      outbox.quarantine(List.of(outboxId), reason);
+    } catch (Exception e) {
+      log.error("Could not quarantine search-permission outbox entry {} after dead-lettering", outboxId, e);
     }
   }
 
@@ -207,8 +253,14 @@ public class SearchPermissionExecutorService implements AutoCloseable {
 
   @Override
   public void close() throws InterruptedException {
-    projectionWorkers.shutdownNow();
-    projectionWorkers.awaitTermination(5, TimeUnit.SECONDS);
+    try {
+      projectionWorkers.shutdownNow();
+      projectionWorkers.awaitTermination(5, TimeUnit.SECONDS);
+    } finally {
+      if (outbox != null) {
+        outbox.close();
+      }
+    }
   }
 
   private void upsertOnePermissions(Upsert upsert, CedarFilesystemResourceId resourceId)

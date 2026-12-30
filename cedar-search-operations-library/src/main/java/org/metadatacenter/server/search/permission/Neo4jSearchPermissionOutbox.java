@@ -105,11 +105,12 @@ final class Neo4jSearchPermissionOutbox implements SearchPermissionOutbox {
   }
 
   @Override
-  public List<Entry> pending(int limit) {
+  public List<Entry> pending(int limit, long relayedBeforeMillis) {
     ensureRelayLock();
     String query = "MATCH (e:" + LABEL + ") "
         + "WHERE e.createdAtTS IS NOT NULL AND e.outboxId IS NOT NULL "
         + "AND e.resourceId IS NOT NULL AND e.eventType IN $validEventTypes "
+        + "AND (e.relayedAtTS IS NULL OR e.relayedAtTS < $relayedBeforeMillis) "
         + "WITH e ORDER BY e.createdAtTS, e.outboxId LIMIT $limit "
         + "RETURN toString(e.outboxId) AS outboxId, toString(e.resourceId) AS resourceId, "
         + "toString(e.eventType) AS eventType";
@@ -117,10 +118,32 @@ final class Neo4jSearchPermissionOutbox implements SearchPermissionOutbox {
       return session.writeTransaction(tx -> {
         acquireRelayLock(tx);
         List<Entry> entries = new ArrayList<>();
-        for (Record record : tx.run(query, Map.of("limit", limit, "validEventTypes", VALID_EVENT_TYPES)).list()) {
+        for (Record record : tx.run(query, Map.of(
+            "limit", limit,
+            "validEventTypes", VALID_EVENT_TYPES,
+            "relayedBeforeMillis", relayedBeforeMillis)).list()) {
           entryFromRecord(record).ifPresent(entries::add);
         }
         return entries;
+      }, GraphTransactionTimeouts.request());
+    }
+  }
+
+  @Override
+  public void markRelayed(List<String> outboxIds, long relayedAtMillis) {
+    if (outboxIds.isEmpty()) {
+      return;
+    }
+    ensureRelayLock();
+    // MATCH (never MERGE) so entries the worker already projected and deleted stay deleted.
+    String query = "UNWIND $outboxIds AS outboxId "
+        + "MATCH (e:" + LABEL + " {outboxId: outboxId}) "
+        + "SET e.relayedAtTS = $relayedAtTS";
+    try (Session session = driver.session()) {
+      session.writeTransaction(tx -> {
+        acquireRelayLock(tx);
+        tx.run(query, Map.of("outboxIds", outboxIds, "relayedAtTS", relayedAtMillis)).consume();
+        return null;
       }, GraphTransactionTimeouts.request());
     }
   }
@@ -179,9 +202,10 @@ final class Neo4jSearchPermissionOutbox implements SearchPermissionOutbox {
           + "the next maintenance pass will quarantine it", outboxId.asString(), eventTypeName);
       return Optional.empty();
     }
-    return Optional.of(new Entry(outboxId.asString(),
+    String id = outboxId.asString();
+    return Optional.of(new Entry(id,
         new SearchPermissionQueueEvent(resourceId.asString(),
-            SearchPermissionQueueEventType.valueOf(eventTypeName))));
+            SearchPermissionQueueEventType.valueOf(eventTypeName), id)));
   }
 
   @Override
@@ -195,6 +219,28 @@ final class Neo4jSearchPermissionOutbox implements SearchPermissionOutbox {
       session.writeTransaction(tx -> {
         acquireRelayLock(tx);
         tx.run(query, Map.of("outboxIds", outboxIds)).consume();
+        return null;
+      }, GraphTransactionTimeouts.request());
+    }
+  }
+
+  @Override
+  public void quarantine(List<String> outboxIds, String reason) {
+    if (outboxIds.isEmpty()) {
+      return;
+    }
+    ensureRelayLock();
+    String query = "UNWIND $outboxIds AS outboxId "
+        + "MATCH (e:" + LABEL + " {outboxId: outboxId}) "
+        + "SET e:" + DEAD_LETTER_LABEL + ", e.deadLetterReason = $reason, e.deadLetteredAtTS = $deadLetteredAtTS "
+        + "REMOVE e:" + LABEL;
+    try (Session session = driver.session()) {
+      session.writeTransaction(tx -> {
+        acquireRelayLock(tx);
+        tx.run(query, Map.of(
+            "outboxIds", outboxIds,
+            "reason", reason,
+            "deadLetteredAtTS", TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis()))).consume();
         return null;
       }, GraphTransactionTimeouts.request());
     }

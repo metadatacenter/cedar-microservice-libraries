@@ -10,6 +10,8 @@ import org.neo4j.driver.Transaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -25,9 +27,12 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
   private static final Logger log = LoggerFactory.getLogger(SearchPermissionEnqueueService.class);
   private static final int RELAY_BATCH_SIZE = 100;
   private static final int RELAY_INTERVAL_SECONDS = 5;
+  static final Duration DEFAULT_RELAY_LEASE = Duration.ofSeconds(30);
 
   private final PermissionQueueService queueService;
   private final SearchPermissionOutbox outbox;
+  private final long relayLeaseMillis;
+  private final Clock clock;
   private final Object lifecycleLock = new Object();
   private final Semaphore wakeup = new Semaphore(0);
   private @Nullable ExecutorService relayExecutor;
@@ -41,8 +46,18 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
   }
 
   SearchPermissionEnqueueService(PermissionQueueService queueService, SearchPermissionOutbox outbox) {
+    this(queueService, outbox, DEFAULT_RELAY_LEASE, Clock.systemUTC());
+  }
+
+  SearchPermissionEnqueueService(PermissionQueueService queueService, SearchPermissionOutbox outbox,
+                                 Duration relayLease, Clock clock) {
+    if (relayLease.isNegative() || relayLease.isZero()) {
+      throw new IllegalArgumentException("Relay lease must be positive: " + relayLease);
+    }
     this.queueService = queueService;
     this.outbox = outbox;
+    this.relayLeaseMillis = relayLease.toMillis();
+    this.clock = clock;
   }
 
   private void enqueue(String id, SearchPermissionQueueEventType eventType) {
@@ -116,8 +131,9 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
   }
 
   RelayResult relayPending() {
-    List<SearchPermissionOutbox.Entry> entries = outbox.pending(RELAY_BATCH_SIZE);
-    List<String> delivered = new ArrayList<>(entries.size());
+    long staleBeforeMillis = clock.millis() - relayLeaseMillis;
+    List<SearchPermissionOutbox.Entry> entries = outbox.pending(RELAY_BATCH_SIZE, staleBeforeMillis);
+    List<String> relayed = new ArrayList<>(entries.size());
     boolean retry = false;
     try {
       for (SearchPermissionOutbox.Entry entry : entries) {
@@ -125,13 +141,17 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
           retry = true;
           break;
         }
-        delivered.add(entry.outboxId());
+        String outboxId = entry.outboxId();
+        if (outboxId != null) {
+          relayed.add(outboxId);
+        }
       }
     } finally {
-      // A partial batch acknowledges only Redis-confirmed events. If acknowledgement
-      // fails, delivery may repeat, which is safe for the idempotent permission projection.
-      if (!delivered.isEmpty()) {
-        outbox.remove(delivered);
+      // Mark only Redis-confirmed events as relayed while keeping them durable in Neo4j until
+      // the worker projects them to search and removes them. If Redis loses in-flight messages
+      // (for example on SIGKILL), they become eligible for relay again once the lease expires.
+      if (!relayed.isEmpty()) {
+        outbox.markRelayed(relayed, clock.millis());
       }
     }
     return retry ? RelayResult.RETRY

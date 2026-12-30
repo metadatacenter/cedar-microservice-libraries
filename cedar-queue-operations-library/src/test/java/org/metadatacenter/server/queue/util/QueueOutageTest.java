@@ -146,4 +146,32 @@ class QueueOutageTest {
       }
     }
   }
+
+  /**
+   * When Redis restarts while the relay is idle, the pool still holds connections to the dead
+   * server. The first permission event afterwards must discard those stale sockets and succeed
+   * immediately rather than dropping the event and waiting for a relay backoff.
+   */
+  @Test
+  void stalePooledConnectionsAfterARedisRestartHealWithoutDroppingTheEvent() throws Exception {
+    try (EmbeddedRedis redis = EmbeddedRedis.start();
+         LoopbackFaultProxy proxy = new LoopbackFaultProxy(redis.port())) {
+      PermissionQueueService queue = new PermissionQueueService(QueueTestConfig.onPort(proxy.port()));
+      try {
+        assertTrue(queue.enqueueEvent(event("before-restart")));
+
+        proxy.failConnections();
+        proxy.restoreConnections();
+
+        assertTrue(queue.enqueueEvent(event("after-restart")),
+            "a stale pooled connection from before Redis restarted must not fail the enqueue");
+        assertEquals(0, queue.getDroppedEventCount(), "healed stale sockets must not be reported as dropped events");
+        try (Jedis jedis = new Jedis("127.0.0.1", redis.port())) {
+          assertEquals(2, jedis.llen(QueueTestConfig.queueName(QueueService.SEARCH_PERMISSION_QUEUE_ID)));
+        }
+      } finally {
+        queue.close();
+      }
+    }
+  }
 }
