@@ -46,16 +46,4 @@ class ArtifactReadFormatFilterTest {
     assertEquals("text/html", request("GET", "templates/123").getHeaderString("Accept"));
     assertEquals("text/html", request("GET", "templates?format=yaml").getHeaderString("Accept"));
   }
-
-  @Test void fhirFormatsAreAcceptedOnlyOnValueConstraintDownloads() {
-    for (String path : new String[]{"value-constraints/123/download", "open/value-constraints/123/download"}) {
-      for (String fmt : new String[]{"fhir-r4", "fhir-r5"}) {
-        var result = request("GET", path + "?format=" + fmt);
-        assertNull(result.getAbortResponse(), path + "?format=" + fmt);
-        assertEquals("application/fhir+json", result.getHeaderString("Accept"));
-      }
-    }
-    assertEquals(400, request("GET", "value-constraints/123?format=fhir-r4").getAbortResponse().getStatus());
-    assertEquals(400, request("GET", "templates/123/download?format=fhir-r4").getAbortResponse().getStatus());
-  }
 }

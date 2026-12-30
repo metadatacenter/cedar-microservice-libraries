@@ -385,10 +385,10 @@ public class WorkspaceBootstrapIntegrationTest {
 
     FolderServerCategory standards = categories.getCategoryByParentAndName(root.getResourceId(), "Standards & Frameworks");
     FolderServerCategory clinical = categories.getCategoryByParentAndName(standards.getResourceId(), "Clinical & Healthcare Standards");
-    FolderServerCategory fhir = categories.getCategoryByParentAndName(clinical.getResourceId(), "HL7 FHIR");
-    Assertions.assertNotNull(fhir);
+    FolderServerCategory cdisc = categories.getCategoryByParentAndName(clinical.getResourceId(), "CDISC");
+    Assertions.assertNotNull(cdisc);
     Assertions.assertEquals(CategoryRole.CLASSIFIER,
-        user1Permissions.getCategoryAuthority(fhir.getResourceId()).role());
+        user1Permissions.getCategoryAuthority(cdisc.getResourceId()).role());
 
     DefaultCategorySeedReport repeat = CedarDataServices.getInstance()
         .getAdminServiceSession(adminContext).ensureDefaultCategoriesExist();

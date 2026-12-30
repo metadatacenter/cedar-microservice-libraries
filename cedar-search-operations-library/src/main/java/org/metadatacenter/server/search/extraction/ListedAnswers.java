@@ -28,7 +28,7 @@ final class ListedAnswers {
   private static final Pattern OBO_COLON = Pattern.compile("^([A-Za-z][A-Za-z0-9]{1,15}):([0-9][0-9A-Za-z-]*)$");
   private static final Pattern SHORT_ACRONYM = Pattern.compile("^[A-Za-z][A-Za-z0-9]{1,15}$");
   private static final Pattern COMPACT_CODE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$");
-  private static final Set<String> NON_CURIE_SOURCES = Set.of("LOCAL", "CADSR", "FHIR");
+  private static final Set<String> NON_CURIE_SOURCES = Set.of("LOCAL", "CADSR");
   private static final Set<String> FILE_EXTENSIONS = Set.of(".owl", ".rdf", ".ttl", ".json", ".xml", ".html", ".htm");
 
   private ListedAnswers() {}

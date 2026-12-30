@@ -548,7 +548,7 @@ class TemplateInstanceContentExtractorTest {
     var childDef = MAPPER.readTree("""
         {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/ValueConstraint", "pav:version": "1.0.0",
          "_valueConstraints": {"datatype": "iri", "values": [
-           {"type": "ontology", "sourceAcronym": "FHIR-GENDER"}]}}
+           {"type": "ontology", "sourceAcronym": "ADMIN-GENDER"}]}}
         """.formatted(refId));
     when(extractionUtils.getArtifactById(parentId, CedarResourceType.VALUE_CONSTRAINT, requestContext))
         .thenReturn(Optional.of(parentDef));
@@ -559,11 +559,11 @@ class TemplateInstanceContentExtractorTest {
     TerminologyExpansionClient expander = TerminologyExpansionClient.custom(rules -> {
       calls.incrementAndGet();
       // Reference must carry its resolved rules before reaching the terminology server.
-      assertEquals("FHIR-GENDER", rules.at("/values/0/resolved/values/0/sourceAcronym").asText());
+      assertEquals("ADMIN-GENDER", rules.at("/values/0/resolved/values/0/sourceAcronym").asText());
       return new TerminologyExpansionClient.ExpansionResult(
           TerminologyExpansionClient.Status.COMPLETE, 2, List.of(
-              new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/male", "male", "Male", "FHIR-GENDER", List.of("M")),
-              new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/female", "female", "Female", "FHIR-GENDER", List.of("F"))));
+              new TerminologyExpansionClient.ExpandedTerm("https://example.org/administrative-gender/male", "male", "Male", "ADMIN-GENDER", List.of("M")),
+              new TerminologyExpansionClient.ExpandedTerm("https://example.org/administrative-gender/female", "female", "Female", "ADMIN-GENDER", List.of("F"))));
     });
     var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils, expander);
 

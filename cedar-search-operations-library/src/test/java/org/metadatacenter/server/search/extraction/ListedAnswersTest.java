@@ -145,7 +145,7 @@ class ListedAnswersTest {
     assertTrue(ListedAnswers.hasNonLocalClassOperand(ncitClass));
 
     JsonNode ontologyRule = JsonMapper.STRICT_MAPPER.readTree("""
-        {"values": [{"type": "ontology", "sourceAcronym": "FHIR-GENDER"}]}""");
+        {"values": [{"type": "ontology", "sourceAcronym": "ADMIN-GENDER"}]}""");
     assertTrue(ListedAnswers.hasIntensionalOperands(ontologyRule));
   }
 
