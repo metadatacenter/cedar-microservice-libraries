@@ -559,6 +559,44 @@ public class WorkspaceCategoryAndVersionIntegrationTest {
         "A stranger should see an empty permission-filtered version history");
   }
 
+  /**
+   * The permission-filtered history holds exactly the versions the caller can read, newest first, whichever
+   * of them it is asked about. An unreadable version is left out at the newest end of the chain and in the
+   * middle of it.
+   */
+  @Test
+  public void versionHistoryWithPermissionOmitsUnreadableVersionsAnywhereInTheChain() {
+    FolderServerArtifact first = createTemplateUnderUser1Home(newTemplate("Partly Readable Template", "1.0.0"));
+    FolderServerArtifact second = createTemplateUnderUser1Home(draftOf(first, "1.1.0"));
+    FolderServerArtifact third = createTemplateUnderUser1Home(draftOf(second, "2.0.0"));
+    grantViewerToUser2(first);
+    grantViewerToUser2(second);
+
+    for (FolderServerArtifact asked : List.of(first, second)) {
+      Assertions.assertEquals(List.of(second.getId(), first.getId()), readableHistoryOfUser2(asked),
+          "the unreadable newest version should be left out");
+    }
+
+    FolderServerArtifact fourth = createTemplateUnderUser1Home(draftOf(third, "3.0.0"));
+    grantViewerToUser2(fourth);
+    Assertions.assertEquals(List.of(fourth.getId(), second.getId(), first.getId()), readableHistoryOfUser2(first),
+        "the unreadable version between readable ones should be left out");
+  }
+
+  private static void grantViewerToUser2(FolderServerArtifact artifact) {
+    ResourcePermissionsRequest share = new ResourcePermissionsRequest();
+    share.setOwner(new ResourcePermissionUser(user1.getId()));
+    share.getUserPermissions().add(new ResourcePermissionUserPermissionPair(
+        new ResourcePermissionUser(user2.getId()), ResourceRole.VIEWER));
+    Assertions.assertFalse(resourcePermissionsOf(user1Context)
+        .updateResourcePermissions(CedarTemplateId.build(artifact.getId()), share).isError());
+  }
+
+  private static List<String> readableHistoryOfUser2(FolderServerArtifact artifact) {
+    return foldersOf(user2Context).getVersionHistoryWithPermission(CedarTemplateId.build(artifact.getId())).stream()
+        .map(FolderServerArtifactExtract::getId).toList();
+  }
+
   private static Map<NodeProperty, String> publication(String version) {
     return Map.of(NodeProperty.VERSION, version, NodeProperty.PUBLICATION_STATUS, BiboStatus.PUBLISHED.getValue());
   }
