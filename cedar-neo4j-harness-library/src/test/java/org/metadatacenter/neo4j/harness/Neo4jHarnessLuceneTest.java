@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.neo4j.graphdb.GraphDatabaseService;
 import org.neo4j.harness.Neo4j;
-import org.neo4j.harness.Neo4jBuilders;
 
 import java.util.Map;
 
@@ -26,7 +25,7 @@ class Neo4jHarnessLuceneTest {
 
   @BeforeAll
   static void start() {
-    neo4j = Neo4jBuilders.newInProcessBuilder().withDisabledServer().build();
+    neo4j = CedarNeo4jBuilders.newInProcessBuilder().build();
     database = neo4j.defaultDatabaseService();
   }
 

@@ -22,7 +22,8 @@
     classpath holds one Lucene, which cedar-parent manages at the release OpenSearch names, so the
     harness alone fails while its database creates its index providers. This library restores the
     class at its 9.11 name. A module that starts an embedded Neo4j depends on this library rather
-    than on neo4j-harness.
+    than on neo4j-harness, and builds the database through CedarNeo4jBuilders, which disables the
+    in-JVM Bolt connector that Netty 4.2 refuses.
   -->
 
   <dependencies>
@@ -58,10 +59,11 @@
       <artifactId>lucene-core</artifactId>
     </dependency>
 
+    <!-- CedarNeo4jBuilders, in main code, passes typed settings, so the API that defines their
+         Setting type is a compile dependency. -->
     <dependency>
       <groupId>org.neo4j</groupId>
       <artifactId>neo4j-graphdb-api</artifactId>
-      <scope>test</scope>
     </dependency>
 
     <dependency>

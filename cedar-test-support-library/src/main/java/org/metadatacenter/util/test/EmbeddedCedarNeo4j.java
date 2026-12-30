@@ -5,6 +5,7 @@ import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.config.environment.CedarEnvironmentSource;
 import org.metadatacenter.config.environment.CedarEnvironmentVariableProvider;
 import org.metadatacenter.model.SystemComponent;
+import org.metadatacenter.neo4j.harness.CedarNeo4jBuilders;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.rest.context.CedarRequestContextFactory;
 import org.metadatacenter.server.AdminServiceSession;
@@ -12,10 +13,8 @@ import org.metadatacenter.server.neo4j.GraphSchema;
 import org.metadatacenter.server.logging.AppLogger;
 import org.metadatacenter.server.logging.AppLoggerQueueService;
 import org.metadatacenter.server.security.model.user.CedarUser;
-import org.neo4j.configuration.GraphDatabaseInternalSettings;
 import org.neo4j.graphdb.GraphDatabaseService;
 import org.neo4j.harness.Neo4j;
-import org.neo4j.harness.Neo4jBuilders;
 
 import java.util.HashMap;
 import java.util.List;
@@ -61,12 +60,8 @@ public final class EmbeddedCedarNeo4j {
 
   public static synchronized void startAndRedirectEnvironment(Map<String, String> extraEnvironment) {
     if (embedded == null) {
-      // Closing the harness shuts Bolt's Netty event-loop group down gracefully: every loop closes
-      // its connections, then all of them wait out a five-second quiet period together, so a close
-      // took about six seconds. The connections are already closed when the period starts, so a
-      // zero period changes nothing a client can observe, and the close takes under one second.
-      embedded = Neo4jBuilders.newInProcessBuilder().withDisabledServer()
-          .withConfig(GraphDatabaseInternalSettings.netty_server_shutdown_quiet_period, 0).build();
+      // Bolt over TCP only, as Netty 4.2 requires, with a close that takes under a second.
+      embedded = CedarNeo4jBuilders.newInProcessBuilder().build();
       closeAtExit();
     }
     // Re-applied even when the server is already up: in a shared JVM a later test class may
