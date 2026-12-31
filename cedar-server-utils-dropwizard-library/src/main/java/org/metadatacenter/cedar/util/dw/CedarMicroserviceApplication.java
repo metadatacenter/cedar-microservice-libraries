@@ -419,10 +419,13 @@ public abstract class CedarMicroserviceApplication<T extends CedarMicroserviceCo
     return handler;
   }
 
+  /**
+   * Whether browsers may send credentials to these origins. One entry containing a wildcard, bare or
+   * inside a pattern, refuses them for the whole list, because the handler has a single setting. A
+   * pattern admits sites the list does not name, and none of those may act with a user's credentials.
+   */
   static boolean corsAllowsCredentials(String allowedOrigins) {
-    return Arrays.stream(allowedOrigins.split(","))
-        .map(String::trim)
-        .noneMatch(DEFAULT_CORS_ALLOWED_ORIGINS::equals);
+    return !allowedOrigins.contains("*");
   }
 
   protected abstract void initializeApp();
