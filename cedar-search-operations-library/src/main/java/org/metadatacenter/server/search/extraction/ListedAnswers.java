@@ -577,7 +577,12 @@ final class ListedAnswers {
     if (lastSlash < firstSlash || lastSlash + 1 >= withoutQuery.length()) {
       return null;
     }
-    String segment = decodePercent(withoutQuery.substring(lastSlash + 1));
+    String rawSegment = withoutQuery.substring(lastSlash + 1);
+    if (rawSegment.startsWith("code=")) {
+      String decoded = decodePercent(rawSegment.substring("code=".length()));
+      return decoded.isBlank() ? null : decoded;
+    }
+    String segment = decodePercent(rawSegment);
     String lower = segment.toLowerCase(Locale.ROOT);
     for (String ext : FILE_EXTENSIONS) {
       if (lower.endsWith(ext)) {

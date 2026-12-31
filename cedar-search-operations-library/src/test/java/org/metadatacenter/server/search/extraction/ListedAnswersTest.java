@@ -362,6 +362,49 @@ class ListedAnswersTest {
     assertEquals(Boolean.TRUE, onlyLiterals.answersExpanded());
   }
 
+  @Test
+  void stripsCodePrefixFromCadsrPathSegmentBeforeDecodingAndPreservesFullIri() throws Exception {
+    PossibleValues values = read("""
+        {"datatype": "iri", "values": [
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/2015149/meanings/2567890/code=Optimal",
+           "termLabel": "IDEAL IMAGES"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/11041898/meanings/11041899/code=SG1",
+           "termLabel": "SG1: All Patients"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/14905524/meanings/5612322/code=Not%20Reported",
+           "termLabel": "Not Reported"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/100/meanings/101/code=A%2FB",
+           "termLabel": "A over B"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/100/meanings/102/code=01",
+           "termLabel": "Option One"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/100/meanings/103/code=.",
+           "termLabel": "Period"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/100/meanings/104/code=A+B",
+           "termLabel": "A Plus B"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/100/meanings/105/code=report.xml",
+           "termLabel": "Report XML"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/100/meanings/106/code=",
+           "termLabel": "Empty Code"},
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
+           "termIri": "https://repo.metadatacenter.org/cadsr/value-domains/100/meanings/107/code=%20",
+           "termLabel": "Blank Code"}]}
+        """);
+    assertNotNull(values);
+    assertEquals(10, values.valueCount());
+    assertTrue(values.valueConcepts().contains(
+        "https://repo.metadatacenter.org/cadsr/value-domains/2015149/meanings/2567890/code=Optimal"));
+    assertEquals(Set.of("Optimal", "SG1", "Not Reported", "A/B", "01", ".", "A+B", "report.xml"),
+        values.valueCodes());
+  }
+
   private static PossibleValues read(String rules) throws Exception {
     JsonNode parsed = JsonMapper.STRICT_MAPPER.readTree(rules);
     return ListedAnswers.of(parsed);
