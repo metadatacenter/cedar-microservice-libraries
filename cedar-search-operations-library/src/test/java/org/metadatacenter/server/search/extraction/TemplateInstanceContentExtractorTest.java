@@ -601,11 +601,11 @@ class TemplateInstanceContentExtractorTest {
 
     JsonNode pureLocal = MAPPER.readTree("""
         {"datatype": "iri", "values": [
-          {"type": "class", "sourceAcronym": "LOCAL",
+          {"type": "class", "sourceAcronym": "caDSR", "termType": "value",
            "termIri": "https://terminology.metadatacenter.org/local/cadsr-cde-1/codes/Yes",
            "termLabel": "Yes"}]}""");
     PossibleValues localValues = expandingExtractor.extractPossibleValues(pureLocal, requestContext, false);
-    assertEquals(0, calls.get(), "pure LOCAL lists skip terminology HTTP calls");
+    assertEquals(0, calls.get(), "pure Value lists skip terminology HTTP calls");
     assertEquals(1, localValues.valueCount());
 
     JsonNode largeBranch = MAPPER.readTree("""

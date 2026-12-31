@@ -101,7 +101,7 @@ class ListedAnswersTest {
            "termLabel": "Current Every Day Smoker"},
           {"type": "class", "sourceAcronym": "LOINC", "termIri": "http://loinc.org/LP29684-5",
            "termLabel": "Positive"},
-          {"type": "class", "sourceAcronym": "LOCAL",
+          {"type": "class", "sourceAcronym": "caDSR",
            "termIri": "https://terminology.metadatacenter.org/local/cadsr-cde-1/codes/0.2%20to%202%20mm%20by%20H%26E",
            "termLabel": "0.2 to 2 mm by H&E"}]}""");
     assertNotNull(values);
@@ -153,10 +153,15 @@ class ListedAnswersTest {
   @Test
   void detectsLocalOnlyVsExpandableRules() throws Exception {
     JsonNode pureLocal = JsonMapper.STRICT_MAPPER.readTree("""
-        {"values": [{"type": "class", "sourceAcronym": "LOCAL",
+        {"values": [{"type": "class", "sourceAcronym": "caDSR",
                      "termIri": "https://terminology.metadatacenter.org/local/cadsr-cde-1/codes/Yes",
-                     "termLabel": "Yes"}]}""");
+                     "termType": "value", "termLabel": "Yes"}]}""");
     assertFalse(ListedAnswers.hasIntensionalOperands(pureLocal));
+    assertFalse(ListedAnswers.hasNonLocalClassOperand(pureLocal));
+    var dual = (com.fasterxml.jackson.databind.node.ObjectNode) pureLocal.at("/values/0");
+    dual.put("sourceAcronym", "LOCAL").put("termType", "class");
+    assertTrue(ListedAnswers.hasNonLocalClassOperand(pureLocal));
+    dual.put("termType", "value");
     assertFalse(ListedAnswers.hasNonLocalClassOperand(pureLocal));
 
     JsonNode ncitClass = JsonMapper.STRICT_MAPPER.readTree("""

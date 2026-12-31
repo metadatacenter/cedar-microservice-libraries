@@ -495,8 +495,10 @@ children:
   datatype: iri
   values:
   - type: ontology
-    sourceAcronym: DOID
-    sourceName: Human Disease Ontology
+    vocabulary:
+      acronym: DOID
+      system: bioportal
+      name: Human Disease Ontology
     termCount: 18055
   createdOn: '2022-12-01T14:25:30-08:00'
   createdBy: https://metadatacenter.org/users/6d21a887-b704-49a9-922a-aa71632f3232
@@ -513,8 +515,10 @@ children:
   datatype: iri
   values:
   - type: branch
-    sourceAcronym: DOID
-    sourceName: Human Disease Ontology (DOID)
+    vocabulary:
+      acronym: DOID
+      system: bioportal
+      name: Human Disease Ontology (DOID)
     termBaseIri: http://purl.obolibrary.org/obo/DOID_4
     termBaseLabel: disease
     termMaxDepth: 0
@@ -533,15 +537,21 @@ children:
   datatype: iri
   values:
   - type: term
-    sourceAcronym: DOID
+    vocabulary:
+      acronym: DOID
+      system: bioportal
     termIri: http://purl.obolibrary.org/obo/DOID_530
     termLabel: eyelid disease
   - type: term
-    sourceAcronym: DOID
+    vocabulary:
+      acronym: DOID
+      system: bioportal
     termIri: http://purl.obolibrary.org/obo/DOID_2825
     termLabel: nose disease
   - type: term
-    sourceAcronym: DOID
+    vocabulary:
+      acronym: DOID
+      system: bioportal
     termIri: http://purl.obolibrary.org/obo/DOID_850
     termLabel: lung disease
   createdOn: '2022-12-01T14:25:30-08:00'

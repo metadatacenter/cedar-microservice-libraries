@@ -34,7 +34,6 @@ final class ListedAnswers {
   private static final Pattern OBO_COLON = Pattern.compile("^([A-Za-z][A-Za-z0-9]{1,15}):([0-9][0-9A-Za-z-]*)$");
   private static final Pattern SHORT_ACRONYM = Pattern.compile("^[A-Za-z][A-Za-z0-9]{1,15}$");
   private static final Pattern COMPACT_CODE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$");
-  private static final Set<String> NON_CURIE_SOURCES = Set.of("LOCAL", "CADSR");
   private static final Set<String> FILE_EXTENSIONS = Set.of(".owl", ".rdf", ".ttl", ".json", ".xml", ".html", ".htm");
   /** Deeper nesting than the extractor resolves is not read for sources and kinds either. */
   private static final int MAX_OPERAND_DEPTH = 32;
@@ -197,7 +196,7 @@ final class ListedAnswers {
         boolean hasLabel = addText(labels, operand.path("termLabel"));
         boolean hasDisplay = addText(labels, operand.path("termDisplayLabel"));
         String iri = addConcept(concepts, operand.path("termIri"));
-        String sourceAcronym = textOrNull(operand.path("sourceAcronym"));
+        String sourceAcronym = listed(operand, "termType", "sourceIri") ? null : textOrNull(operand.path("sourceAcronym"));
         if (iri != null) {
           addCodesForConcept(codes, iri, sourceAcronym);
           distinctAnswers.add("iri:" + iri);
@@ -214,7 +213,7 @@ final class ListedAnswers {
         boolean hasPref = addText(labels, term.path("prefLabel"));
         boolean hasLabel = addText(labels, term.path("label"));
         String iri = addConcept(concepts, term.path("uri"));
-        String source = textOrNull(term.path("source"));
+        String source = listed(term, "type", "iri") ? null : textOrNull(term.path("source"));
         if (iri != null) {
           addCodesForConcept(codes, iri, source);
           distinctAnswers.add("iri:" + iri);
@@ -379,46 +378,28 @@ final class ListedAnswers {
     return hasIntensionalInOperands(rules.path("values")) || hasIntensionalInOperands(rules.path("exclude"));
   }
 
-  /**
-   * Whether {@code rules} references at least one non-LOCAL coded class whose synonyms or notations may be held by
-   * the local terminology server. Pure LOCAL (e.g. caDSR) lists return false so indexing makes zero HTTP calls.
-   */
+  /** Pure lists need no terminology request for synonyms or notations. */
   static boolean hasNonLocalClassOperand(JsonNode rules) {
-    if (rules == null || !rules.isObject()) {
-      return false;
-    }
+    if (rules == null || !rules.isObject()) return false;
     for (JsonNode operand : rules.path("values")) {
-      if (isClass(operand)) {
-        String sourceSystem = operand.path("sourceSystem").asText("");
-        String acronym = operand.path("sourceAcronym").asText("");
-        String iri = operand.path("termIri").asText("");
-        if (!isLocalSource(sourceSystem, acronym, iri)) {
-          return true;
-        }
+      if (isClass(operand) && !listed(operand, "termType", "sourceIri")) return true;
+      if (hasNonLocalClassOperand(operand.path("resolved"))) return true;
+      for (JsonNode part : operand.path("of")) {
+        if (isClass(part) && !listed(part, "termType", "sourceIri")) return true;
+        if (hasNonLocalClassOperand(part.path("resolved"))) return true;
       }
     }
     for (JsonNode term : rules.path("classes")) {
-      String sourceSystem = term.path("sourceSystem").asText("");
-      String source = term.path("source").asText("");
-      String uri = term.path("uri").asText("");
-      if (!isLocalSource(sourceSystem, source, uri)) {
-        return true;
-      }
+      if (!listed(term, "type", "iri")) return true;
     }
     return false;
   }
 
-  private static boolean isLocalSource(String sourceSystem, String acronym, String iri) {
-    if ("local".equalsIgnoreCase(sourceSystem)) {
-      return true;
-    }
-    if (acronym.isBlank() || "LOCAL".equalsIgnoreCase(acronym) || "CADSR-VS".equalsIgnoreCase(acronym)
-        || "CADSR".equalsIgnoreCase(acronym)) {
-      return true;
-    }
-    return iri.startsWith("https://terminology.metadatacenter.org/local/")
-        || iri.startsWith("http://terminology.metadatacenter.org/local/")
-        || iri.startsWith("urn:cadsr:");
+  private static boolean listed(JsonNode term, String type, String identity) {
+    return "value".equalsIgnoreCase(term.path(type).asText())
+        && !term.hasNonNull(identity)
+        && (!term.hasNonNull("version") || "latest".equals(term.path("version").asText()))
+        && "bioportal".equalsIgnoreCase(term.path("sourceSystem").asText("bioportal"));
   }
 
   private static boolean hasIntensionalInOperands(JsonNode operands) {
@@ -568,7 +549,7 @@ final class ListedAnswers {
     }
     if (sourceAcronym != null && !trimmed.contains(":") && COMPACT_CODE.matcher(trimmed).matches()) {
       String upper = sourceAcronym.trim().toUpperCase(Locale.ROOT);
-      if (SHORT_ACRONYM.matcher(upper).matches() && !NON_CURIE_SOURCES.contains(upper)) {
+      if (SHORT_ACRONYM.matcher(upper).matches()) {
         codes.add(upper + ":" + trimmed);
       }
     }
