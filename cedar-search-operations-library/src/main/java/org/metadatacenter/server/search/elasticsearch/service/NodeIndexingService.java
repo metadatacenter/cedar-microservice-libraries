@@ -265,6 +265,9 @@ public class NodeIndexingService extends AbstractIndexingService {
       var content = instanceContentExtractor.generateSchemaContent(node, requestContext, isIndexRegenerationTask);
       ir.setInfoFields(content.infoFields());
       ir.setPossibleValues(content.answers());
+      if (node.getType() == CedarResourceType.FIELD) {
+        info.setDatatype(content.datatype());
+      }
     } else if (node.getType() == CedarResourceType.VALUE_CONSTRAINT) {
       // Search returns the datatype and filters on it, and matches the listed answers. The other rules stay out
       // of the document, and infoFields is left unset as for folders.

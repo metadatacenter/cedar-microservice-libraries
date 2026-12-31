@@ -155,7 +155,7 @@ public class NodeSearchingService extends AbstractSearchingService {
   }
 
   /**
-   * As above, keeping only the value constraints whose recorded datatype is one of {@code datatypes}. An empty list
+   * As above, keeping only the value constraints and fields whose recorded datatype is one of {@code datatypes}. An empty list
    * keeps every result. {@code ownedElsewhere} identifies what the user owns inside folders they cannot open, which
    * a search of what is shared with them finds although they own it.
    */

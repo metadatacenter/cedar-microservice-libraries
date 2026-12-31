@@ -27,7 +27,7 @@ public final class ElasticsearchConstants {
   public static final String TERM_SOURCES = POSSIBLE_VALUES + "." + "termSources";
   /** The terminology source systems (bioportal, fhir) a value constraint or field draws from. */
   public static final String SOURCE_SYSTEMS = POSSIBLE_VALUES + "." + "sourceSystems";
-  /** The rule shapes a value constraint or field holds: enumerated, branch, ontology, value-set, reference, intersection. */
+  /** The rule shapes a value constraint or field holds: enumerated, branch, ontology, reference, intersection. */
   public static final String RULE_KINDS = POSSIBLE_VALUES + "." + "ruleKinds";
   /** Whether the indexed answers are all the answers the rules admit. */
   public static final String ANSWERS_EXPANDED = POSSIBLE_VALUES + "." + "answersExpanded";

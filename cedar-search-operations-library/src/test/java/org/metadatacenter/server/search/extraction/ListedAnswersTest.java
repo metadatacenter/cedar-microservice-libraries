@@ -197,16 +197,15 @@ class ListedAnswersTest {
     PossibleValues legacy = read("""
         {"branches": [{"source": "Human Phenotype Ontology (HP)", "acronym": "HP", "uri": "https://example.org/b",
                        "name": "Branch", "maxDepth": 0}],
-         "valueSets": [{"uri": "https://example.org/v", "name": "Set", "vsCollection": "CADSR-VS"}],
          "ontologies": [{"acronym": "DOID", "name": "Disease Ontology", "uri": "https://example.org/doid",
                          "sourceSystem": "bioportal"}]}""");
     assertNotNull(legacy);
     assertEquals(Set.of(), legacy.valueLabels());
     assertEquals(Set.of(), legacy.valueConcepts());
     assertNull(legacy.valueCount());
-    assertEquals(Set.of("HP", "CADSR-VS", "DOID"), legacy.termSources());
+    assertEquals(Set.of("HP", "DOID"), legacy.termSources());
     assertEquals(Set.of("bioportal"), legacy.sourceSystems());
-    assertEquals(Set.of("branch", "value-set", "ontology"), legacy.ruleKinds());
+    assertEquals(Set.of("branch", "ontology"), legacy.ruleKinds());
     assertEquals(Boolean.FALSE, legacy.answersExpanded());
 
     PossibleValues operands = read("""

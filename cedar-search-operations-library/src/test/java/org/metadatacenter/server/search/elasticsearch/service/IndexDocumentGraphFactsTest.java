@@ -1,5 +1,8 @@
 package org.metadatacenter.server.search.elasticsearch.service;
 
+import org.metadatacenter.model.folderserver.extract.FolderServerFieldExtract;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -97,18 +100,19 @@ class IndexDocumentGraphFactsTest {
   }
 
   /**
-   * A field that lists an EPA value set is found by its own names, and by the source and shape of its rule. The
-   * list's values stay out of the document.
+   * A controlled-term field that lists an EPA branch is found by its own names, its iri datatype, and the source and
+   * shape of its rule.
    */
   @Test
-  void aFieldThatListsAnEpaValueSetIsIndexedByItsNamesAlone() throws Exception {
+  void aFieldThatListsAnEpaBranchRecordsDatatypeSourceAndRuleKind() throws Exception {
     String id = "https://repo.metadatacenter.org/template-fields/substance";
     var stored = JsonMapper.STRICT_MAPPER.readTree("""
         {"@id": "%s", "@type": "https://schema.metadatacenter.org/core/TemplateField",
          "schema:name": "Substance", "skos:prefLabel": "PFAS substance",
-         "_valueConstraints": {"ontologies": [], "classes": [], "branches": [], "literals": [],
-           "valueSets": [{"uri": "https://cdxapps.epa.gov/oms-substance-registry-services/substance-list-details/477",
-             "vsCollection": "EPA-PFAS", "name": "PFAS substances", "numTerms": 3, "sourceSystem": "epa"}]}}
+         "_ui": {"inputType": "textfield"},
+         "_valueConstraints": {"ontologies": [], "classes": [], "literals": [],
+           "branches": [{"uri": "https://comptox.epa.gov/dashboard/chemical-lists/PFASSTRUCT",
+             "acronym": "EPA-PFAS", "name": "PFAS substances", "maxDepth": 0, "sourceSystem": "epa"}]}}
         """.formatted(id));
     try (var reads = mockConstruction(ExtractionUtils.class, (extraction, context) ->
         when(extraction.getArtifactById(id, CedarResourceType.FIELD, null)).thenReturn(Optional.of(stored)))) {
@@ -121,11 +125,19 @@ class IndexDocumentGraphFactsTest {
           new CedarNodeMaterializedPermissions(field.getResourceId(), NodeSharePermission.READ),
           new CedarNodeMaterializedCategories(id), null, "parent");
 
+      assertEquals("iri", document.getInfo().getDatatype());
+      var extract = FolderServerResourceExtract.fromNodeInfo(document.getInfo());
+      assertInstanceOf(FolderServerFieldExtract.class, extract);
+      assertEquals("iri", ((FolderServerFieldExtract) extract).getDatatype());
+      assertEquals("iri", JsonMapper.STRICT_MAPPER.valueToTree(extract).path("datatype").asText());
       assertEquals(List.of(new InfoField("Substance", "PFAS substance", "['field']", null, null)),
           document.getInfoFields());
-      assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of("EPA-PFAS"), Set.of("epa"),
-          Set.of("value-set"), false), document.getPossibleValues());
-      assertFalse(JsonMapper.STRICT_MAPPER.writeValueAsString(document).contains("epa.gov"));
+      assertEquals(new PossibleValues(
+          Set.of("PFAS substances"),
+          Set.of("https://comptox.epa.gov/dashboard/chemical-lists/PFASSTRUCT"),
+          Set.of("PFASSTRUCT"),
+          Set.of(), null, Set.of("EPA-PFAS"), Set.of("epa"),
+          Set.of("branch"), false), document.getPossibleValues());
     }
   }
 

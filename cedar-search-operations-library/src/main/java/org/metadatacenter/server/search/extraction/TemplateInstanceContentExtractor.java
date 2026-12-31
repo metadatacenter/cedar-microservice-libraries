@@ -252,7 +252,12 @@ public class TemplateInstanceContentExtractor {
    * @param answers    the answers a field lists one by one, or null for a field that lists none. A template or an
    *                   element records none, since its answers belong to the fields inside it
    */
-  public record SchemaContent(List<InfoField> infoFields, @Nullable PossibleValues answers) {}
+  public record SchemaContent(List<InfoField> infoFields, @Nullable PossibleValues answers,
+                              @Nullable String datatype) {
+    public SchemaContent(List<InfoField> infoFields, @Nullable PossibleValues answers) {
+      this(infoFields, answers, null);
+    }
+  }
 
   /**
    * Reads the searchable content of a template, an element or a field. A rebuild of the index throws
@@ -277,9 +282,103 @@ public class TemplateInstanceContentExtractor {
       }
     }
     // Some stored templates and elements carry value constraints of their own, which nothing applies.
-    return new SchemaContent(fields, type == CedarResourceType.FIELD
-        ? extractPossibleValues(schema.path(ModelNodeNames.VALUE_CONSTRAINTS), requestContext, isIndexRegenerationTask)
-        : null);
+    if (type == CedarResourceType.FIELD) {
+      return new SchemaContent(fields,
+          extractPossibleValues(schema.path(ModelNodeNames.VALUE_CONSTRAINTS), requestContext, isIndexRegenerationTask),
+          extractFieldDatatype(schema));
+    }
+    return new SchemaContent(fields, null, null);
+  }
+
+  private static final Set<String> IRI_FIELD_INPUT_TYPES = Set.of(
+      ModelNodeNames.FIELD_INPUT_TYPE_LINK,
+      ModelNodeNames.FIELD_INPUT_TYPE_EXT_ROR,
+      ModelNodeNames.FIELD_INPUT_TYPE_EXT_ORCID,
+      ModelNodeNames.FIELD_INPUT_TYPE_EXT_PFAS,
+      ModelNodeNames.FIELD_INPUT_TYPE_EXT_RRID,
+      ModelNodeNames.FIELD_INPUT_TYPE_EXT_PUBMED,
+      ModelNodeNames.FIELD_INPUT_TYPE_EXT_DOI,
+      ModelNodeNames.FIELD_INPUT_TYPE_EXT_NIH_GRANT_ID);
+
+  private static final Set<String> STRING_FIELD_INPUT_TYPES = Set.of(
+      ModelNodeNames.FIELD_INPUT_TYPE_TEXTAREA,
+      ModelNodeNames.FIELD_INPUT_TYPE_EMAIL,
+      ModelNodeNames.FIELD_INPUT_TYPE_PHONE_NUMBER,
+      ModelNodeNames.FIELD_INPUT_TYPE_RADIO,
+      ModelNodeNames.FIELD_INPUT_TYPE_CHECKBOX,
+      ModelNodeNames.FIELD_INPUT_TYPE_LIST);
+
+  /**
+   * Derives the indexed datatype of a standalone template field from its {@code _ui.inputType},
+   * {@code _valueConstraints}, and answer shape. Static and attribute-value fields carry no datatype.
+   */
+  static @Nullable String extractFieldDatatype(JsonNode schema) {
+    if (schema == null || !schema.isObject()) {
+      return null;
+    }
+    JsonNode vc = schema.path(ModelNodeNames.VALUE_CONSTRAINTS);
+    String explicit = nonBlankText(vc.path("datatype"));
+    if (explicit != null) {
+      return explicit;
+    }
+    String rawInputType = nonBlankText(schema.at("/_ui/inputType"));
+    if (rawInputType == null) {
+      return null;
+    }
+    String inputType = rawInputType.toLowerCase(java.util.Locale.ROOT);
+    if (ModelNodeNames.FIELD_INPUT_TYPE_NUMERIC.equals(inputType)) {
+      return nonBlankText(vc.path("numberType"));
+    }
+    if (ModelNodeNames.FIELD_INPUT_TYPE_TEMPORAL.equals(inputType)) {
+      return nonBlankText(vc.path("temporalType"));
+    }
+    if (ModelNodeNames.FIELD_INPUT_TYPE_DURATION.equals(inputType)) {
+      String durationType = nonBlankText(vc.path("durationType"));
+      return durationType != null ? durationType : "xsd:duration";
+    }
+    if (ModelNodeNames.FIELD_INPUT_TYPE_BOOLEAN.equals(inputType)) {
+      String booleanType = nonBlankText(vc.path("booleanType"));
+      return booleanType != null ? booleanType : "xsd:boolean";
+    }
+    if (IRI_FIELD_INPUT_TYPES.contains(inputType)) {
+      return "iri";
+    }
+    if (ModelNodeNames.FIELD_INPUT_TYPE_TEXTFIELD.equals(inputType)) {
+      if (hasControlledTermOperands(vc) || isIriOnlyPropertyShape(schema)) {
+        return "iri";
+      }
+      return "xsd:string";
+    }
+    if (STRING_FIELD_INPUT_TYPES.contains(inputType)) {
+      return "xsd:string";
+    }
+    return null;
+  }
+
+  private static boolean hasControlledTermOperands(JsonNode vc) {
+    if (vc == null || !vc.isObject()) {
+      return false;
+    }
+    for (String key : new String[]{"values", "classes", "branches", "ontologies"}) {
+      JsonNode node = vc.path(key);
+      if (node.isArray() && !node.isEmpty()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isIriOnlyPropertyShape(JsonNode schema) {
+    JsonNode props = schema.path("properties");
+    return props.isObject() && props.has(JSON_LD_ID) && !props.has(JSON_LD_VALUE);
+  }
+
+  private static @Nullable String nonBlankText(JsonNode node) {
+    if (node == null || !node.isTextual()) {
+      return null;
+    }
+    String text = node.textValue().trim();
+    return text.isEmpty() ? null : text;
   }
 
   /**
@@ -341,7 +440,7 @@ public class TemplateInstanceContentExtractor {
   }
 
   private static final List<String> TERMINOLOGY_RULE_KEYS = List.of(
-      "values", "exclude", "includeInactive", "ontologies", "branches", "valueSets", "classes", "actions");
+      "values", "exclude", "includeInactive", "ontologies", "branches", "classes", "actions");
 
   private @Nullable ObjectNode resolveRulesForExpansion(JsonNode rules, CedarRequestContext requestContext,
                                                         boolean isIndexRegenerationTask) {

@@ -22,7 +22,7 @@ import java.util.Set;
  *                        reported only as capped
  * @param termSources     the vocabulary acronyms (NCIT, HP, LOINC) the rules cite, whether or not they were expanded
  * @param sourceSystems   the terminology source systems (bioportal, fhir) the rules draw from
- * @param ruleKinds       the shapes of the rules: enumerated, branch, ontology, value-set, reference, intersection
+ * @param ruleKinds       the shapes of the rules: enumerated, branch, ontology, reference, intersection
  * @param answersExpanded true when the recorded answers are every answer the rules admit, false when the rules
  *                        admit answers that were not expanded, and null when the rules admit none
  */
@@ -42,12 +42,11 @@ public record PossibleValues(
   public static final String RULE_ENUMERATED = "enumerated";
   public static final String RULE_BRANCH = "branch";
   public static final String RULE_ONTOLOGY = "ontology";
-  public static final String RULE_VALUE_SET = "value-set";
   public static final String RULE_REFERENCE = "reference";
   public static final String RULE_INTERSECTION = "intersection";
 
   /** Every rule kind a document may record. */
-  public static final Set<String> RULE_KINDS = Set.of(RULE_ENUMERATED, RULE_BRANCH, RULE_ONTOLOGY, RULE_VALUE_SET,
+  public static final Set<String> RULE_KINDS = Set.of(RULE_ENUMERATED, RULE_BRANCH, RULE_ONTOLOGY,
       RULE_REFERENCE, RULE_INTERSECTION);
 
   @JsonCreator

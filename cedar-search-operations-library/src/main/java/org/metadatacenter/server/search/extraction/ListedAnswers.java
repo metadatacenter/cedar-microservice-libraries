@@ -84,7 +84,6 @@ final class ListedAnswers {
     }
     readLegacyRules(rules.path("ontologies"), PossibleValues.RULE_ONTOLOGY, "acronym", facts);
     readLegacyRules(rules.path("branches"), PossibleValues.RULE_BRANCH, "acronym", facts);
-    readLegacyRules(rules.path("valueSets"), PossibleValues.RULE_VALUE_SET, "vsCollection", facts);
     return facts;
   }
 
@@ -178,7 +177,7 @@ final class ListedAnswers {
    * cite no source or rule kind.
    *
    * <p>{@code answersExpanded} is true for rules that list every answer they admit, false for rules that also admit
-   * answers through an ontology, a branch, a value set, a reference or an intersection, and null for rules that
+   * answers through an ontology, a branch, a reference or an intersection, and null for rules that
    * admit none.
    */
   static @Nullable PossibleValues of(JsonNode rules) {
@@ -371,8 +370,7 @@ final class ListedAnswers {
     if (rules == null || !rules.isObject()) {
       return false;
     }
-    if (nonEmptyArray(rules.path("ontologies")) || nonEmptyArray(rules.path("branches"))
-        || nonEmptyArray(rules.path("valueSets"))) {
+    if (nonEmptyArray(rules.path("ontologies")) || nonEmptyArray(rules.path("branches"))) {
       return true;
     }
     return hasIntensionalInOperands(rules.path("values")) || hasIntensionalInOperands(rules.path("exclude"));

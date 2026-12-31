@@ -459,27 +459,63 @@ class TemplateInstanceContentExtractorTest {
   }
 
   /**
-   * A field's value sets add no answer to what search reads from it, only the shape of its rule, so a search by rule
-   * kind still finds it. The schema is read once.
+   * A field with an unexpanded ontology rule records its source and rule kind, and the schema is read once.
    */
   @Test
   void aStandaloneFieldIsIndexedByItsNamesFromOneRead() throws Exception {
-    ObjectNode standalone = field("field-1", "Field", "Preferred field", false, "https://example.org/vs/one");
+    ObjectNode standalone = field("field-1", "Field", "Preferred field", false, "NCIT");
     when(extractionUtils.getArtifactById("field-1", CedarResourceType.FIELD, requestContext))
         .thenReturn(Optional.of(standalone));
 
     var content = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext, false);
     List<InfoField> output = content.infoFields();
 
-    assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of(), Set.of(),
-        Set.of("value-set"), false), content.answers());
+    assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of("NCIT"), Set.of(),
+        Set.of("ontology"), false), content.answers());
+    assertEquals("iri", content.datatype());
     assertEquals(1, output.size());
     assertEquals("Field", output.get(0).getFieldName());
     assertEquals("Preferred field", output.get(0).getFieldPrefLabel());
     verify(extractionUtils, times(1)).getArtifactById("field-1", CedarResourceType.FIELD, requestContext);
   }
 
-  /** A live write still indexes a value constraint whose definition is absent or is another artifact, without its rules. */
+  @Test
+  void extractsFieldDatatypesAcrossAllInputTypes() throws Exception {
+    assertEquals("xsd:float", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+        """
+        {"_ui":{"inputType":"numeric"},"_valueConstraints":{"numberType":"xsd:float"}}""")));
+    assertEquals("xsd:date", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+        """
+        {"_ui":{"inputType":"temporal"},"_valueConstraints":{"temporalType":"xsd:date"}}""")));
+    assertEquals("xsd:duration", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+        """
+        {"_ui":{"inputType":"duration"},"_valueConstraints":{"durationType":"xsd:duration"}}""")));
+    assertEquals("xsd:boolean", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+        """
+        {"_ui":{"inputType":"boolean"},"_valueConstraints":{"booleanType":"xsd:boolean"}}""")));
+    assertEquals("xsd:string", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+        """
+        {"_ui":{"inputType":"textfield"},"_valueConstraints":{},"properties":{"@value":{"type":"string"}}}""")));
+    assertEquals("iri", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+        """
+        {"_ui":{"inputType":"textfield"},"_valueConstraints":{"classes":[{"uri":"http://ex/1"}]}}""")));
+    assertEquals("iri", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+        """
+        {"_ui":{"inputType":"textfield"},"_valueConstraints":{},"properties":{"@id":{"type":"string"}}}""")));
+    for (String iriType : List.of("link", "ext-ror", "ext-orcid", "ext-pfas", "ext-rrid", "ext-pubmed", "ext-doi", "ext-nih-grant-id")) {
+      assertEquals("iri", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+          "{\"_ui\":{\"inputType\":\"" + iriType + "\"},\"_valueConstraints\":{}}")), iriType);
+    }
+    for (String strType : List.of("textarea", "email", "phone-number", "radio", "checkbox", "list")) {
+      assertEquals("xsd:string", TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+          "{\"_ui\":{\"inputType\":\"" + strType + "\"},\"_valueConstraints\":{}}")), strType);
+    }
+    for (String untyped : List.of("page-break", "section-break", "richtext", "image", "youtube", "attribute-value")) {
+      assertNull(TemplateInstanceContentExtractor.extractFieldDatatype(MAPPER.readTree(
+          "{\"_ui\":{\"inputType\":\"" + untyped + "\"}}")), untyped);
+    }
+  }
+
   @Test
   void aLiveWriteRecordsNothingOfAMissingOrOtherDefinition() throws Exception {
     String id = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000002";
@@ -1004,19 +1040,20 @@ class TemplateInstanceContentExtractorTest {
     return MAPPER.createObjectNode().set(key, node);
   }
 
-  private static ObjectNode field(String id, String name, String prefLabel, boolean array, String... valueSetUris) {
+  private static ObjectNode field(String id, String name, String prefLabel, boolean array, String... ontologyAcronyms) {
     ObjectNode field = MAPPER.createObjectNode();
     field.put("@id", id);
     field.put("@type", CedarResourceType.FIELD.getAtType());
+    field.putObject("_ui").put("inputType", "textfield");
     if (name != null) {
       field.put("schema:name", name);
     }
     if (prefLabel != null) {
       field.put("skos:prefLabel", prefLabel);
     }
-    ArrayNode valueSets = field.putObject("_valueConstraints").putArray("valueSets");
-    for (String uri : valueSetUris) {
-      valueSets.addObject().put("uri", uri);
+    ArrayNode ontologies = field.putObject("_valueConstraints").putArray("ontologies");
+    for (String acronym : ontologyAcronyms) {
+      ontologies.addObject().put("acronym", acronym);
     }
     return array ? MAPPER.createObjectNode().set("items", field) : field;
   }
