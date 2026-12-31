@@ -2,7 +2,10 @@ package org.metadatacenter.util.http;
 
 import org.jspecify.annotations.Nullable;
 import org.apache.hc.client5.http.ConnectTimeoutException;
+import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.HttpRequestRetryStrategy;
+import org.apache.hc.client5.http.SystemDefaultDnsResolver;
+import org.apache.hc.client5.http.classic.ExecChain;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.fluent.Executor;
@@ -10,8 +13,11 @@ import org.apache.hc.client5.http.fluent.Request;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.concurrent.CancellableDependency;
+import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ConnectionClosedException;
+import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.Method;
@@ -26,9 +32,12 @@ import org.metadatacenter.config.OutboundTimeoutOverride;
 
 import jakarta.ws.rs.core.HttpHeaders;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.Objects;
 
 /**
@@ -93,6 +102,10 @@ public final class HttpTimeouts {
   private static volatile OutboundTimeoutOverride artifactHopOverride = new OutboundTimeoutOverride();
   private static volatile OutboundTimeoutOverride externalAuthoritiesOverride = new OutboundTimeoutOverride();
   private static volatile int generation = 0;
+  private static final String CANCELLED = "The call was cancelled";
+
+  /** What can cancel the call this thread is executing. A fluent request has nowhere to carry it. */
+  private static final ThreadLocal<@Nullable CancellableDependency> cancellation = new ThreadLocal<>();
   private static final java.util.Map<CallClass, Pool> pools = new java.util.EnumMap<>(CallClass.class);
 
   /** A call a user is waiting on: one CEDAR service reaching the next, or a nearby dependency. */
@@ -137,11 +150,12 @@ public final class HttpTimeouts {
     final Executor redirectsExecutor;
     final Executor noRedirectsExecutor;
 
-    Pool(int generation, OutboundCallClassConfig settings) {
+    Pool(int generation, OutboundCallClassConfig settings, DnsResolver names) {
       this.generation = generation;
       var manager = PoolingHttpClientConnectionManagerBuilder.create().useSystemProperties()
           .setMaxConnPerRoute(settings.getMaxConnectionsPerRoute())
           .setMaxConnTotal(settings.getMaxConnectionsTotal())
+          .setDnsResolver(stoppingWhenCancelled(names))
           .setDefaultConnectionConfig(ConnectionConfig.custom()
               .setValidateAfterInactivity(TimeValue.ofSeconds(10)).build()).build();
       redirects = builder(settings, true).setConnectionManager(manager)
@@ -156,7 +170,8 @@ public final class HttpTimeouts {
       return HttpClientBuilder.create().useSystemProperties()
           .setDefaultRequestConfig(RequestConfig.custom().setRedirectsEnabled(redirects)
               .setConnectionRequestTimeout(Timeout.ofMilliseconds(settings.getLeaseMillis())).build())
-          .setRetryStrategy(ANSWERLESS_ATTEMPT).disableCookieManagement();
+          .setRetryStrategy(ANSWERLESS_ATTEMPT).disableCookieManagement()
+          .addExecInterceptorFirst("cancellation", HttpTimeouts::cancellable);
     }
 
     void close() {
@@ -167,17 +182,19 @@ public final class HttpTimeouts {
 
   private static HttpTimeouts forClass(CallClass callClass, boolean followRedirects,
                                        OverrideSource overrideSource) {
-    return new HttpTimeouts(callClass, followRedirects, overrideSource, new OutboundTimeoutOverride(), null);
+    return new HttpTimeouts(callClass, followRedirects, overrideSource, new OutboundTimeoutOverride(), null,
+        SystemDefaultDnsResolver.INSTANCE);
   }
 
   private HttpTimeouts(CallClass callClass, boolean followRedirects, OverrideSource overrideSource,
-                       OutboundTimeoutOverride override, @Nullable OutboundCallClassConfig fixedSettings) {
+                       OutboundTimeoutOverride override, @Nullable OutboundCallClassConfig fixedSettings,
+                       DnsResolver names) {
     this.callClass = callClass;
     this.followRedirects = followRedirects;
     this.overrideSource = overrideSource;
     this.override = override;
     this.fixedSettings = fixedSettings;
-    if (fixedSettings != null) { fixedPool = new Pool(-1, fixedSettings); }
+    if (fixedSettings != null) { fixedPool = new Pool(-1, fixedSettings, names); }
   }
 
   /**
@@ -185,8 +202,13 @@ public final class HttpTimeouts {
    * move when a configuration is installed around them.
    */
   HttpTimeouts(int connectMillis, int leaseMillis, int responseMillis, int maxPerRoute, int maxTotal) {
-    this(CallClass.INTERACTIVE, true, OverrideSource.NONE, new OutboundTimeoutOverride(),
-        new OutboundCallClassConfig(connectMillis, leaseMillis, responseMillis, maxPerRoute, maxTotal));
+    this(new OutboundCallClassConfig(connectMillis, leaseMillis, responseMillis, maxPerRoute, maxTotal),
+        SystemDefaultDnsResolver.INSTANCE);
+  }
+
+  /** The same seam, with host names resolved as a test chooses. */
+  HttpTimeouts(OutboundCallClassConfig settings, DnsResolver names) {
+    this(CallClass.INTERACTIVE, true, OverrideSource.NONE, new OutboundTimeoutOverride(), settings, names);
   }
 
   /**
@@ -218,7 +240,8 @@ public final class HttpTimeouts {
     if (hopOverride == null || hopOverride.isEmpty()) {
       return this;
     }
-    HttpTimeouts derived = new HttpTimeouts(callClass, followRedirects, OverrideSource.NONE, hopOverride, null);
+    HttpTimeouts derived = new HttpTimeouts(callClass, followRedirects, OverrideSource.NONE, hopOverride, null,
+        SystemDefaultDnsResolver.INSTANCE);
     derived.fixedPool = fixedPool;
     derived.fixedBounds = fixedPool == null ? null : settings();
     return derived;
@@ -227,7 +250,8 @@ public final class HttpTimeouts {
   /** Keep the same bounds and pool, but never redirect a request carrying a caller's credentials. */
   public HttpTimeouts withoutRedirects() {
     if (!followRedirects) return this;
-    HttpTimeouts derived = new HttpTimeouts(callClass, false, overrideSource, override, null);
+    HttpTimeouts derived = new HttpTimeouts(callClass, false, overrideSource, override, null,
+        SystemDefaultDnsResolver.INSTANCE);
     derived.fixedPool = fixedPool;
     derived.fixedBounds = fixedPool == null ? null : settings();
     return derived;
@@ -242,6 +266,66 @@ public final class HttpTimeouts {
     Executor executor = followRedirects ? pool.redirectsExecutor : pool.noRedirectsExecutor;
     return (ClassicHttpResponse) executor.execute(request
         .connectTimeout(connectTimeout()).responseTimeout(responseTimeout())).returnResponse();
+  }
+
+  /**
+   * Executes the request as {@link #execute(Request)} does, until another thread cancels it.
+   *
+   * <p>Cancelling gives up the wait for a pooled connection, or closes the connection the call has. The
+   * call then fails with an {@link InterruptedIOException} and is not sent again. A host name lookup in
+   * progress runs to its end, and the call fails after it without connecting. A call cancelled while it is
+   * connecting to a host with several addresses can still try the next one. The call fails all the same,
+   * and a socket opened that way stays open until it is garbage collected.
+   *
+   * <p>Interrupting the executing thread is no substitute. The pool can hand over a connection to a
+   * caller that an interrupt has just taken away, and that connection is then never returned.
+   */
+  public ClassicHttpResponse execute(Request request, CancellableDependency canceller) throws IOException {
+    if (canceller.isCancelled()) {
+      throw new InterruptedIOException(CANCELLED);
+    }
+    cancellation.set(canceller);
+    try {
+      return execute(request);
+    } catch (IOException | RuntimeException e) {
+      if (canceller.isCancelled()) {
+        throw (IOException) new InterruptedIOException(CANCELLED).initCause(e);
+      }
+      throw e;
+    } finally {
+      cancellation.remove();
+    }
+  }
+
+  /** Lets the thread's canceller, if it has one, reach the connection this call leases. */
+  private static ClassicHttpResponse cancellable(ClassicHttpRequest request, ExecChain.Scope scope, ExecChain chain)
+      throws IOException, HttpException {
+    CancellableDependency canceller = cancellation.get();
+    return chain.proceed(request, canceller == null ? scope : new ExecChain.Scope(scope.exchangeId, scope.route,
+        scope.originalRequest, scope.execRuntime.fork(canceller), scope.clientContext));
+  }
+
+  /**
+   * Ends a call cancelled during its host name lookup before it opens a socket. Cancelling has already
+   * given its connection back to the pool by then, so nothing would close a socket opened later.
+   */
+  private static DnsResolver stoppingWhenCancelled(DnsResolver names) {
+    return new DnsResolver() {
+      @Override
+      public InetAddress[] resolve(String host) throws UnknownHostException {
+        InetAddress[] addresses = names.resolve(host);
+        CancellableDependency canceller = cancellation.get();
+        if (canceller != null && canceller.isCancelled()) {
+          throw new UnknownHostException(CANCELLED);
+        }
+        return addresses;
+      }
+
+      @Override
+      public String resolveCanonicalHostname(String host) throws UnknownHostException {
+        return names.resolveCanonicalHostname(host);
+      }
+    };
   }
 
   private OutboundCallClassConfig settings() {
@@ -270,7 +354,7 @@ public final class HttpTimeouts {
       Pool pool = pools.get(callClass);
       if (pool == null || pool.generation != generation) {
         if (pool != null) { pool.close(); }
-        pool = new Pool(generation, settings());
+        pool = new Pool(generation, settings(), SystemDefaultDnsResolver.INSTANCE);
         pools.put(callClass, pool);
       }
       return pool;
