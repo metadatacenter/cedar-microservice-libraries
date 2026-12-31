@@ -45,6 +45,26 @@ public class Neo4JProxyFilesystemResource extends AbstractNeo4JProxy {
     }, "reading parent folder batch");
   }
 
+  Map<String, List<String>> findAncestorFolderIds(Collection<CedarFilesystemResourceId> ids) {
+    var identifiers = GraphReadBatch.identifiers(ids);
+    if (identifiers.isEmpty()) return Map.of();
+    var params = new CypherParameters();
+    params.put(ParameterPlaceholder.ID_LIST, identifiers);
+    params.put(ParameterPlaceholder.NAME, proxies.pathUtil.getRootPath());
+    var query = new CypherQueryWithParameters(CypherQueryBuilderFilesystemResource.getAncestorFolderIds(), params);
+    return executeInReadTransaction(tx -> {
+      var result = new HashMap<String, List<String>>();
+      for (var row : tx.run(query.getRunnableQuery(), query.getParameterMap()).list()) {
+        List<String> ancestors = row.get("ancestorIds").asList(value -> value.asString());
+        var previous = result.put(row.get("id").asString(), ancestors);
+        if (previous != null && !previous.equals(ancestors)) {
+          throw new IllegalStateException("Resource has more than one path from the root");
+        }
+      }
+      return result;
+    }, "reading ancestor folder batch");
+  }
+
   Neo4JProxyFilesystemResource(Neo4JProxies proxies, CedarConfig cedarConfig) {
     super(proxies, cedarConfig);
   }

@@ -22,6 +22,7 @@ import org.opensearch.client.indices.CreateIndexRequest;
 import org.opensearch.client.indices.CreateIndexResponse;
 import org.opensearch.client.indices.GetIndexRequest;
 import org.opensearch.client.indices.GetIndexResponse;
+import org.opensearch.client.indices.PutMappingRequest;
 import org.opensearch.common.settings.Settings;
 import org.opensearch.common.xcontent.XContentType;
 import org.opensearch.core.rest.RestStatus;
@@ -103,6 +104,83 @@ public class ElasticsearchManagementService {
 
   public void createSearchIndex(String indexName) throws CedarProcessingException {
     createIndex(indexName, searchIndexSettings, searchIndexMappings);
+  }
+
+  /**
+   * Applies the shipped search-index mappings additively to an existing concrete index (idempotent).
+   *
+   * <p>When an index predates a new field mapping (for example before a forced rebuild runs), applying
+   * additive mappings before live writes prevents OpenSearch dynamic mapping from creating new string
+   * fields as {@code text} with {@code fielddata=false}. If the full mapping update is refused due to
+   * a pre-existing dynamic mapping conflict on a single field (such as {@code info.schema:identifier}),
+   * each top-level and nested {@code info}/{@code possibleValues} property is applied independently so
+   * every compatible new field is still installed, while the single conflicting field is logged and
+   * awaits a full rebuild.
+   */
+  public void ensureSearchIndexMappings(String indexName) throws CedarProcessingException {
+    Map<String, Object> doc = searchIndexMappings == null ? null : searchIndexMappings.getDoc();
+    if (doc == null || doc.isEmpty()) {
+      return;
+    }
+    try {
+      String mappingsJson = JsonMapper.STRICT_MAPPER.writeValueAsString(doc);
+      PutMappingRequest request = new PutMappingRequest(indexName).source(mappingsJson, XContentType.JSON);
+      AcknowledgedResponse response = getClient().indices().putMapping(request, RequestOptions.DEFAULT);
+      if (response.isAcknowledged()) {
+        log.info("Ensured search mappings on existing index '{}'", indexName);
+      } else {
+        log.warn("Search mapping update on index '{}' was not acknowledged", indexName);
+      }
+    } catch (OpenSearchStatusException conflict) {
+      log.warn("Full additive mapping update on index '{}' was refused ({}); applying compatible fields individually",
+          indexName, conflict.getMessage());
+      applyCompatibleMappingProperties(indexName, doc);
+    } catch (IOException e) {
+      throw new CedarProcessingException("Error updating mappings on index '" + indexName + "'", e);
+    }
+  }
+
+  private void applyCompatibleMappingProperties(String indexName, Map<String, Object> doc)
+      throws CedarProcessingException {
+    Object rawProperties = doc.get("properties");
+    if (!(rawProperties instanceof Map<?, ?> properties)) {
+      return;
+    }
+    for (Map.Entry<?, ?> entry : properties.entrySet()) {
+      String fieldName = String.valueOf(entry.getKey());
+      Object fieldSpec = entry.getValue();
+      if (fieldSpec instanceof Map<?, ?> fieldMap
+          && fieldMap.get("properties") instanceof Map<?, ?> nestedProps
+          && !fieldMap.containsKey("type")) {
+        for (Map.Entry<?, ?> nested : nestedProps.entrySet()) {
+          String childName = String.valueOf(nested.getKey());
+          Map<String, Object> singleNested = Map.of("properties",
+              Map.of(fieldName, Map.of("properties", Map.of(childName, nested.getValue()))));
+          putSingleMappingProperty(indexName, fieldName + "." + childName, singleNested);
+        }
+      } else if (fieldSpec != null) {
+        Map<String, Object> singleTopLevel = Map.of("properties", Map.of(fieldName, fieldSpec));
+        putSingleMappingProperty(indexName, fieldName, singleTopLevel);
+      }
+    }
+  }
+
+  private void putSingleMappingProperty(String indexName, String fieldPath, Map<String, Object> body)
+      throws CedarProcessingException {
+    try {
+      String json = JsonMapper.STRICT_MAPPER.writeValueAsString(body);
+      PutMappingRequest request = new PutMappingRequest(indexName).source(json, XContentType.JSON);
+      AcknowledgedResponse response = getClient().indices().putMapping(request, RequestOptions.DEFAULT);
+      if (!response.isAcknowledged()) {
+        log.warn("Additive mapping update for field '{}' on index '{}' was not acknowledged", fieldPath, indexName);
+      }
+    } catch (OpenSearchStatusException conflict) {
+      log.warn("Skipping incompatible mapping update for field '{}' on existing index '{}' (a forced search index "
+          + "rebuild will install it): {}", fieldPath, indexName, conflict.getMessage());
+    } catch (IOException e) {
+      throw new CedarProcessingException(
+          "Error updating mapping for field '" + fieldPath + "' on index '" + indexName + "'", e);
+    }
   }
 
   private void createIndex(String indexName, Map<String, Object> indexSettings,

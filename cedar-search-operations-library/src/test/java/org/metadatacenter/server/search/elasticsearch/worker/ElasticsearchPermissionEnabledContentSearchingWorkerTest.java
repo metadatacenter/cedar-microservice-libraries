@@ -177,7 +177,11 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         new ModifiedDateRange(100L, 400L), SearchSharingFilter.ALL);
     var source = capturedRequest.get().source();
     var json = new ObjectMapper().readTree(source.toString());
-    var range = json.at("/query/bool/filter/0/range").elements().next();
+    var range = StreamSupport.stream(json.at("/query/bool/filter").spliterator(), false)
+        .filter(node -> node.has("range"))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("Missing range filter in " + json))
+        .get("range").elements().next();
     assertEquals(100, range.get("from").asLong());
     assertEquals(400, range.get("to").asLong());
     assertTrue(range.get("include_lower").asBoolean());
@@ -258,17 +262,17 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
   @ParameterizedTest
   @MethodSource("publicationFilters")
-  void publicationFilterIncludesLegacyMissingStatusFallback(ResourcePublicationStatusFilter status,
-                                                              String expectedValue) throws Exception {
+  void publicationFilterStrictlyMatchesBiboStatusWithoutLegacyFallback(ResourcePublicationStatusFilter status,
+                                                                      String expectedValue) throws Exception {
     executeSearch("", null, ResourceVersionFilter.ALL, status, null, null, 20, 4);
 
     String query = capturedQuery();
     if (expectedValue == null) {
       assertFalse(query.contains("info.bibo:status"), query);
     } else {
-      assertTrue(query.contains(expectedValue), query);
-      assertTrue(query.contains("exists"), query);
-      assertTrue(query.contains("must_not"), query);
+      assertTrue(query.contains("\"info.bibo:status\":{\"value\":\"" + expectedValue + "\""), query);
+      assertFalse(query.contains("\"exists\":{\"field\":\"info.bibo:status\""), query);
+      assertFalse(query.contains("must_not"), query);
     }
   }
 
@@ -292,14 +296,115 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
   @Test
   void recognizedSortsMapToIndexFieldsAndUnknownSortIsIgnored() throws Exception {
     executeSearch("", null, ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null,
-        List.of("name", "-lastUpdatedOnTS", "createdOnTS", "unknown"), 10, 0);
+        List.of("foldersFirst", "-version", "name", "-lastUpdatedOnTS", "createdOnTS", "unknown"), 10, 0);
 
     String source = capturedRequest.get().source().toString();
+    assertTrue(source.contains("versionKey"), source);
+    assertTrue(source.contains("\"unmapped_type\":\"keyword\""), source);
+    assertTrue(source.contains("\"missing\":\"_last\""), source);
     assertTrue(source.contains("info.schema:name"), source);
     assertTrue(source.contains("info.pav:lastUpdatedOn"), source);
     assertTrue(source.contains("\"order\":\"desc\""), source);
     assertTrue(source.contains("info.pav:createdOn"), source);
     assertFalse(source.contains("unknown"), source);
+  }
+
+  @Test
+  void v1SearchFiltersBuildExpectedOpenSearchClausesAndDocValueProjections() throws Exception {
+    SearchFilters filters = SearchFilters.builder()
+        .sharing(SearchSharingFilter.OWNED_BY_ME)
+        .modified(new ModifiedDateRange(100L, 200L))
+        .created(new ModifiedDateRange(10L, 90L))
+        .qFields(java.util.Set.of(SearchQueryField.DESCRIPTION, SearchQueryField.IDENTIFIER))
+        .versionRange(VersionRangeFilter.parse("1.2", "2"))
+        .ownedBy(List.of("https://metadatacenter.org/users/u1", "https://metadatacenter.org/users/u2"))
+        .createdBy(List.of("https://metadatacenter.org/users/c1"))
+        .categoryIds(List.of("https://repo.example/categories/cat1", "https://repo.example/categories/cat2"))
+        .categoryMatch(CategoryMatch.ALL)
+        .termSources(List.of("NCIT", "HP"))
+        .sourceSystems(List.of("bioportal"))
+        .ruleKinds(List.of("ontology", "branch"))
+        .folderId("https://repo.example/folders/f1")
+        .isOpen(true)
+        .build();
+
+    worker.search(requestContext, "cancer AND [pv]=Yes AND fieldA:valA", List.of("template"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.PUBLISHED, List.of(), 10, 0, filters);
+
+    String source = capturedQuery();
+    JsonNode json = new ObjectMapper().readTree(source);
+    // Plain term scoped to description and identifier, never summaryText or name; [pv] and field:value untouched.
+    assertTrue(source.contains("info.schema:description.raw"), source);
+    assertTrue(source.contains("info.schema:identifier.raw"), source);
+    assertTrue(source.contains("\"info.schema:identifier\":{\"value\":\"cancer\""), source);
+    assertFalse(source.contains("summaryText.raw"), source);
+    assertFalse(source.contains("info.schema:name.raw"), source);
+    assertFalse(json.at("/query/bool/should").toString().contains("info.schema:name"),
+        "rankByName skipped when q_fields excludes name: " + json.at("/query/bool/should"));
+    assertTrue(source.contains("possibleValues.valueLabels.keyword"), source);
+    assertTrue(source.contains("infoFields.fieldName"), source);
+    // Filters present.
+    assertTrue(source.contains("\"info.ownedBy\":{\"value\":\"user-1\""), source);
+    assertTrue(source.contains("\"info.ownedBy\":[\"https://metadatacenter.org/users/u1\",\"https://metadatacenter.org/users/u2\"]"), source);
+    assertTrue(source.contains("\"info.pav:createdBy\":[\"https://metadatacenter.org/users/c1\"]"), source);
+    assertTrue(source.contains("\"categories\":{\"value\":\"https://repo.example/categories/cat1\""), source);
+    assertTrue(source.contains("\"categories\":{\"value\":\"https://repo.example/categories/cat2\""), source);
+    assertTrue(source.contains("\"possibleValues.termSources\":[\"NCIT\",\"HP\"]"), source);
+    assertTrue(source.contains("\"possibleValues.sourceSystems\":[\"bioportal\"]"), source);
+    assertTrue(source.contains("\"possibleValues.ruleKinds\":[\"ontology\",\"branch\"]"), source);
+    assertTrue(source.contains("\"versionKey\":{\"from\":\"0000000001.0000000002.0000000000\",\"to\":\"0000000002.2147483647.2147483647\""), source);
+    assertTrue(source.contains("\"info.pav:createdOn\":{\"from\":10,\"to\":90"), source);
+    assertTrue(source.contains("\"ancestorFolderIds\":{\"value\":\"https://repo.example/folders/f1\""), source);
+    assertTrue(source.contains("\"isOpenEffective\":{\"value\":true"), source);
+    // valueCount comes from docvalue_fields; termSources and answersExpanded come from selective _source
+    // includes so large answer arrays (valueLabels/valueConcepts/valueCodes/valueSynonyms) are never fetched
+    // and pre-V1 dynamic text mappings never trigger a fielddata failure.
+    String docValues = json.path("docvalue_fields").toString();
+    assertTrue(docValues.contains("possibleValues.valueCount"), docValues);
+    assertFalse(docValues.contains("possibleValues.termSources"), docValues);
+    assertFalse(docValues.contains("possibleValues.answersExpanded"), docValues);
+    String sourceIncludes = json.path("_source").toString();
+    assertTrue(sourceIncludes.contains("possibleValues.termSources"), sourceIncludes);
+    assertTrue(sourceIncludes.contains("possibleValues.answersExpanded"), sourceIncludes);
+    assertFalse(sourceIncludes.contains("valueLabels"), sourceIncludes);
+    assertFalse(sourceIncludes.contains("valueConcepts"), sourceIncludes);
+    assertFalse(sourceIncludes.contains("valueCodes"), sourceIncludes);
+    assertFalse(sourceIncludes.contains("valueSynonyms"), sourceIncludes);
+  }
+
+  @Test
+  void isBasedOnComposesWithMultipleBooleanAnswersAndTextQuery() throws Exception {
+    SearchFilters filters = SearchFilters.builder()
+        .isBasedOn(TEMPLATE)
+        .booleanAnswers(List.of(
+            new BooleanAnswerFilter(TEMPLATE, "/a", "true"),
+            new BooleanAnswerFilter(TEMPLATE, "/b", "unanswered")))
+        .categoryIds(List.of("https://repo.example/categories/c1", "https://repo.example/categories/c2"))
+        .categoryMatch(CategoryMatch.ANY)
+        .build();
+
+    worker.search(requestContext, "disease:CRC", List.of("instance"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0, filters);
+
+    String source = capturedQuery();
+    JsonNode filtersJson = new ObjectMapper().readTree(source).at("/query/bool/filter");
+    assertEquals("instance", filtersJson.at("/0/term/info.resourceType/value").asText());
+    assertEquals(TEMPLATE, filtersJson.at("/1/term/info.schema:isBasedOn/value").asText());
+    assertEquals(TEMPLATE, filtersJson.at("/2/term/booleanTemplate/value").asText());
+    assertEquals("/a", filtersJson.at("/3/nested/query/bool/filter/0/term/booleanAnswers.path/value").asText());
+    assertEquals("/b", filtersJson.at("/4/nested/query/bool/filter/0/term/booleanAnswers.path/value").asText());
+    assertTrue(source.contains("\"categories\":[\"https://repo.example/categories/c1\",\"https://repo.example/categories/c2\"]"), source);
+    assertTrue(source.contains("CRC"), source);
+  }
+
+  @Test
+  void wildcardStarWithoutQFieldsProducesMatchAllWithoutTextClause() throws Exception {
+    worker.search(requestContext, "*", List.of("template"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0, SearchFilters.NONE);
+
+    String source = capturedQuery();
+    assertFalse(source.contains("query_string"), source);
+    assertFalse(source.contains("summaryText.raw"), source);
   }
 
   static Stream<Arguments> rewrittenQueries() {
@@ -581,7 +686,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
     var json = new ObjectMapper().readTree(capturedQuery());
     List<String> accepted = new ArrayList<>();
-    json.at("/query/bool/must/0/bool/should/0/terms/users").forEach(key -> accepted.add(key.asText()));
+    json.at("/query/bool/filter/0/bool/should/0/terms/users").forEach(key -> accepted.add(key.asText()));
     assertEquals(keys, accepted, json::toString);
   }
 
@@ -1035,9 +1140,54 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         ResourcePublicationStatusFilter.ALL, null, null, 2, null, null, ModifiedDateRange.ALL, SearchSharingFilter.ALL);
 
     assertEquals(3, pages.size());
+    List<String> expectedIncludes = List.of("info", "computedEverybodyPermission",
+        "possibleValues.termSources", "possibleValues.answersExpanded");
     for (Page page : pages) {
-      assertEquals(List.of("info", "computedEverybodyPermission"), page.includes(), page.source());
+      assertEquals(expectedIncludes, page.includes(), page.source());
       assertEquals(USER_1_ROLE_KEYS, probedRoleKeys(page.source()), page.source());
+    }
+  }
+
+  @Test
+  void nonScoringClausesStayInFilterContextSoOnlyTextAndRankingScore() throws Exception {
+    executeSearch("kidney", List.of("template", "field"), ResourceVersionFilter.LATEST,
+        ResourcePublicationStatusFilter.PUBLISHED, null, null, 10, 0);
+
+    JsonNode boolQuery = new ObjectMapper().readTree(capturedQuery()).at("/query/bool");
+    assertEquals(1, boolQuery.path("must").size(),
+        "only the compiled text query belongs in scoring must: " + boolQuery);
+    assertTrue(boolQuery.path("must").get(0).toString().contains("kidney"), boolQuery::toString);
+
+    String filtersJson = boolQuery.path("filter").toString();
+    assertTrue(filtersJson.contains("user-1|viewer"), "permission clause must be in filter: " + filtersJson);
+    assertTrue(filtersJson.contains("info.resourceType"), "resourceTypes clause must be in filter: " + filtersJson);
+    assertTrue(filtersJson.contains("info.isLatestVersion"), "version clause must be in filter: " + filtersJson);
+    assertTrue(filtersJson.contains("info.bibo:status"), "publication status clause must be in filter: " + filtersJson);
+    assertFalse(boolQuery.path("must").toString().contains("user-1|viewer"), boolQuery::toString);
+    assertFalse(boolQuery.path("must").toString().contains("info.resourceType"), boolQuery::toString);
+    assertFalse(boolQuery.path("must").toString().contains("info.isLatestVersion"), boolQuery::toString);
+  }
+
+  @Test
+  void omittingRoleProbeRemovesNamedProbeWhileKeepingPermissionEligibilityFilter() throws Exception {
+    List<Page> pages = deepPages(response(2, hit(0), hit(1)), response(2, hit(0), hit(1)),
+        response(2, hit(0), hit(1)));
+
+    worker.search(requestContext, "kidney", List.of("template"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of(), 2, 0, SearchFilters.NONE, false);
+    worker.searchDeep(requestContext, "kidney", List.of("template"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of(), 2, 0, SearchFilters.NONE, false);
+    worker.searchDeepPage(requestContext, "kidney", List.of("template"), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of(), 2, null, null, SearchFilters.NONE, false);
+
+    assertEquals(3, pages.size());
+    List<String> expectedIncludes = List.of("info", "computedEverybodyPermission",
+        "possibleValues.termSources", "possibleValues.answersExpanded");
+    for (Page page : pages) {
+      assertEquals(expectedIncludes, page.includes(), page.source());
+      assertEquals(List.of(), probedRoleKeys(page.source()), page.source());
+      assertTrue(page.source().contains("user-1|viewer"),
+          "mandatory permission eligibility filter must remain even when role probe is omitted: " + page.source());
     }
   }
 
@@ -1079,7 +1229,8 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
     assertEquals(List.of(List.of(), List.of(), USER_1_ROLE_KEYS),
         pages.stream().map(page -> probedRoleKeys(page.source())).toList());
-    assertEquals(List.of(List.of(), List.of(), List.of("info", "computedEverybodyPermission")),
+    assertEquals(List.of(List.of(), List.of(), List.of("info", "computedEverybodyPermission",
+        "possibleValues.termSources", "possibleValues.answersExpanded")),
         pages.stream().map(Page::includes).toList());
 
     JsonNode skipped = new ObjectMapper().readTree(pages.get(1).source());
@@ -1212,6 +1363,60 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
         executeSearch(deeplyNested, List.of("template"), ResourceVersionFilter.ALL,
             ResourcePublicationStatusFilter.ALL, null, List.of(), 10, 0));
     assertEquals(CedarResponseStatus.BAD_REQUEST, err.getErrorPack().getStatus());
+  }
+
+  @Test
+  void directSharingOnlyDistinguishesRootBrowseFromDescendantSearch() throws Exception {
+    // Plain shared-with-everybody browse uses info.everybodyPermission and excludes user home folders.
+    worker.search(requestContext, null, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_EVERYBODY).directSharingOnly(true).build());
+    JsonNode pubDirect = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/filter");
+    assertTrue(pubDirect.toString().contains("\"info.everybodyPermission\":[\"read\",\"write\"]"), pubDirect.toString());
+    assertTrue(pubDirect.toString().contains("\"must_not\":[{\"term\":{\"info.isUserHome\":{\"value\":true"), pubDirect.toString());
+
+    // Descendant shared-with-everybody search uses computedEverybodyPermission and does not add direct-only clause.
+    worker.search(requestContext, "*", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_EVERYBODY).directSharingOnly(false).build());
+    JsonNode pubSearch = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/filter");
+    assertFalse(pubSearch.toString().contains("info.everybodyPermission"), pubSearch.toString());
+    assertTrue(pubSearch.toString().contains("\"computedEverybodyPermission\":[\"read\",\"write\"]"), pubSearch.toString());
+
+    // Plain shared-with-me browse without ownedElsewhere uses directUsers + must_not(ownedBy) + must_not(isUserHome).
+    worker.search(requestContext, null, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_ME).directSharingOnly(true).build());
+    JsonNode meDirect = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/filter");
+    assertTrue(meDirect.toString().contains("\"directUsers\":[\"user-1|viewer\",\"user-1|editor\",\"user-1|manager\"]"),
+        meDirect.toString());
+    assertTrue(meDirect.toString().contains("\"must_not\":[{\"term\":{\"info.ownedBy\":{\"value\":\"user-1\""),
+        meDirect.toString());
+    assertTrue(meDirect.toString().contains("\"must_not\":[{\"term\":{\"info.isUserHome\":{\"value\":true"),
+        meDirect.toString());
+
+    // Plain shared-with-me browse with ownedElsewhere unions directShare with (ownedBy && cid in ownedElsewhere).
+    worker.search(requestContext, null, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_ME).directSharingOnly(true)
+            .ownedElsewhere(List.of("https://example.org/templates/handed-over")).build());
+    JsonNode meElsewhere = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/filter");
+    assertTrue(meElsewhere.toString().contains("\"directUsers\":[\"user-1|viewer\",\"user-1|editor\",\"user-1|manager\"]"),
+        meElsewhere.toString());
+    assertTrue(meElsewhere.toString().contains("\"cid\":[\"https://example.org/templates/handed-over\"]"),
+        meElsewhere.toString());
+    assertTrue(meElsewhere.toString().contains("\"info.ownedBy\":{\"value\":\"user-1\""), meElsewhere.toString());
+    assertTrue(meElsewhere.toString().contains("\"must_not\":[{\"term\":{\"info.isUserHome\":{\"value\":true"),
+        meElsewhere.toString());
+
+    // Descendant shared-with-me search uses materialized users instead of directUsers.
+    worker.search(requestContext, "cancer", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_ME).directSharingOnly(false).build());
+    JsonNode meSearch = new ObjectMapper().readTree(capturedQuery()).at("/query/bool/filter");
+    assertFalse(meSearch.toString().contains("directUsers"), meSearch.toString());
+    assertTrue(meSearch.toString().contains("\"users\":[\"user-1|viewer\",\"user-1|editor\",\"user-1|manager\"]"),
+        meSearch.toString());
   }
 
   @Test

@@ -29,6 +29,18 @@ public class FolderServerSchemaArtifactExtract extends FolderServerArtifactExtra
    */
   private @Nullable List<String> matchedValues;
 
+  /**
+   * The vocabulary acronyms (NCIT, HP, LOINC) the search index records the rules of a value constraint or field as
+   * citing, including whole ontologies and branches too large to expand. Omitted when empty.
+   */
+  private @Nullable List<String> termSources;
+
+  /**
+   * Whether the search index holds every answer the rules admit ({@code true}), or the rules admit answers too
+   * many or too remote to expand ({@code false}). Omitted when the index records neither.
+   */
+  private @Nullable Boolean answersExpanded;
+
   public FolderServerSchemaArtifactExtract(CedarResourceType resourceType) {
     super(resourceType);
     versionData = new VersionDataGroup();
@@ -50,6 +62,24 @@ public class FolderServerSchemaArtifactExtract extends FolderServerArtifactExtra
 
   public void setMatchedValues(@Nullable List<String> matchedValues) {
     this.matchedValues = matchedValues;
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  public @Nullable List<String> getTermSources() {
+    return termSources;
+  }
+
+  public void setTermSources(@Nullable List<String> termSources) {
+    this.termSources = termSources;
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable Boolean getAnswersExpanded() {
+    return answersExpanded;
+  }
+
+  public void setAnswersExpanded(@Nullable Boolean answersExpanded) {
+    this.answersExpanded = answersExpanded;
   }
 
   @Override

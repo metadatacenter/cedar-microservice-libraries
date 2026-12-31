@@ -194,7 +194,7 @@ public class PagedSortedTypedQuery extends PagedSortedQuery {
   }
 
   /** Whether the value has the form of an identifier CEDAR mints, which is an http or https address. */
-  static boolean isWebAddress(String value) {
+  public static boolean isWebAddress(String value) {
     try {
       URI address = new URI(value);
       return address.getHost() != null

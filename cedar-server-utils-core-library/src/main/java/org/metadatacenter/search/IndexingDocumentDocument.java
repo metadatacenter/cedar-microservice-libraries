@@ -7,9 +7,11 @@ import org.metadatacenter.server.security.model.permission.resource.ResourceRole
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class IndexingDocumentDocument extends IndexedDocumentDocument {
 
+  private List<String> directUsers;
   private List<String> groups;
 
   @SuppressWarnings("NullAway.Init")
@@ -21,11 +23,16 @@ public class IndexingDocumentDocument extends IndexedDocumentDocument {
   public IndexingDocumentDocument(String cid) {
     this.cid = cid;
     resetUsers();
+    resetDirectUsers();
     resetGroups();
   }
 
   private void resetUsers() {
     users = new ArrayList<>();
+  }
+
+  private void resetDirectUsers() {
+    directUsers = new ArrayList<>();
   }
 
   private void resetGroups() {
@@ -34,30 +41,39 @@ public class IndexingDocumentDocument extends IndexedDocumentDocument {
 
   public void setMaterializedPermissions(CedarNodeMaterializedPermissions permissions) {
     List<String> users = new ArrayList<>();
+    List<String> directUsers = new ArrayList<>();
     List<String> groups = new ArrayList<>();
-    for (String userId : permissions.getUserRoles().keySet()) {
-      ResourceRole role = permissions.getUserRoles().get(userId);
-      users.add(CedarNodeMaterializedPermissions.getKey(userId, ResourceRole.VIEWER));
-      if (role.includes(ResourceRole.EDITOR)) {
-        users.add(CedarNodeMaterializedPermissions.getKey(userId, ResourceRole.EDITOR));
-      }
-      if (role.includes(ResourceRole.MANAGER)) {
-        users.add(CedarNodeMaterializedPermissions.getKey(userId, ResourceRole.MANAGER));
-      }
+    for (Map.Entry<String, ResourceRole> entry : permissions.getUserRoles().entrySet()) {
+      addRoleKeys(users, entry.getKey(), entry.getValue());
     }
-    for (String groupId : permissions.getGroupRoles().keySet()) {
-      ResourceRole role = permissions.getGroupRoles().get(groupId);
-      groups.add(CedarNodeMaterializedPermissions.getKey(groupId, ResourceRole.VIEWER));
-      if (role.includes(ResourceRole.EDITOR)) {
-        groups.add(CedarNodeMaterializedPermissions.getKey(groupId, ResourceRole.EDITOR));
-      }
-      if (role.includes(ResourceRole.MANAGER)) {
-        groups.add(CedarNodeMaterializedPermissions.getKey(groupId, ResourceRole.MANAGER));
-      }
+    for (Map.Entry<String, ResourceRole> entry : permissions.getDirectUserRoles().entrySet()) {
+      addRoleKeys(directUsers, entry.getKey(), entry.getValue());
+    }
+    for (Map.Entry<String, ResourceRole> entry : permissions.getGroupRoles().entrySet()) {
+      addRoleKeys(groups, entry.getKey(), entry.getValue());
     }
     this.users = users;
+    this.directUsers = directUsers;
     this.groups = groups;
     this.setComputedEverybodyPermission(permissions.getEverybodyPermission());
+  }
+
+  private static void addRoleKeys(List<String> target, String principalId, ResourceRole role) {
+    target.add(CedarNodeMaterializedPermissions.getKey(principalId, ResourceRole.VIEWER));
+    if (role.includes(ResourceRole.EDITOR)) {
+      target.add(CedarNodeMaterializedPermissions.getKey(principalId, ResourceRole.EDITOR));
+    }
+    if (role.includes(ResourceRole.MANAGER)) {
+      target.add(CedarNodeMaterializedPermissions.getKey(principalId, ResourceRole.MANAGER));
+    }
+  }
+
+  public List<String> getDirectUsers() {
+    return directUsers;
+  }
+
+  public void setDirectUsers(List<String> directUsers) {
+    this.directUsers = directUsers;
   }
 
   public List<String> getGroups() {

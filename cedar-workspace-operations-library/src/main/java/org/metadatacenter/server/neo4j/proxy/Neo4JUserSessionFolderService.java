@@ -370,10 +370,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   }
 
   @Override
-  public VersionedResource<FolderServerArtifact> moveResource(CedarArtifactId sourceArtifactId,
-                                                               CedarFolderId targetFolderId,
-                                                               RevisionPrecondition precondition) {
-    return proxies.artifact().moveArtifact(sourceArtifactId, targetFolderId, precondition);
+  public @Nullable VersionedResource<FolderServerArtifact> moveResource(CedarArtifactId sourceArtifactId,
+                                                                        CedarFolderId targetFolderId,
+                                                                        RevisionPrecondition precondition,
+                                                                        GraphWrite alongside) {
+    return proxies.artifact().moveArtifact(sourceArtifactId, targetFolderId, precondition, alongside);
   }
 
   @Override
@@ -383,9 +384,10 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
 
   @Override
   public @Nullable VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
-                                                           CedarFolderId targetFolderId,
-                                                           RevisionPrecondition precondition) {
-    return proxies.folder().moveFolder(sourceFolderId, targetFolderId, precondition);
+                                                                    CedarFolderId targetFolderId,
+                                                                    RevisionPrecondition precondition,
+                                                                    GraphWrite alongside) {
+    return proxies.folder().moveFolder(sourceFolderId, targetFolderId, precondition, alongside);
   }
 
   @Override
@@ -418,6 +420,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   @Override
   public Map<String, String> findParentFolderIds(Collection<CedarFilesystemResourceId> resourceIds) {
     return proxies.filesystemResource().findParentFolderIds(resourceIds);
+  }
+
+  @Override
+  public Map<String, List<String>> findAncestorFolderIds(Collection<CedarFilesystemResourceId> resourceIds) {
+    return proxies.filesystemResource().findAncestorFolderIds(resourceIds);
   }
 
   @Override
@@ -483,6 +490,11 @@ public class Neo4JUserSessionFolderService extends AbstractNeo4JUserSession impl
   @Override
   public List<String> ownedElsewhereIds() {
     return proxies.resource().ownedElsewhereIds(cu.getResourceId());
+  }
+
+  @Override
+  public List<String> ownedElsewhereRootIds() {
+    return proxies.resource().ownedElsewhereRootIds(cu.getResourceId());
   }
 
   @Override

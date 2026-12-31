@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class PagedSortedQuery extends PagedQuery {
 
@@ -63,6 +64,14 @@ public class PagedSortedQuery extends PagedQuery {
     return sb.toString();
   }
 
+  protected boolean isAllowedSortField(String field) {
+    return QuerySortOptions.isKnownField(field);
+  }
+
+  protected Set<String> allowedSortFieldNames() {
+    return QuerySortOptions.getKnownFieldNames();
+  }
+
   protected void validateSorting() throws CedarException {
     String sortString = sortInput.orElseGet(() -> QuerySortOptions.getDefaultSortField().getName());
 
@@ -76,12 +85,13 @@ public class PagedSortedQuery extends PagedQuery {
       if (s != null && s.startsWith("-")) {
         test = s.substring(1);
       }
-      if (!QuerySortOptions.isKnownField(test)) {
+      if (!isAllowedSortField(test)) {
+        Set<String> allowed = allowedSortFieldNames();
         throw new CedarAssertionException("You passed an illegal sort type:'" + s + "'. The allowed values are:" +
-            QuerySortOptions.getKnownFieldNames())
+            allowed)
             .badRequest()
             .parameter("sort", s)
-            .parameter("allowedSort", QuerySortOptions.getKnownFieldNames());
+            .parameter("allowedSort", allowed);
       }
     }
   }

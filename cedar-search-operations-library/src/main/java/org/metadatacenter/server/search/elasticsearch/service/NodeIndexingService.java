@@ -13,6 +13,7 @@ import org.metadatacenter.model.ResourceVersion;
 import org.metadatacenter.model.folderserver.basic.FileSystemResource;
 import org.metadatacenter.model.folderserver.basic.FolderServerArtifact;
 import org.metadatacenter.model.folderserver.basic.FolderServerSchemaArtifact;
+import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.search.IndexingDocumentDocument;
@@ -164,27 +165,92 @@ public class NodeIndexingService extends AbstractIndexingService {
     // do, in a document every user searches.
     node.setPathInfo(PathInfoBuilder.getResourcePath(folderSession, node));
     return createIndexDocument(node, permissions, categories, requestContext, isIndexRegenerationTask,
-        FolderServerNodeInfo.fromNode(node));
+        FolderServerNodeInfo.fromNode(node), GraphPlacement.fromPath(node.getPathInfo()));
   }
 
-  /** Rebuild workers use the parent identifier already read with their bounded graph-fact batch. */
+  /**
+   * A document for a resource whose parent is the only folder above it and is not open. A rebuild reads the whole
+   * placement and uses {@link #createIndexDocumentWithPlacement} instead.
+   */
   public IndexingDocumentDocument createIndexDocumentWithParent(FileSystemResource node,
       CedarNodeMaterializedPermissions permissions, @Nullable CedarNodeMaterializedCategories categories,
       CedarRequestContext requestContext, @Nullable String parentId) throws CedarProcessingException {
+    return createIndexDocumentWithPlacement(node, permissions, categories, requestContext,
+        GraphPlacement.directlyUnder(parentId));
+  }
+
+  /**
+   * Where a resource sits in the folder tree, as a rebuild reads it for a whole batch at once rather than walking
+   * each resource's path.
+   *
+   * @param parentFolderId     the folder directly above the resource, or null for one with no root-connected parent
+   * @param ancestorFolderIds  every folder above the resource from the root down, and never the resource itself
+   * @param openThroughAFolder whether a folder above the resource is open
+   */
+  public record GraphPlacement(@Nullable String parentFolderId, List<String> ancestorFolderIds,
+                               boolean openThroughAFolder) {
+    public GraphPlacement {
+      ancestorFolderIds = List.copyOf(ancestorFolderIds);
+    }
+
+    /**
+     * A resource whose parent is the only folder above it, none of them open. For a caller that knows only the
+     * parent: the folders above that parent, and their openness, are not recorded.
+     */
+    public static GraphPlacement directlyUnder(@Nullable String parentFolderId) {
+      return new GraphPlacement(parentFolderId, parentFolderId == null ? List.of() : List.of(parentFolderId), false);
+    }
+
+    /** Read from a resource's path, which runs from the root down to the resource itself. */
+    static GraphPlacement fromPath(@Nullable List<FolderServerResourceExtract> path) {
+      if (path == null || path.isEmpty()) {
+        return new GraphPlacement(null, List.of(), false);
+      }
+      List<String> ancestors = new ArrayList<>();
+      boolean open = false;
+      for (FolderServerResourceExtract above : path.subList(0, path.size() - 1)) {
+        if (above.getType() == CedarResourceType.FOLDER && above.getId() != null) {
+          ancestors.add(above.getId());
+          open |= Boolean.TRUE.equals(above.getIsOpen());
+        }
+      }
+      return new GraphPlacement(ancestors.isEmpty() ? null : ancestors.getLast(), ancestors, open);
+    }
+  }
+
+  /** Rebuild workers use the placement already read with their bounded graph-fact batch. */
+  public IndexingDocumentDocument createIndexDocumentWithPlacement(FileSystemResource node,
+      CedarNodeMaterializedPermissions permissions, @Nullable CedarNodeMaterializedCategories categories,
+      CedarRequestContext requestContext, GraphPlacement placement) throws CedarProcessingException {
     var info = FolderServerNodeInfo.fromNode(node);
-    info.setParentFolderId(parentId);
-    return createIndexDocument(node, permissions, categories, requestContext, true, info);
+    info.setParentFolderId(placement.parentFolderId());
+    return createIndexDocument(node, permissions, categories, requestContext, true, info, placement);
+  }
+
+  /**
+   * Sets what search filters on beside the resource's info: its version as a sortable key, the folders above it,
+   * and whether OpenView serves it, by its own flag or through an open folder above it. A permission projection
+   * sets the same, since a move or a folder's change of openness changes the last two.
+   */
+  static void setGraphDerivedFields(IndexingDocumentDocument document, FolderServerNodeInfo info,
+                                    GraphPlacement placement) {
+    ResourceVersion version = info.getVersion();
+    document.setVersionKey(version == null ? null : version.sortableKey());
+    document.setAncestorFolderIds(placement.ancestorFolderIds());
+    document.setIsOpenEffective(info.getIsOpen() || placement.openThroughAFolder());
   }
 
   private IndexingDocumentDocument createIndexDocument(FileSystemResource node,
       CedarNodeMaterializedPermissions permissions, @Nullable CedarNodeMaterializedCategories categories,
-      CedarRequestContext requestContext, boolean isIndexRegenerationTask, FolderServerNodeInfo info)
+      CedarRequestContext requestContext, boolean isIndexRegenerationTask, FolderServerNodeInfo info,
+      GraphPlacement placement)
       throws CedarProcessingException {
     IndexingDocumentDocument ir = new IndexingDocumentDocument(node.getId());
     ir.setInfo(info);
     ir.setMaterializedPermissions(permissions);
     ir.setMaterializedCategories(categories);
     ir.setSummaryText(getSummaryText(node));
+    setGraphDerivedFields(ir, info, placement);
     if (node.getType() == CedarResourceType.INSTANCE) {
       var content = instanceContentExtractor.generateInstanceContent(node, requestContext, isIndexRegenerationTask);
       ir.setInfoFields(content.infoFields());
@@ -312,10 +378,12 @@ public class NodeIndexingService extends AbstractIndexingService {
     FolderServiceSession folderSession = CedarDataServices.getInstance().getFolderServiceSession(requestContext);
     resource.setPathInfo(PathInfoBuilder.getResourcePath(folderSession, resource));
     IndexingDocumentDocument projection = new IndexingDocumentDocument(resource.getId());
-    projection.setInfo(FolderServerNodeInfo.fromNode(resource));
+    FolderServerNodeInfo info = FolderServerNodeInfo.fromNode(resource);
+    projection.setInfo(info);
     projection.setSummaryText(getSummaryText(resource));
     projection.setMaterializedPermissions(permissions);
     projection.setMaterializedCategories(categories);
+    setGraphDerivedFields(projection, info, GraphPlacement.fromPath(resource.getPathInfo()));
     ObjectNode patch = permissionProjectionFields(projection);
 
     indexWorker.removeLegacyFromIndex(resource.getResourceId());
@@ -373,11 +441,19 @@ public class NodeIndexingService extends AbstractIndexingService {
     return changed;
   }
 
+  /**
+   * The fields a permission projection replaces: the graph facts. The content read from the artifact server —
+   * {@code infoFields}, {@code possibleValues}, {@code booleanTemplate}, {@code booleanAnswers} — sits outside these
+   * keys, so {@link ElasticsearchIndexingWorker#PERMISSION_PROJECTION_SCRIPT} leaves it as it is.
+   */
+  static final List<String> PERMISSION_PROJECTION_FIELDS = List.of("cid", "info", "summaryText", "users",
+      "directUsers", "groups", "computedEverybodyPermission", "categories", "versionKey", "ancestorFolderIds",
+      "isOpenEffective");
+
   static ObjectNode permissionProjectionFields(IndexingDocumentDocument projection) {
     ObjectNode serialized = JsonMapper.STRICT_MAPPER.valueToTree(projection);
     ObjectNode patch = JsonMapper.STRICT_MAPPER.createObjectNode();
-    for (String field : List.of("cid", "info", "summaryText", "users", "groups",
-        "computedEverybodyPermission", "categories")) {
+    for (String field : PERMISSION_PROJECTION_FIELDS) {
       // Explicit nulls clear old values even if the mapper omits a null property.
       patch.set(field, serialized.get(field));
     }

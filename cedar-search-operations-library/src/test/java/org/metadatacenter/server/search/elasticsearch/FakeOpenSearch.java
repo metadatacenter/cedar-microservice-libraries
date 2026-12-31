@@ -209,6 +209,7 @@ public final class FakeOpenSearch implements AutoCloseable {
     String operation = parts.get(1);
     return switch (operation) {
       case "_refresh" -> new Response(200, JSON.createObjectNode().set("_shards", shards()));
+      case "_mapping" -> putMapping(first, body);
       case "_count" -> count(first, body);
       case "_search" -> parts.size() > 2 && parts.get(2).equals("point_in_time")
           ? createPointInTime(first) : search(first, body, query);
@@ -231,6 +232,38 @@ public final class FakeOpenSearch implements AutoCloseable {
     indices.put(name, new Index(name, request.path("settings"), request.path("mappings")));
     return new Response(200, JSON.createObjectNode().put("acknowledged", acknowledge)
         .put("shards_acknowledged", acknowledge).put("index", name));
+  }
+
+  private Response putMapping(String target, String body) throws IOException {
+    List<Index> found = resolve(target);
+    if (found.isEmpty()) {
+      return error(404, "index_not_found_exception", "no such index [" + target + "]");
+    }
+    JsonNode incoming = body.isBlank() ? JSON.createObjectNode() : JSON.readTree(body);
+    JsonNode incomingProps = incoming.path("properties");
+    if (incomingProps.isObject()) {
+      for (Index index : found) {
+        if (index.mappings instanceof ObjectNode mappingsObj) {
+          ObjectNode props = mappingsObj.has("properties") && mappingsObj.get("properties").isObject()
+              ? (ObjectNode) mappingsObj.get("properties")
+              : mappingsObj.putObject("properties");
+          mergeObjectNodes(props, (ObjectNode) incomingProps);
+        }
+      }
+    }
+    return acknowledged();
+  }
+
+  private static void mergeObjectNodes(ObjectNode target, ObjectNode source) {
+    source.fields().forEachRemaining(entry -> {
+      String key = entry.getKey();
+      JsonNode value = entry.getValue();
+      if (value.isObject() && target.has(key) && target.get(key).isObject()) {
+        mergeObjectNodes((ObjectNode) target.get(key), (ObjectNode) value);
+      } else {
+        target.set(key, value.deepCopy());
+      }
+    });
   }
 
   private Response deleteIndex(String target) {
@@ -704,8 +737,8 @@ public final class FakeOpenSearch implements AutoCloseable {
   }
 
   /**
-   * The source a hit returns when a search names the fields it wants. Only top-level field names are
-   * understood, which is all the worker asks for, and anything else is refused rather than guessed at.
+   * The source a hit returns when a search names the fields it wants. Supports top-level and dotted
+   * object paths (such as {@code possibleValues.termSources}), refusing wildcards rather than guessing.
    */
   private static ObjectNode included(JsonNode source, ObjectNode document) {
     if (!asArray(source.path("excludes")).isEmpty()) {
@@ -714,11 +747,27 @@ public final class FakeOpenSearch implements AutoCloseable {
     ObjectNode kept = JSON.createObjectNode();
     for (JsonNode field : asArray(source.path("includes"))) {
       String name = field.asText();
-      if (name.contains(".") || name.contains("*")) {
-        throw new UnsupportedOperationException("a _source include that is not a top-level field: " + name);
+      if (name.contains("*")) {
+        throw new UnsupportedOperationException("a _source include wildcard is not supported: " + name);
       }
-      if (document.has(name)) {
-        kept.set(name, document.get(name).deepCopy());
+      if (!name.contains(".")) {
+        if (document.has(name)) {
+          kept.set(name, document.get(name).deepCopy());
+        }
+      } else {
+        String[] segments = name.split("\\.");
+        JsonNode cursor = document;
+        for (String segment : segments) {
+          cursor = cursor != null && cursor.isObject() ? cursor.get(segment) : null;
+        }
+        if (cursor != null) {
+          ObjectNode target = kept;
+          for (int i = 0; i < segments.length - 1; i++) {
+            JsonNode existing = target.get(segments[i]);
+            target = existing instanceof ObjectNode obj ? obj : target.putObject(segments[i]);
+          }
+          target.set(segments[segments.length - 1], cursor.deepCopy());
+        }
       }
     }
     return kept;

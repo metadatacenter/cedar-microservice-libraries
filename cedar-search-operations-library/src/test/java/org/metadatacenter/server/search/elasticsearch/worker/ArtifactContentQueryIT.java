@@ -135,7 +135,170 @@ class ArtifactContentQueryIT {
     indexSharing("public-write", "owner", List.of(key("owner")), "write");
     indexSharing("public-and-shared", "owner", List.of(key("owner"), key("reader")), "read");
     indexSharing("inaccessible", "third", List.of(key("third")), null);
+    seedV1FilterFixtures();
     client.indices().refresh(new RefreshRequest(INDEX), RequestOptions.DEFAULT);
+  }
+
+  private static void seedV1FilterFixtures() throws Exception {
+    // q_fields fixtures: distinct tokens in name, description, and identifier.
+    indexDoc("qf-name", Map.of(
+        "cid", "qf-name",
+        "summaryText", "qfprobe alpha",
+        "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "template", "schema:name", "qfprobe alpha",
+            "schema:description", "ordinary text", "schema:identifier", "ID-001", "ownedBy", "owner")));
+    indexDoc("qf-desc", Map.of(
+        "cid", "qf-desc",
+        "summaryText", "ordinary qfprobe alpha",
+        "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "template", "schema:name", "ordinary title",
+            "schema:description", "contains qfprobe alpha inside", "schema:identifier", "ID-002", "ownedBy", "owner")));
+    indexDoc("qf-id", Map.of(
+        "cid", "qf-id",
+        "summaryText", "ordinary",
+        "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "template", "schema:name", "ordinary title",
+            "schema:description", "ordinary desc", "schema:identifier", "urn:cadsr:2563278", "ownedBy", "owner")));
+    indexDoc("qf-id-url", Map.of(
+        "cid", "qf-id-url",
+        "summaryText", "ordinary",
+        "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "template", "schema:name", "FHIR Patient",
+            "schema:description", "ordinary", "schema:identifier", "https://hl7.org/fhir/StructureDefinition/Patient",
+            "ownedBy", "owner")));
+
+    // Version range + sort=version + publication_status fixtures (including folder and instance without versionKey/bibo:status).
+    indexVersioned("ver-0-9-9", "template", "0.9.9", "0000000000.0000000009.0000000009", "bibo:draft", true);
+    indexVersioned("ver-1-0-0", "template", "1.0.0", "0000000001.0000000000.0000000000", "bibo:published", false);
+    indexVersioned("ver-1-2-0", "template", "1.2.0", "0000000001.0000000002.0000000000", "bibo:published", false);
+    indexVersioned("ver-1-10-0", "template", "1.10.0", "0000000001.0000000010.0000000000", "bibo:published", true);
+    indexVersioned("ver-2-0-0", "template", "2.0.0", "0000000002.0000000000.0000000000", "bibo:draft", true);
+    indexDoc("ver-folder", Map.of(
+        "cid", "ver-folder", "summaryText", "verprobe folder", "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "folder", "schema:name", "verprobe folder", "ownedBy", "owner")));
+    indexDoc("ver-instance", Map.of(
+        "cid", "ver-instance", "summaryText", "verprobe instance", "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "instance", "schema:name", "verprobe instance", "ownedBy", "owner")));
+
+    // People, created date, categories, folder_id, is_open fixtures.
+    indexDoc("meta-1", Map.of(
+        "cid", "meta-1", "summaryText", "metaprobe one", "users", List.of(key("owner"), key("reader")),
+        "categories", List.of("cat-a", "cat-b"),
+        "ancestorFolderIds", List.of("folder-root", "folder-sub"),
+        "isOpenEffective", true,
+        "info", Map.of("resourceType", "template", "schema:name", "metaprobe one",
+            "ownedBy", "owner", "pav:createdBy", "creator-a",
+            "pav:createdOn", "2026-01-10T00:00:00Z", "pav:lastUpdatedOn", "2026-02-10T00:00:00Z")));
+    indexDoc("meta-2", Map.of(
+        "cid", "meta-2", "summaryText", "metaprobe two", "users", List.of(key("owner")),
+        "categories", List.of("cat-a"),
+        "ancestorFolderIds", List.of("folder-root", "folder-private"),
+        "isOpenEffective", false,
+        "info", Map.of("resourceType", "template", "schema:name", "metaprobe two",
+            "ownedBy", "other-owner", "pav:createdBy", "creator-b",
+            "pav:createdOn", "2026-03-10T00:00:00Z", "pav:lastUpdatedOn", "2026-04-10T00:00:00Z")));
+
+    // Terminology filters (termSources, sourceSystems, ruleKinds, answersExpanded) fixtures.
+    indexDoc("term-ncit-whole", Map.of(
+        "cid", "term-ncit-whole", "summaryText", "termprobe whole", "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "value-constraint", "schema:name", "termprobe whole", "ownedBy", "owner"),
+        "possibleValues", Map.of(
+            "valueCount", 50000, "termSources", List.of("NCIT"),
+            "sourceSystems", List.of("bioportal"), "ruleKinds", List.of("ontology"),
+            "answersExpanded", false)));
+    indexDoc("term-hp-enum", Map.of(
+        "cid", "term-hp-enum", "summaryText", "termprobe enum", "users", List.of(key("owner")),
+        "info", Map.of("resourceType", "value-constraint", "schema:name", "termprobe enum", "ownedBy", "owner"),
+        "possibleValues", Map.of(
+            "valueLabels", List.of("Fever", "Cough"), "valueCount", 2,
+            "termSources", List.of("HP", "LOINC"),
+            "sourceSystems", List.of("fhir"), "ruleKinds", List.of("enumerated"),
+            "answersExpanded", true)));
+
+    // is_based_on + q + categories + multi-pair booleanAnswers fixtures.
+    String tpl = "https://repo.example/templates/t-combo";
+    indexDoc("inst-1", Map.of(
+        "cid", "inst-1", "summaryText", "comboprobe colorectal", "users", List.of(key("owner")),
+        "categories", List.of("cat-a"),
+        "ancestorFolderIds", List.of("folder-sub"),
+        "isOpenEffective", true,
+        "booleanTemplate", tpl,
+        "booleanAnswers", List.of(
+            Map.of("path", "/frozen", "values", List.of(true)),
+            Map.of("path", "/consented", "values", List.of(false))),
+        "infoFields", List.of(field("disease", "disease", "CRC")),
+        "info", Map.of("resourceType", "instance", "schema:name", "inst-1", "schema:isBasedOn", tpl, "ownedBy", "owner")));
+    indexDoc("inst-2", Map.of(
+        "cid", "inst-2", "summaryText", "comboprobe colorectal", "users", List.of(key("owner")),
+        "categories", List.of("cat-a"),
+        "ancestorFolderIds", List.of("folder-sub"),
+        "isOpenEffective", false,
+        "booleanTemplate", tpl,
+        "booleanAnswers", List.of(
+            Map.of("path", "/frozen", "values", List.of(true)),
+            Map.of("path", "/consented", "values", List.of(true))),
+        "infoFields", List.of(field("disease", "disease", "CRC")),
+        "info", Map.of("resourceType", "instance", "schema:name", "inst-2", "schema:isBasedOn", tpl, "ownedBy", "owner")));
+    indexDoc("inst-other-tpl", Map.of(
+        "cid", "inst-other-tpl", "summaryText", "comboprobe colorectal", "users", List.of(key("owner")),
+        "categories", List.of("cat-a"),
+        "infoFields", List.of(field("disease", "disease", "CRC")),
+        "info", Map.of("resourceType", "instance", "schema:name", "inst-other-tpl",
+            "schema:isBasedOn", "https://repo.example/templates/t-other", "ownedBy", "owner")));
+
+    // Direct sharing-root vs descendant search fixtures (folder directly shared, child inherits only).
+    indexDoc("direct-pub-folder", Map.of(
+        "cid", "direct-pub-folder", "summaryText", "directshareprobe public folder",
+        "users", List.of(key("owner")),
+        "directUsers", List.of(),
+        "computedEverybodyPermission", "read",
+        "info", Map.of("resourceType", "folder", "schema:name", "directshareprobe public folder",
+            "ownedBy", "owner", "everybodyPermission", "read", "isUserHome", false)));
+    indexDoc("direct-pub-child", Map.of(
+        "cid", "direct-pub-child", "summaryText", "directshareprobe public descendant",
+        "users", List.of(key("owner")),
+        "directUsers", List.of(),
+        "computedEverybodyPermission", "read",
+        "categories", List.of("cat-direct-share"),
+        "ancestorFolderIds", List.of("direct-pub-folder"),
+        "possibleValues", Map.of("termSources", List.of("DIRECTPUB"), "answersExpanded", true),
+        "info", Map.of("resourceType", "value-constraint", "schema:name", "directshareprobe public descendant",
+            "ownedBy", "owner", "datatype", "xsd:string", "isUserHome", false)));
+    indexDoc("direct-pub-home", Map.of(
+        "cid", "direct-pub-home", "summaryText", "directshareprobe user home",
+        "users", List.of(key("owner")),
+        "directUsers", List.of(key("reader")),
+        "computedEverybodyPermission", "read",
+        "info", Map.of("resourceType", "folder", "schema:name", "directshareprobe user home",
+            "ownedBy", "owner", "everybodyPermission", "read", "isUserHome", true)));
+    indexDoc("direct-me-folder", Map.of(
+        "cid", "direct-me-folder", "summaryText", "directshareprobe me folder",
+        "users", List.of(key("owner"), key("reader")),
+        "directUsers", List.of(key("reader")),
+        "info", Map.of("resourceType", "folder", "schema:name", "directshareprobe me folder",
+            "ownedBy", "owner", "isUserHome", false)));
+    indexDoc("direct-me-child", Map.of(
+        "cid", "direct-me-child", "summaryText", "directshareprobe me descendant",
+        "users", List.of(key("owner"), key("reader")),
+        "directUsers", List.of(),
+        "categories", List.of("cat-direct-share"),
+        "ancestorFolderIds", List.of("direct-me-folder"),
+        "possibleValues", Map.of("termSources", List.of("DIRECTME"), "answersExpanded", true),
+        "info", Map.of("resourceType", "value-constraint", "schema:name", "directshareprobe me descendant",
+            "ownedBy", "owner", "datatype", "xsd:string", "isUserHome", false)));
+  }
+
+  private static void indexDoc(String id, Map<String, Object> source) throws Exception {
+    client.index(new IndexRequest(INDEX).id(id).source(source), RequestOptions.DEFAULT);
+  }
+
+  private static void indexVersioned(String id, String type, String version, String versionKey,
+                                     String status, boolean latest) throws Exception {
+    indexDoc(id, Map.of(
+        "cid", id, "summaryText", "verprobe " + version, "versionKey", versionKey,
+        "users", List.of(key("owner")),
+        "info", Map.of("resourceType", type, "schema:name", "verprobe " + version,
+            "pav:version", version, "bibo:status", status, "isLatestVersion", latest, "ownedBy", "owner")));
   }
 
   private static String encode(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
@@ -317,7 +480,8 @@ class ArtifactContentQueryIT {
   }
 
   static Stream<Arguments> sharingMatrix() {
-    return Stream.of(SearchSharingFilter.values()).flatMap(sharing -> Stream.of("owner", "reader")
+    return Stream.of(SearchSharingFilter.values())
+        .flatMap(sharing -> Stream.of("owner", "reader")
         .flatMap(user -> Stream.of("search", "search-deep", "continuation")
             .map(path -> Arguments.of(sharing, user, path))));
   }
@@ -353,6 +517,10 @@ class ArtifactContentQueryIT {
           ? Stream.concat(shared.stream(), Stream.of("public-and-shared")).collect(Collectors.toSet()) : Set.of();
       case ALL -> Stream.concat(shared.stream(), Stream.of("public-read", "public-write", "public-and-shared",
           user.equals("reader") ? "reader-owned" : "owner-private")).collect(Collectors.toSet());
+      case OWNED_BY_ME -> user.equals("reader")
+          ? Set.of("reader-owned")
+          : Stream.concat(shared.stream(),
+              Stream.of("owner-private", "public-read", "public-write", "public-and-shared")).collect(Collectors.toSet());
     };
     List<String> ids = new ArrayList<>();
     if (path.equals("continuation")) {
@@ -407,5 +575,179 @@ class ArtifactContentQueryIT {
       }
       assertEquals(List.of("tie-a", "tie-z"), ids);
     }
+  }
+
+  @Test
+  void qFieldsRestrictsPlainTermsWithoutAffectingIdentifierOrPrefixedSyntax() throws Exception {
+    assertEquals(Set.of("qf-name"), hitIds("qfprobe", SearchFilters.builder().qFields(Set.of(SearchQueryField.NAME)).build()));
+    assertEquals(Set.of("qf-desc"), hitIds("qfprobe", SearchFilters.builder().qFields(Set.of(SearchQueryField.DESCRIPTION)).build()));
+    assertEquals(Set.of("qf-name", "qf-desc"),
+        hitIds("qfprobe", SearchFilters.builder().qFields(Set.of(SearchQueryField.NAME, SearchQueryField.DESCRIPTION)).build()));
+    assertEquals(Set.of("qf-id"),
+        hitIds("\"urn:cadsr:2563278\"", SearchFilters.builder().qFields(Set.of(SearchQueryField.IDENTIFIER)).build()));
+    assertEquals(Set.of("qf-id"),
+        hitIds("2563278", SearchFilters.builder().qFields(Set.of(SearchQueryField.IDENTIFIER)).build()));
+    assertEquals(Set.of("qf-id-url"),
+        hitIds("https://hl7.org/fhir/StructureDefinition/Patient",
+            SearchFilters.builder().qFields(Set.of(SearchQueryField.IDENTIFIER)).build()));
+    // [pv] and field:value are not restricted by q_fields.
+    assertEquals(Set.of("term-hp-enum"),
+        hitIds("[pv]=Fever", SearchFilters.builder().qFields(Set.of(SearchQueryField.IDENTIFIER)).build()));
+    assertEquals(Set.of("inst-1", "inst-2", "inst-other-tpl"),
+        hitIds("disease:CRC", SearchFilters.builder().qFields(Set.of(SearchQueryField.IDENTIFIER)).build()));
+  }
+
+  @Test
+  void versionRangeVersionSortAndStrictPublicationStatusExcludeUnversionedArtifacts() throws Exception {
+    // min_version=1 & max_version=1 -> 1.0.0, 1.2.0, 1.10.0 (excludes 0.9.9, 2.0.0, folder, instance).
+    SearchFilters v1 = SearchFilters.builder().versionRange(VersionRangeFilter.parse("1", "1")).build();
+    assertEquals(Set.of("ver-1-0-0", "ver-1-2-0", "ver-1-10-0"), hitIds("verprobe", v1));
+
+    // version=latest & max_version=0 -> only 0.9.9.
+    SearchFilters preOne = SearchFilters.builder().versionRange(VersionRangeFilter.parse(null, "0")).build();
+    assertEquals(Set.of("ver-0-9-9"), worker.search(context("owner"), "verprobe", List.of(),
+        ResourceVersionFilter.LATEST, ResourcePublicationStatusFilter.ALL, List.of("version"), 20, 0, preOne)
+        .getHits().stream().map(SearchHit::getId).collect(Collectors.toSet()));
+
+    // sort=version orders semantically (1.2.0 before 1.10.0) with unversioned last; foldersFirst groups folders first.
+    List<String> asc = worker.search(context("owner"), "verprobe", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("version"), 20, 0, SearchFilters.NONE)
+        .getHits().stream().map(SearchHit::getId).toList();
+    assertEquals(List.of("ver-0-9-9", "ver-1-0-0", "ver-1-2-0", "ver-1-10-0", "ver-2-0-0", "ver-folder", "ver-instance"), asc);
+
+    List<String> foldersFirstDesc = worker.search(context("owner"), "verprobe", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("foldersFirst", "-version"), 20, 0, SearchFilters.NONE)
+        .getHits().stream().map(SearchHit::getId).toList();
+    assertEquals(List.of("ver-folder", "ver-2-0-0", "ver-1-10-0", "ver-1-2-0", "ver-1-0-0", "ver-0-9-9", "ver-instance"),
+        foldersFirstDesc);
+
+    // Locked Decision #2: publication_status=bibo:published / bibo:draft strictly excludes folders and instances.
+    Set<String> published = worker.search(context("owner"), "verprobe", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.PUBLISHED, List.of(), 20, 0, SearchFilters.NONE)
+        .getHits().stream().map(SearchHit::getId).collect(Collectors.toSet());
+    assertEquals(Set.of("ver-1-0-0", "ver-1-2-0", "ver-1-10-0"), published);
+
+    Set<String> draft = worker.search(context("owner"), "verprobe", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.DRAFT, List.of(), 20, 0, SearchFilters.NONE)
+        .getHits().stream().map(SearchHit::getId).collect(Collectors.toSet());
+    assertEquals(Set.of("ver-0-9-9", "ver-2-0-0"), draft);
+  }
+
+  @Test
+  void peopleCreatedDateCategoriesFolderAndIsOpenFiltersWorkAndRespectPermissions() throws Exception {
+    assertEquals(Set.of("meta-1"), hitIds("metaprobe", SearchFilters.builder().ownedBy(List.of("owner")).build()));
+    assertEquals(Set.of("meta-1", "meta-2"),
+        hitIds("metaprobe", SearchFilters.builder().ownedBy(List.of("owner", "other-owner")).build()));
+    assertEquals(Set.of("meta-2"), hitIds("metaprobe", SearchFilters.builder().createdBy(List.of("creator-b")).build()));
+
+    long feb1 = java.time.Instant.parse("2026-02-01T00:00:00Z").toEpochMilli();
+    assertEquals(Set.of("meta-1"), hitIds("metaprobe", SearchFilters.builder().created(new ModifiedDateRange(null, feb1)).build()));
+    assertEquals(Set.of("meta-2"), hitIds("metaprobe", SearchFilters.builder().created(new ModifiedDateRange(feb1, null)).build()));
+
+    assertEquals(Set.of("meta-1", "meta-2"), hitIds("metaprobe", SearchFilters.builder()
+        .categoryIds(List.of("cat-a", "cat-b")).categoryMatch(CategoryMatch.ANY).build()));
+    assertEquals(Set.of("meta-1"), hitIds("metaprobe", SearchFilters.builder()
+        .categoryIds(List.of("cat-a", "cat-b")).categoryMatch(CategoryMatch.ALL).build()));
+
+    assertEquals(Set.of("meta-1"), hitIds("metaprobe", SearchFilters.builder().folderId("folder-sub").build()));
+    // Reader cannot read meta-2 inside folder-private -> 0 hits without leaking folder existence.
+    assertEquals(Set.of(), worker.search(context("reader"), "metaprobe", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of(), 20, 0,
+        SearchFilters.builder().folderId("folder-private").build())
+        .getHits().stream().map(SearchHit::getId).collect(Collectors.toSet()));
+
+    assertEquals(Set.of("meta-1"), hitIds("metaprobe", SearchFilters.builder().isOpen(true).build()));
+    assertEquals(Set.of("meta-2"), hitIds("metaprobe", SearchFilters.builder().isOpen(false).build()));
+  }
+
+  @Test
+  void terminologyFiltersMatchCaseInsensitivelyAndProjectLightweightMetadata() throws Exception {
+    SearchResponseResult whole = worker.search(context("owner"), null, List.of("value-constraint"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of(), 20, 0,
+        SearchFilters.builder().termSources(List.of("ncit")).sourceSystems(List.of("BioPortal"))
+            .ruleKinds(List.of("ontology")).build());
+    assertEquals(List.of("term-ncit-whole"), whole.getHits().stream().map(SearchHit::getId).toList());
+    SearchHit hit = whole.getHits().get(0);
+    assertEquals(50000L, ((Number) hit.field("possibleValues.valueCount").getValue()).longValue());
+    @SuppressWarnings("unchecked")
+    Map<String, Object> pv = (Map<String, Object>) hit.getSourceAsMap().get("possibleValues");
+    assertEquals(Set.of("termSources", "answersExpanded"), pv.keySet());
+    assertEquals(List.of("NCIT"), pv.get("termSources"));
+    assertEquals(Boolean.FALSE, pv.get("answersExpanded"));
+
+    assertEquals(Set.of("term-hp-enum"), hitIds(null, SearchFilters.builder()
+        .termSources(List.of("LOINC")).sourceSystems(List.of("fhir")).ruleKinds(List.of("enumerated")).build()));
+  }
+
+  @Test
+  void isBasedOnComposesWithQueryCategoriesFolderIsOpenAndMultipleBooleanAnswers() throws Exception {
+    String tpl = "https://repo.example/templates/t-combo";
+    assertEquals(Set.of("inst-1", "inst-2"), hitIds("disease:CRC", SearchFilters.builder()
+        .isBasedOn(tpl).categoryId("cat-a").folderId("folder-sub").build()));
+    assertEquals(Set.of("inst-1"), hitIds("disease:CRC", SearchFilters.builder()
+        .isBasedOn(tpl).categoryId("cat-a").isOpen(true).build()));
+    assertEquals(Set.of("inst-1"), hitIds("disease:CRC", SearchFilters.builder()
+        .isBasedOn(tpl)
+        .booleanAnswers(List.of(
+            new BooleanAnswerFilter(tpl, "/frozen", "true"),
+            new BooleanAnswerFilter(tpl, "/consented", "false")))
+        .build()));
+    assertEquals(Set.of("inst-2"), hitIds(null, SearchFilters.builder()
+        .isBasedOn(tpl)
+        .booleanAnswers(List.of(
+            new BooleanAnswerFilter(tpl, "/frozen", "true"),
+            new BooleanAnswerFilter(tpl, "/consented", "true")))
+        .build()));
+  }
+
+  @Test
+  void directSharingOnlyReturnsOnlyDirectRootsWhileSearchAndFiltersFindDescendants() throws Exception {
+    // Plain shared-with-everybody browse returns only direct roots (excludes inherited child and user home).
+    Set<String> directPub = worker.search(context("reader"), null, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 100, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_EVERYBODY).directSharingOnly(true).build())
+        .getHits().stream().map(SearchHit::getId).filter(id -> id.startsWith("direct-")).collect(Collectors.toSet());
+    assertEquals(Set.of("direct-pub-folder"), directPub);
+
+    // Searching or filtering inside shared-with-everybody finds descendants via computedEverybodyPermission.
+    Set<String> searchedPub = worker.search(context("reader"), "directshareprobe", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 100, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_EVERYBODY).directSharingOnly(false).build())
+        .getHits().stream().map(SearchHit::getId).filter(id -> id.startsWith("direct-")).collect(Collectors.toSet());
+    assertEquals(Set.of("direct-pub-folder", "direct-pub-child", "direct-pub-home"), searchedPub);
+
+    Set<String> filteredPub = worker.search(context("reader"), null, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 100, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_EVERYBODY).directSharingOnly(false)
+            .categoryId("cat-direct-share").termSources(List.of("DIRECTPUB")).datatypes(List.of("xsd:string")).build())
+        .getHits().stream().map(SearchHit::getId).collect(Collectors.toSet());
+    assertEquals(Set.of("direct-pub-child"), filteredPub);
+
+    // Plain shared-with-me browse returns only direct roots (excludes inherited child and user home).
+    Set<String> directMe = worker.search(context("reader"), null, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 100, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_ME).directSharingOnly(true).build())
+        .getHits().stream().map(SearchHit::getId).filter(id -> id.startsWith("direct-")).collect(Collectors.toSet());
+    assertEquals(Set.of("direct-me-folder"), directMe);
+
+    // Searching or filtering inside shared-with-me finds descendants via materialized users.
+    Set<String> searchedMe = worker.search(context("reader"), "directshareprobe", List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 100, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_ME).directSharingOnly(false).build())
+        .getHits().stream().map(SearchHit::getId).filter(id -> id.startsWith("direct-")).collect(Collectors.toSet());
+    assertEquals(Set.of("direct-me-folder", "direct-me-child"), searchedMe);
+
+    Set<String> filteredMe = worker.search(context("reader"), null, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of("name"), 100, 0,
+        SearchFilters.builder().sharing(SearchSharingFilter.SHARED_WITH_ME).directSharingOnly(false)
+            .categoryId("cat-direct-share").termSources(List.of("DIRECTME")).datatypes(List.of("xsd:string")).build())
+        .getHits().stream().map(SearchHit::getId).collect(Collectors.toSet());
+    assertEquals(Set.of("direct-me-child"), filteredMe);
+  }
+
+  private static Set<String> hitIds(String query, SearchFilters filters) throws Exception {
+    return worker.search(context("owner"), query, List.of(), ResourceVersionFilter.ALL,
+        ResourcePublicationStatusFilter.ALL, List.of(), 50, 0, filters)
+        .getHits().stream().map(SearchHit::getId).collect(Collectors.toSet());
   }
 }

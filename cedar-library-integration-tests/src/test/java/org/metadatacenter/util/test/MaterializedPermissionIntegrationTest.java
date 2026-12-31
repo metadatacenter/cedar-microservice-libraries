@@ -120,6 +120,8 @@ public class MaterializedPermissionIntegrationTest {
     Assertions.assertEquals(ResourceRole.MANAGER, permissions.getUserRoles().get(user1.getId()));
     Assertions.assertNull(permissions.getUserRoles().get(user2.getId()),
         "user 2 holds no grant on this artifact and must not appear in its materialized permissions");
+    Assertions.assertEquals(Map.of(), permissions.getDirectUserRoles(),
+        "an unshared artifact has no direct non-owner grants");
   }
 
   /**
@@ -128,15 +130,20 @@ public class MaterializedPermissionIntegrationTest {
    */
   @Test
   public void aDirectViewerGrantIsMaterialized() {
-    Assertions.assertEquals(ResourceRole.VIEWER, roleOfUser2(sharedViewer),
+    CedarNodeMaterializedPermissions permissions = materialized(sharedViewer);
+    Assertions.assertEquals(ResourceRole.VIEWER, permissions.getUserRoles().get(user2.getId()),
         "a grantee who is not also an owner must still reach the materialized list");
+    Assertions.assertEquals(Map.of(user2.getId(), ResourceRole.VIEWER), permissions.getDirectUserRoles(),
+        "direct user grants exclude the owner and record the grantee");
   }
 
   /** A direct editor grant appears as EDITOR rather than being flattened to viewer. */
   @Test
   public void aDirectEditorGrantKeepsItsRole() {
-    Assertions.assertEquals(ResourceRole.EDITOR, roleOfUser2(sharedEditor),
+    CedarNodeMaterializedPermissions permissions = materialized(sharedEditor);
+    Assertions.assertEquals(ResourceRole.EDITOR, permissions.getUserRoles().get(user2.getId()),
         "the role is the strongest granted, and editor is stronger than viewer");
+    Assertions.assertEquals(Map.of(user2.getId(), ResourceRole.EDITOR), permissions.getDirectUserRoles());
   }
 
   /**
@@ -145,8 +152,14 @@ public class MaterializedPermissionIntegrationTest {
    */
   @Test
   public void aGrantOnAFolderReachesTheArtifactsInside() {
-    Assertions.assertEquals(ResourceRole.VIEWER, roleOfUser2(inheritsFromFolder),
+    CedarNodeMaterializedPermissions folderPerms = materialized(sharedFolder);
+    CedarNodeMaterializedPermissions childPerms = materialized(inheritsFromFolder);
+    Assertions.assertEquals(Map.of(user2.getId(), ResourceRole.VIEWER), folderPerms.getDirectUserRoles(),
+        "the folder carries the direct grant");
+    Assertions.assertEquals(ResourceRole.VIEWER, childPerms.getUserRoles().get(user2.getId()),
         "the artifact carries no grant of its own; its viewer comes from the folder above it");
+    Assertions.assertEquals(Map.of(), childPerms.getDirectUserRoles(),
+        "an artifact that only inherits from an ancestor folder has no direct grants");
   }
 
   /** The owner is still a manager on an inherited artifact, alongside the inherited viewer. */
@@ -179,11 +192,32 @@ public class MaterializedPermissionIntegrationTest {
       CedarNodeMaterializedPermissions permissions = materialized(given);
       Assertions.assertEquals(NodeSharePermission.READ, permissions.getEverybodyPermission());
       Assertions.assertEquals(ResourceRole.VIEWER, permissions.getUserRoles().get(user2.getId()));
+      Assertions.assertEquals(Map.of(user2.getId(), ResourceRole.VIEWER), permissions.getDirectUserRoles());
       Assertions.assertEquals(ResourceRole.MANAGER, permissions.getUserRoles().get(user1.getId()));
       Assertions.assertEquals(java.util.Map.of(), permissions.getGroupRoles(), "Everybody's own role is not recorded");
     }
-    Assertions.assertNull(materialized(publicFolder).getUserRoles().get(user2.getId()),
+    CedarNodeMaterializedPermissions publicPerms = materialized(publicFolder);
+    Assertions.assertNull(publicPerms.getUserRoles().get(user2.getId()),
         "user 2 reads the public folder only as a member of Everybody");
+    Assertions.assertEquals(Map.of(), publicPerms.getDirectUserRoles(),
+        "Everybody grants are never recorded in directUserRoles");
+
+    // Batch materialization must match single-node materialization for directUserRoles as well as userRoles.
+    var ids = java.util.List.of(ownedOnly.getResourceId(), sharedViewer.getResourceId(), sharedEditor.getResourceId(),
+        sharedFolder.getResourceId(), inheritsFromFolder.getResourceId(), publicFolder.getResourceId(),
+        insidePublicFolder.getResourceId(), sharedBothWays.getResourceId());
+    Map<String, CedarNodeMaterializedPermissions> batch = CedarDataServices.getInstance()
+        .getResourcePermissionServiceSession(user1Context).getResourceMaterializedPermissions(ids);
+    for (var id : ids) {
+      CedarNodeMaterializedPermissions single = CedarDataServices.getInstance()
+          .getResourcePermissionServiceSession(user1Context).getResourceMaterializedPermission(id);
+      CedarNodeMaterializedPermissions fromBatch = batch.get(id.getId());
+      Assertions.assertNotNull(fromBatch, "batch missing " + id.getId());
+      Assertions.assertEquals(single.getUserRoles(), fromBatch.getUserRoles(), id.getId());
+      Assertions.assertEquals(single.getDirectUserRoles(), fromBatch.getDirectUserRoles(), id.getId());
+      Assertions.assertEquals(single.getGroupRoles(), fromBatch.getGroupRoles(), id.getId());
+      Assertions.assertEquals(single.getEverybodyPermission(), fromBatch.getEverybodyPermission(), id.getId());
+    }
   }
 
   /**
@@ -241,6 +275,13 @@ public class MaterializedPermissionIntegrationTest {
     Assertions.assertTrue(searched.containsAll(
         java.util.List.of(handedOver.getId(), ownFolder.getId(), insideOwnFolder.getId())), "a search is given: " + searched);
     Assertions.assertFalse(searched.contains(inSharedFolder.getId()), "a search is given: " + searched);
+
+    java.util.List<String> roots = CedarDataServices.getInstance()
+        .getFolderServiceSession(CedarRequestContextFactory.fromUser(user2)).ownedElsewhereRootIds();
+    Assertions.assertTrue(roots.containsAll(
+        java.util.List.of(handedOver.getId(), ownFolder.getId(), publicAndHandedOver.getId())), "root browse gets: " + roots);
+    Assertions.assertFalse(roots.contains(insideOwnFolder.getId()), "root browse does not flatten owned folder: " + roots);
+    Assertions.assertFalse(roots.contains(inSharedFolder.getId()), "root browse excludes shared folder: " + roots);
 
     java.util.List<String> listedForUser1 = sharedWith(user1);
     Assertions.assertFalse(listedForUser1.contains(ownedOnly.getId()), "in user 1's own Home: " + listedForUser1);

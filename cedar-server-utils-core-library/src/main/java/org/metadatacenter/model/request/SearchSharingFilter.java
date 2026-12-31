@@ -4,7 +4,8 @@ import org.jspecify.annotations.Nullable;
 
 /** The sharing view constrains an indexed query independently of its text and resource type. */
 public enum SearchSharingFilter {
-  ALL(""), SHARED_WITH_ME("shared-with-me"), SHARED_WITH_EVERYBODY("shared-with-everybody");
+  ALL(""), SHARED_WITH_ME("shared-with-me"), SHARED_WITH_EVERYBODY("shared-with-everybody"),
+  OWNED_BY_ME("owned-by-me");
 
   private final String value;
   SearchSharingFilter(String value) { this.value = value; }

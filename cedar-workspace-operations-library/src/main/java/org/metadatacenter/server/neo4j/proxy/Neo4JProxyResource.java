@@ -191,10 +191,18 @@ public class Neo4JProxyResource extends AbstractNeo4JProxy {
   }
 
   public List<String> ownedElsewhereIds(CedarUserId userId) {
+    return ownedElsewhereIds(userId, CypherQueryBuilderResource.getOwnedElsewhereIdsQuery());
+  }
+
+  public List<String> ownedElsewhereRootIds(CedarUserId userId) {
+    return ownedElsewhereIds(userId, CypherQueryBuilderResource.getOwnedElsewhereRootIdsQuery());
+  }
+
+  private List<String> ownedElsewhereIds(CedarUserId userId, String cypher) {
     CypherParameters params = new CypherParameters();
     params.put(ParameterPlaceholder.USER_ID, userId);
     params.put(ParameterPlaceholder.LIMIT, OWNED_ELSEWHERE_LIMIT);
-    List<String> ids = executeReadGetStringList(new CypherQueryWithParameters(CypherQueryBuilderResource.getOwnedElsewhereIdsQuery(), params));
+    List<String> ids = executeReadGetStringList(new CypherQueryWithParameters(cypher, params));
     if (ids.size() == OWNED_ELSEWHERE_LIMIT) {
       log.warn("A user owns at least {} resources inside folders they cannot open. A search of what is shared with"
           + " them finds only these: {}", OWNED_ELSEWHERE_LIMIT, userId.getId());

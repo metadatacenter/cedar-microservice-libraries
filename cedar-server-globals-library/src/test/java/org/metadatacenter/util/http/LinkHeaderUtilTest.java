@@ -140,6 +140,35 @@ class LinkHeaderUtilTest {
     }
   }
 
+  @Test
+  void shallowWindowCapSuppressesNextAndLastBeyondMaxResultWindow() throws Exception {
+    // At exact 10,000 boundary: offset=9800, limit=100 -> next=9900 (9900+100<=10000) and last=9900 are valid.
+    Map<String, String> exact = LinkHeaderUtil.getPagingLinkHeaders(BASE, 10_000L, 100, 9800, 10_000);
+    assertEquals(9900L, offsetOf(exact.get(HttpConstants.HEADER_LINK_TYPE_NEXT)));
+    assertEquals(9900L, offsetOf(exact.get(HttpConstants.HEADER_LINK_TYPE_LAST)));
+    assertEquals(0L, offsetOf(exact.get(HttpConstants.HEADER_LINK_TYPE_FIRST)));
+    assertEquals(9700L, offsetOf(exact.get(HttpConstants.HEADER_LINK_TYPE_PREV)));
+
+    // Beyond 10,000 (total=10,001): at offset=9900, limit=100, next would be offset=10000 (10000+100>10000)
+    // and last would be offset=10000 -> both suppressed; first and prev stay valid.
+    Map<String, String> atEndOfWindow = LinkHeaderUtil.getPagingLinkHeaders(BASE, 10_001L, 100, 9900, 10_000);
+    assertFalse(atEndOfWindow.containsKey(HttpConstants.HEADER_LINK_TYPE_NEXT), atEndOfWindow::toString);
+    assertFalse(atEndOfWindow.containsKey(HttpConstants.HEADER_LINK_TYPE_LAST), atEndOfWindow::toString);
+    assertEquals(0L, offsetOf(atEndOfWindow.get(HttpConstants.HEADER_LINK_TYPE_FIRST)));
+    assertEquals(9800L, offsetOf(atEndOfWindow.get(HttpConstants.HEADER_LINK_TYPE_PREV)));
+
+    // Earlier in the same 10,001-hit result set: next=9900 is still valid, but last=10000 is suppressed.
+    Map<String, String> beforeEnd = LinkHeaderUtil.getPagingLinkHeaders(BASE, 10_001L, 100, 9800, 10_000);
+    assertEquals(9900L, offsetOf(beforeEnd.get(HttpConstants.HEADER_LINK_TYPE_NEXT)));
+    assertFalse(beforeEnd.containsKey(HttpConstants.HEADER_LINK_TYPE_LAST), beforeEnd::toString);
+
+    // Non-divisible window (maxResultWindow=10, limit=3, total=11): offset=6 -> next=9 (9+3=12>10) suppressed.
+    Map<String, String> nonDivisible = LinkHeaderUtil.getPagingLinkHeaders(BASE, 11L, 3, 6, 10);
+    assertFalse(nonDivisible.containsKey(HttpConstants.HEADER_LINK_TYPE_NEXT), nonDivisible::toString);
+    assertFalse(nonDivisible.containsKey(HttpConstants.HEADER_LINK_TYPE_LAST), nonDivisible::toString);
+    assertEquals(3L, offsetOf(nonDivisible.get(HttpConstants.HEADER_LINK_TYPE_PREV)));
+  }
+
   private static void assertOptionalOffset(Map<String, String> links, String relation, Long expected) throws Exception {
     if (expected == null) {
       assertFalse(links.containsKey(relation));

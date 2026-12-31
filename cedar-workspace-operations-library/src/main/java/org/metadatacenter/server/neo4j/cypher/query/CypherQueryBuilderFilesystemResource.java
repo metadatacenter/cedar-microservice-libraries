@@ -82,6 +82,23 @@ public class CypherQueryBuilderFilesystemResource extends AbstractCypherQueryBui
         """;
   }
 
+  /**
+   * The folders above each resource, from the root down to its parent. Walked from the resource up, for the reason
+   * {@link #getParentFolderIds} gives, to the one folder with no parent; a resource whose top folder is not the root
+   * is left out. The root itself has no folder above it, so it is left out too.
+   */
+  public static String getAncestorFolderIds() {
+    return """
+        UNWIND {<PH.ID_LIST>} AS id
+        MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:id})
+        MATCH path = (resource)<-[:<REL.CONTAINS>*1..]-(top:<LABEL.FOLDER>)
+        WHERE NOT EXISTS { MATCH (:<LABEL.FOLDER>)-[:<REL.CONTAINS>]->(top) }
+        WITH id, path, top
+        WHERE top.<PROP.NAME> = {<PH.NAME>}
+        RETURN id, [folder IN reverse(nodes(path))[0..-1] | folder.<PROP.ID>] AS ancestorIds
+        """;
+  }
+
   public static String getSharedWithEverybodyLookupQuery(ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
                                                          List<String> sortList) {
     return getSharedWithEverybodyLookupQuery(version, publicationStatus, sortList, ModifiedDateRange.ALL);

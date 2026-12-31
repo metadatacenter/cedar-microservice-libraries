@@ -144,12 +144,14 @@ class BatchedIndexGraphFactsTest {
     assertFalse(updated.getUserRoles().containsKey("viewer"));
     assertFalse(updated.getGroupRoles().containsKey("group"));
     assertEquals(root.getId(), folders.findParentFolderIds(ids).get(template.getId()));
+    assertEquals(List.of(root.getId()), folders.findAncestorFolderIds(ids).get(template.getId()));
     try (var session = driver.session()) {
       session.run("MATCH (t {_id:$id}) DETACH DELETE t", Map.of("id", template.getId())).consume();
     }
     assertFalse(permissions.getResourceMaterializedPermissions(ids).containsKey(template.getId()));
     assertFalse(categories.getArtifactsMaterializedCategories(List.of(template)).containsKey(template.getId()));
     assertFalse(folders.findParentFolderIds(ids).containsKey(template.getId()));
+    assertFalse(folders.findAncestorFolderIds(ids).containsKey(template.getId()));
   }
 
   @Test void suppliedAccessKeepsTheSuccessorEdgeGuardAndVersioningReasons() throws Exception {
@@ -219,17 +221,88 @@ class BatchedIndexGraphFactsTest {
     assertTrue(permissions.getResourceMaterializedPermissions(List.of()).isEmpty());
     assertTrue(categories.getArtifactsMaterializedCategories(List.of()).isEmpty());
     assertTrue(folders.findParentFolderIds(List.of()).isEmpty());
+    assertTrue(folders.findAncestorFolderIds(List.of()).isEmpty());
     assertThrows(IllegalArgumentException.class,
         () -> permissions.getResourceMaterializedPermissions(Collections.nCopies(1001, template)));
     assertThrows(IllegalArgumentException.class,
         () -> categories.getArtifactsMaterializedCategories(Collections.nCopies(1001, template)));
     assertThrows(IllegalArgumentException.class,
         () -> folders.findParentFolderIds(Collections.nCopies(1001, template)));
+    assertThrows(IllegalArgumentException.class,
+        () -> folders.findAncestorFolderIds(Collections.nCopies(1001, template)));
+  }
+
+  /**
+   * A search inside a folder finds everything beneath it at any depth, so each resource records every folder above
+   * it, from the root down, and never itself. The root has none above it and a resource cut off from the root is
+   * in no folder search can name, so neither is recorded.
+   */
+  @Test void theFoldersAboveEachResourceAreReadFromTheRootDown() {
+    var nested = CedarFolderId.build("https://repo.metadatacenter.org/folders/batch-nested");
+    var deep = CedarTemplateId.build("https://repo.metadatacenter.org/templates/batch-deep");
+    var orphan = CedarTemplateId.build("https://repo.metadatacenter.org/templates/batch-orphan");
+    var detached = CedarFolderId.build("https://repo.metadatacenter.org/folders/batch-detached");
+    try (var session = driver.session()) {
+      session.run("""
+          MATCH (parent {_id:$parent})
+          CREATE (parent)-[:CONTAINS]->(n:Folder:FileSystemResource:Resource {_id:$nested, resourceType:'folder',
+                    schema_name:'Nested'})-[:CONTAINS]->(:Template:Artifact:Resource:FileSystemResource
+                    {_id:$deep, resourceType:'template', schema_name:'Deep'}),
+                 (:Folder:FileSystemResource:Resource {_id:$detached, resourceType:'folder', schema_name:'Detached'})
+                    -[:CONTAINS]->(:Template:Artifact:Resource:FileSystemResource
+                    {_id:$orphan, resourceType:'template', schema_name:'Orphan'})
+          """, Map.of("parent", parent.getId(), "nested", nested.getId(), "deep", deep.getId(),
+          "detached", detached.getId(), "orphan", orphan.getId())).consume();
+    }
+    List<CedarFilesystemResourceId> all = List.of(root, parent, template, nested, deep, orphan, detached);
+
+    var ancestors = folders.findAncestorFolderIds(all);
+
+    assertEquals(Map.of(
+        parent.getId(), List.of(root.getId()),
+        template.getId(), List.of(root.getId(), parent.getId()),
+        nested.getId(), List.of(root.getId(), parent.getId()),
+        deep.getId(), List.of(root.getId(), parent.getId(), nested.getId())), ancestors);
+    // The same folders the path a live write reads names, less the resource itself.
+    for (var id : List.of(parent, template, nested, deep)) {
+      var node = folders.findResourceById(id);
+      assertNotNull(node);
+      var path = folders.findNodePathExtract(node).stream().map(extract -> extract.getId()).toList();
+      assertEquals(path.subList(0, path.size() - 1), ancestors.get(id.getId()), "ancestors of " + id);
+    }
+  }
+
+  /** Like the parent read, the ancestor read walks up from each item, not down the whole tree. */
+  @Test void readingAncestorsWalksUpFromEachItemRatherThanDownTheWholeTree() {
+    int items = 2000;
+    try (var session = driver.session()) {
+      session.run("CREATE INDEX folder_name IF NOT EXISTS FOR (f:Folder) ON (f.schema_name)").consume();
+      session.run("CREATE INDEX resource_id IF NOT EXISTS FOR (r:FileSystemResource) ON (r._id)").consume();
+      session.run("CALL db.awaitIndexes()").consume();
+      for (String wide : List.of("before", "after")) {
+        session.run("MATCH (root {_id:$root}) "
+            + "CREATE (root)-[:CONTAINS]->(wide:Folder:FileSystemResource:Resource {_id:$wide, schema_name:$wide}) "
+            + "WITH wide UNWIND range(1, $items) AS i "
+            + "CREATE (wide)-[:CONTAINS]->(:Field:Artifact:FileSystemResource:Resource {_id:$wide + i})",
+            Map.of("root", root.getId(), "wide", wide, "items", items)).consume();
+      }
+      var parameters = new CypherParameters();
+      parameters.put(ParameterPlaceholder.ID_LIST, List.of(template.getId()));
+      parameters.put(ParameterPlaceholder.NAME, "/");
+      var query = new CypherQueryWithParameters(CypherQueryBuilderFilesystemResource.getAncestorFolderIds(), parameters);
+      var profile = session.run("PROFILE " + query.getRunnableQuery(), query.getParameterMap()).consume().profile();
+      long hits = walkHits(profile);
+      session.run("DROP INDEX folder_name").consume();
+      session.run("DROP INDEX resource_id").consume();
+      assertTrue(hits > 0 && hits < 100, "the walk for one item cost " + hits + " database hits");
+    }
+    assertEquals(List.of(root.getId(), parent.getId()), folders.findAncestorFolderIds(ids).get(template.getId()));
   }
 
   private void assertScalarEquivalence() throws Exception {
     var access = permissions.getResourceMaterializedPermissions(ids);
     var parents = folders.findParentFolderIds(ids);
+    var ancestors = folders.findAncestorFolderIds(ids);
     for (var id : ids) {
       var node = folders.findResourceById(id);
       assertNotNull(node);
@@ -238,6 +311,9 @@ class BatchedIndexGraphFactsTest {
       var path = folders.findNodePathExtract(node);
       node.setPathInfo(path);
       assertEquals(FolderServerNodeInfo.fromNode(node).getParentFolderId(), parents.get(id.getId()));
+      var pathIds = path.stream().map(extract -> extract.getId()).toList();
+      assertEquals(pathIds.subList(0, pathIds.size() - 1), ancestors.getOrDefault(id.getId(), List.of()),
+          "ancestors of " + id);
       if (node instanceof FolderServerArtifact artifact) folders.addPathAndParentId(artifact);
       else folders.addPathAndParentId((FolderServerFolder) node);
       String oldPath = node.getPath(), oldParent = node.getParentPath();

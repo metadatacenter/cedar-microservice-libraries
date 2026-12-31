@@ -119,4 +119,46 @@ class BatchedResourceAccessTest {
           "taking the last role away ends the sharing at once");
     }
   }
+
+  @Test
+  void resourceAccessReportsInheritedOpenThroughAFolderWithoutCountingOwnOpenFlag() throws Exception {
+    try (var driver = GraphDatabase.driver(ScratchNeo4j.boltURI(), AuthTokens.none());
+         var session = driver.session()) {
+      String own = USER + "-open-through";
+      String prefix = PREFIX + "open-";
+      session.run("""
+          CREATE (u:User {_id:$user})
+          CREATE (u)-[:OWNS]->(openParent:Folder:FileSystemResource {_id:$prefix + 'parent', resourceType:'folder', isOpen:true})
+          CREATE (u)-[:OWNS]->(child:Folder:FileSystemResource {_id:$prefix + 'child', resourceType:'folder', isOpen:false})
+          CREATE (u)-[:OWNS]->(grandchild:Template:Artifact:FileSystemResource {_id:$prefix + 'grandchild', resourceType:'template', isOpen:false})
+          CREATE (u)-[:OWNS]->(closedParent:Folder:FileSystemResource {_id:$prefix + 'closed', resourceType:'folder', isOpen:false})
+          CREATE (u)-[:OWNS]->(privateChild:Template:Artifact:FileSystemResource {_id:$prefix + 'private', resourceType:'template', isOpen:true})
+          CREATE (openParent)-[:CONTAINS]->(child)-[:CONTAINS]->(grandchild)
+          CREATE (closedParent)-[:CONTAINS]->(privateChild)
+          """, Map.of("user", own, "prefix", prefix)).consume();
+      var proxies = mock(Neo4JProxies.class);
+      var driverField = Neo4JProxies.class.getDeclaredField("driver");
+      driverField.setAccessible(true);
+      driverField.set(proxies, driver);
+      var proxy = new Neo4JProxyResourcePermission(proxies, mock(CedarConfig.class));
+      List<CedarFilesystemResourceId> ids = List.of(
+          CedarFolderId.build(prefix + "parent"),
+          CedarFolderId.build(prefix + "child"),
+          org.metadatacenter.id.CedarTemplateId.build(prefix + "grandchild"),
+          CedarFolderId.build(prefix + "closed"),
+          org.metadatacenter.id.CedarTemplateId.build(prefix + "private"));
+      var owner = CedarUserId.build(own);
+      var access = proxy.getResourceAccess(owner, ids);
+      assertFalse(access.get(prefix + "parent").openThroughAFolder(), "a folder's own isOpen does not count as openThroughAFolder");
+      assertTrue(access.get(prefix + "child").openThroughAFolder(), "direct child of an open folder is openThroughAFolder");
+      assertTrue(access.get(prefix + "grandchild").openThroughAFolder(), "grandchild of an open folder is openThroughAFolder");
+      assertFalse(access.get(prefix + "closed").openThroughAFolder());
+      assertFalse(access.get(prefix + "private").openThroughAFolder(), "an artifact's own isOpen does not count as openThroughAFolder");
+
+      session.run("MATCH (p:Folder {_id:$id}) SET p.isOpen = false", Map.of("id", prefix + "parent")).consume();
+      var afterClose = proxy.getResourceAccess(owner, ids);
+      assertFalse(afterClose.get(prefix + "child").openThroughAFolder());
+      assertFalse(afterClose.get(prefix + "grandchild").openThroughAFolder());
+    }
+  }
 }

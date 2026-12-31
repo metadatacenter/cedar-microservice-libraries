@@ -49,7 +49,58 @@ class NodePermissionProjectionTest {
     assertTrue(patch.has("computedEverybodyPermission"));
     assertTrue(patch.get("computedEverybodyPermission").isNull(), "revocation must clear a previous value");
     assertEquals("name", patch.get("summaryText").asText());
-    assertEquals(7, patch.size());
+    assertEquals(11, patch.size());
+    assertTrue(patch.has("directUsers"), "directUsers is a graph permission fact");
+    assertTrue(patch.get("directUsers").isNull(), "revocation must clear a previous directUsers value");
+    for (String content : List.of("infoFields", "possibleValues", "booleanTemplate", "booleanAnswers")) {
+      assertFalse(patch.has(content), content + " is artifact content, which a permission projection keeps");
+    }
+    for (String graphFact : List.of("versionKey", "ancestorFolderIds", "isOpenEffective")) {
+      assertTrue(patch.has(graphFact), graphFact + " comes from the graph, so a projection replaces it");
+      assertTrue(patch.get(graphFact).isNull(), "an absent " + graphFact + " clears an earlier value");
+    }
+  }
+
+  /**
+   * A move or a change of a folder's openness reaches the documents beneath it as a permission projection, which
+   * therefore carries the folders above the resource, whether one of them is open, and the version key.
+   */
+  @Test
+  void aPermissionProjectionCarriesTheFoldersAboveItsOpenStateAndVersionKey() throws Exception {
+    var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
+    when(config.getServers().getArtifact().getBase()).thenReturn("http://127.0.0.1:1");
+    var client = mock(RestHighLevelClient.class);
+    when(client.count(any(CountRequest.class), any(RequestOptions.class))).thenReturn(mock(CountResponse.class));
+    FolderServerTemplate template = new FolderServerTemplate();
+    template.setId("https://repo.metadatacenter.org/templates/11111111-1111-1111-1111-111111111111");
+    template.setName("Blood pressure");
+    template.setVersion("0.10.2");
+    var root = new FolderServerFolderExtract();
+    root.setId("https://repo.metadatacenter.org/folders/00000000-0000-0000-0000-000000000000");
+    var open = new FolderServerFolderExtract();
+    open.setId("https://repo.metadatacenter.org/folders/22222222-2222-2222-2222-222222222222");
+    open.setIsOpen(true);
+    var parent = new FolderServerFolderExtract();
+    parent.setId("https://repo.metadatacenter.org/folders/33333333-3333-3333-3333-333333333333");
+    var folders = mock(FolderServiceSession.class);
+    when(folders.findNodePathExtract(template))
+        .thenReturn(List.of(root, open, parent, FolderServerResourceExtract.fromNode(template)));
+    var services = mock(CedarDataServices.class);
+    when(services.getFolderServiceSession(any())).thenReturn(folders);
+    var service = new NodeIndexingService(config, "live", client);
+
+    try (var dataServices = mockStatic(CedarDataServices.class)) {
+      dataServices.when(CedarDataServices::getInstance).thenReturn(services);
+      var patch = service.preparePermissionProjection(template,
+          new CedarNodeMaterializedPermissions(template.getResourceId(), NodeSharePermission.NONE), null, null,
+          NOT_INDEXED).patch();
+
+      assertEquals("0000000000.0000000010.0000000002", patch.get("versionKey").asText());
+      assertEquals(JsonMapper.STRICT_MAPPER.valueToTree(List.of(root.getId(), open.getId(), parent.getId())),
+          patch.get("ancestorFolderIds"));
+      assertTrue(patch.get("isOpenEffective").booleanValue(), "open through a folder above its parent");
+      assertFalse(patch.get("info").path("isOpen").asBoolean(), "the resource's own flag is unchanged");
+    }
   }
 
   /**
@@ -97,6 +148,8 @@ class NodePermissionProjectionTest {
     when(services.getFolderServiceSession(any())).thenReturn(folders);
     var permissions = new CedarNodeMaterializedPermissions(template.getResourceId(), NodeSharePermission.READ);
     permissions.setUserRole("user", ResourceRole.EDITOR);
+    permissions.setUserRole("inherited-user", ResourceRole.VIEWER);
+    permissions.setDirectUserRole("user", ResourceRole.EDITOR);
     permissions.setGroupRole("group", ResourceRole.VIEWER);
     var categories = new CedarNodeMaterializedCategories(template.getId());
     categories.addCategory("category");
@@ -106,7 +159,11 @@ class NodePermissionProjectionTest {
       dataServices.when(CedarDataServices::getInstance).thenReturn(services);
       var patch = service.preparePermissionProjection(template, permissions, categories, null, NOT_INDEXED).patch();
 
-      assertEquals("[\"user|viewer\",\"user|editor\"]", patch.get("users").toString());
+      assertEquals(java.util.Set.of("user|viewer", "user|editor", "inherited-user|viewer"),
+          java.util.stream.StreamSupport.stream(patch.get("users").spliterator(), false)
+              .map(com.fasterxml.jackson.databind.JsonNode::asText)
+              .collect(java.util.stream.Collectors.toSet()));
+      assertEquals("[\"user|viewer\",\"user|editor\"]", patch.get("directUsers").toString());
       assertEquals("[\"group|viewer\"]", patch.get("groups").toString());
       assertEquals("read", patch.get("computedEverybodyPermission").asText());
       assertEquals("[\"category\"]", patch.get("categories").toString());

@@ -21,6 +21,12 @@ import java.util.regex.Pattern;
  *
  * <p>Identifiers are stored in raw (un-encoded) form so IRIs with percent-encoded spaces are never double-encoded,
  * and bare codes/notations/CURIEs are extracted into {@code valueCodes} for exact O(1) lookup.
+ *
+ * <p>Beside the answers it records where the rules draw them from and what shape the rules have: the vocabulary
+ * acronyms they cite, their source systems and their rule kinds. These come from the rules alone, so a whole
+ * ontology, or a branch too large to expand, is still found by its source even though none of its answers is
+ * recorded. A rule cites a source from any of its operands, those it excludes among them; its kinds come only from
+ * the operands that admit answers, since excluding a branch does not make a list of classes a branch rule.
  */
 final class ListedAnswers {
 
@@ -30,10 +36,152 @@ final class ListedAnswers {
   private static final Pattern COMPACT_CODE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$");
   private static final Set<String> NON_CURIE_SOURCES = Set.of("LOCAL", "CADSR");
   private static final Set<String> FILE_EXTENSIONS = Set.of(".owl", ".rdf", ".ttl", ".json", ".xml", ".html", ".htm");
+  /** Deeper nesting than the extractor resolves is not read for sources and kinds either. */
+  private static final int MAX_OPERAND_DEPTH = 32;
 
   private ListedAnswers() {}
 
-  /** The explicitly listed answers, or null when the rules list none. */
+  /**
+   * The sources the rules cite and the shapes they have.
+   *
+   * @param termSources   vocabulary acronyms, each recorded once whatever its case
+   * @param sourceSystems terminology source systems, each recorded once whatever its case
+   * @param ruleKinds     the {@link PossibleValues#RULE_KINDS} the rules hold
+   */
+  record RuleFacts(Set<String> termSources, Set<String> sourceSystems, Set<String> ruleKinds) {
+    static RuleFacts empty() {
+      return new RuleFacts(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
+    }
+
+    boolean isEmpty() {
+      return termSources.isEmpty() && sourceSystems.isEmpty() && ruleKinds.isEmpty();
+    }
+
+    void addAll(RuleFacts other) {
+      other.termSources.forEach(source -> addIgnoringCase(termSources, source));
+      other.sourceSystems.forEach(system -> addIgnoringCase(sourceSystems, system));
+      ruleKinds.addAll(other.ruleKinds);
+    }
+  }
+
+  /** Reads the sources and kinds of {@code rules}, and of any reference a resolved copy of them carries. */
+  static RuleFacts ruleFacts(@Nullable JsonNode rules) {
+    RuleFacts facts = RuleFacts.empty();
+    if (rules == null || !rules.isObject()) {
+      return facts;
+    }
+    readOperands(rules.path("values"), facts, true, 0);
+    readOperands(rules.path("exclude"), facts, false, 0);
+    for (JsonNode term : rules.path("classes")) {
+      addSource(facts, term.path("source"), term.path("sourceSystem"));
+      if (hasText(term.path("uri")) || hasText(term.path("prefLabel")) || hasText(term.path("label"))) {
+        facts.ruleKinds().add(PossibleValues.RULE_ENUMERATED);
+      }
+    }
+    for (JsonNode literal : rules.path("literals")) {
+      if (hasText(literal.path("label"))) {
+        facts.ruleKinds().add(PossibleValues.RULE_ENUMERATED);
+      }
+    }
+    readLegacyRules(rules.path("ontologies"), PossibleValues.RULE_ONTOLOGY, "acronym", facts);
+    readLegacyRules(rules.path("branches"), PossibleValues.RULE_BRANCH, "acronym", facts);
+    readLegacyRules(rules.path("valueSets"), PossibleValues.RULE_VALUE_SET, "vsCollection", facts);
+    return facts;
+  }
+
+  /** Merges what each set of rules cites, ignoring an absent one. */
+  static RuleFacts ruleFacts(JsonNode rules, @Nullable JsonNode resolvedRules) {
+    RuleFacts facts = ruleFacts(rules);
+    if (resolvedRules != null && resolvedRules != rules) {
+      facts.addAll(ruleFacts(resolvedRules));
+    }
+    return facts;
+  }
+
+  private static void readLegacyRules(JsonNode rules, String kind, String acronymKey, RuleFacts facts) {
+    if (!nonEmptyArray(rules)) {
+      return;
+    }
+    facts.ruleKinds().add(kind);
+    for (JsonNode rule : rules) {
+      addSource(facts, rule.path(acronymKey), rule.path("sourceSystem"));
+    }
+  }
+
+  /**
+   * Reads the operands of a {@code values} or {@code exclude} list. An operand that admits answers adds its kind; an
+   * excluded one adds only its sources.
+   */
+  private static void readOperands(JsonNode operands, RuleFacts facts, boolean admits, int depth) {
+    if (!operands.isArray() || depth > MAX_OPERAND_DEPTH) {
+      return;
+    }
+    for (JsonNode operand : operands) {
+      String type = operand.path("type").asText("");
+      String kind = null;
+      if (ModelNodeNames.VALUE_CONSTRAINTS_OPERAND_CLASS.equals(type)) {
+        addSource(facts, operand.path("sourceAcronym"), operand.path("sourceSystem"));
+        if (hasText(operand.path("termIri")) || hasText(operand.path("termLabel"))
+            || hasText(operand.path("termDisplayLabel"))) {
+          kind = PossibleValues.RULE_ENUMERATED;
+        }
+      } else if (ModelNodeNames.VALUE_CONSTRAINTS_OPERAND_ONTOLOGY.equals(type)) {
+        addSource(facts, operand.path("sourceAcronym"), operand.path("sourceSystem"));
+        kind = PossibleValues.RULE_ONTOLOGY;
+      } else if (ModelNodeNames.VALUE_CONSTRAINTS_OPERAND_BRANCH.equals(type)) {
+        addSource(facts, operand.path("sourceAcronym"), operand.path("sourceSystem"));
+        kind = PossibleValues.RULE_BRANCH;
+      } else if (ModelNodeNames.VALUE_CONSTRAINTS_OPERAND_INTERSECTION.equals(type)) {
+        kind = PossibleValues.RULE_INTERSECTION;
+        readOperands(operand.path("of"), facts, admits, depth + 1);
+      } else if (ModelNodeNames.VALUE_CONSTRAINTS_OPERAND_REFERENCE.equals(type)) {
+        kind = PossibleValues.RULE_REFERENCE;
+        JsonNode resolved = operand.path("resolved");
+        if (resolved.isObject()) {
+          // What a referenced definition admits, the reference admits; what it excludes, the reference excludes.
+          readOperands(resolved.path("values"), facts, admits, depth + 1);
+          readOperands(resolved.path("exclude"), facts, false, depth + 1);
+        }
+      }
+      if (admits && kind != null) {
+        facts.ruleKinds().add(kind);
+      }
+    }
+  }
+
+  private static void addSource(RuleFacts facts, JsonNode acronym, JsonNode system) {
+    String source = textOrNull(acronym);
+    if (source != null) {
+      addIgnoringCase(facts.termSources(), source);
+    }
+    String sourceSystem = textOrNull(system);
+    if (sourceSystem != null) {
+      addIgnoringCase(facts.sourceSystems(), sourceSystem);
+    }
+  }
+
+  /** Keeps the first spelling of a value, so a source cited as NCIT and as ncit is recorded once. */
+  private static void addIgnoringCase(Set<String> values, String value) {
+    for (String present : values) {
+      if (present.equalsIgnoreCase(value)) {
+        return;
+      }
+    }
+    values.add(value);
+  }
+
+  private static boolean hasText(JsonNode node) {
+    return node.isTextual() && !node.textValue().isBlank();
+  }
+
+  /**
+   * The explicitly listed answers, with the sources and kinds of every rule; null when the rules list no answer and
+   * cite no source or rule kind.
+   *
+   * <p>{@code answersExpanded} is true for rules that list every answer they admit, false for rules that also admit
+   * answers through an ontology, a branch, a value set, a reference or an intersection, and null for rules that
+   * admit none.
+   */
   static @Nullable PossibleValues of(JsonNode rules) {
     if (rules == null || !rules.isObject()) {
       return null;
@@ -83,18 +231,35 @@ final class ListedAnswers {
         distinctAnswers.add("lit:" + literal.path("label").textValue().trim().toLowerCase(Locale.ROOT));
       }
     }
-    if (labels.isEmpty() && concepts.isEmpty()) {
+    RuleFacts facts = ruleFacts(rules);
+    if (labels.isEmpty() && concepts.isEmpty() && facts.isEmpty()) {
       return null;
     }
-    Integer valueCount = hasIntensionalOperands(rules) || distinctAnswers.isEmpty() ? null : distinctAnswers.size();
-    return new PossibleValues(labels, concepts, codes, Set.of(), valueCount);
+    boolean intensional = hasIntensionalOperands(rules);
+    Integer valueCount = intensional || distinctAnswers.isEmpty() ? null : distinctAnswers.size();
+    Boolean answersExpanded = intensional ? Boolean.FALSE : distinctAnswers.isEmpty() ? null : Boolean.TRUE;
+    return new PossibleValues(labels, concepts, codes, Set.of(), valueCount, facts.termSources(),
+        facts.sourceSystems(), facts.ruleKinds(), answersExpanded);
+  }
+
+  /** The same, for rules expanded without the resolved copy of their references. */
+  static @Nullable PossibleValues mergeExpanded(JsonNode rules,
+                                                List<TerminologyExpansionClient.ExpandedTerm> expanded,
+                                                int expandedTotal) {
+    return mergeExpanded(rules, null, expanded, expandedTotal);
   }
 
   /**
-   * Merges a bounded terminology expansion with any explicit listed labels/literals from {@code rules},
-   * recording synonyms and exact {@code valueCount}.
+   * Merges a complete terminology expansion with explicit listed label/code overrides for admitted IRIs
+   * and independent literals from {@code rules}, recording synonyms, the exact {@code valueCount} and
+   * {@code answersExpanded = true}.
+   *
+   * <p>The complete expansion is authoritative for coded term membership: explicitly listed classes whose
+   * IRIs were removed by an excluded branch, ontology, intersection or reference are never reintroduced.
+   *
+   * @param resolvedRules the rules as sent for expansion, with each reference's definition resolved into it
    */
-  static @Nullable PossibleValues mergeExpanded(JsonNode rules,
+  static @Nullable PossibleValues mergeExpanded(JsonNode rules, @Nullable JsonNode resolvedRules,
                                                 List<TerminologyExpansionClient.ExpandedTerm> expanded,
                                                 int expandedTotal) {
     Set<String> labels = new LinkedHashSet<>();
@@ -102,14 +267,42 @@ final class ListedAnswers {
     Set<String> codes = new LinkedHashSet<>();
     Set<String> synonyms = new LinkedHashSet<>();
 
-    PossibleValues listed = of(rules);
-    if (listed != null) {
-      labels.addAll(listed.valueLabels());
-      concepts.addAll(listed.valueConcepts());
-      codes.addAll(listed.valueCodes());
-      synonyms.addAll(listed.valueSynonyms());
+    Set<String> admittedIris = new HashSet<>();
+    for (TerminologyExpansionClient.ExpandedTerm term : expanded) {
+      if (!term.iri().isBlank()) {
+        admittedIris.add(term.iri());
+      }
     }
 
+    if (rules != null && rules.isObject()) {
+      // Retain custom display/label overrides and explicit source-prefixed codes only for IRIs
+      // present in the authoritative admitted expansion set.
+      for (JsonNode operand : rules.path("values")) {
+        if (isClass(operand)) {
+          String iri = textOrNull(operand.path("termIri"));
+          if (iri != null && admittedIris.contains(iri)) {
+            addText(labels, operand.path("termLabel"));
+            addText(labels, operand.path("termDisplayLabel"));
+            concepts.add(iri);
+            addCodesForConcept(codes, iri, textOrNull(operand.path("sourceAcronym")));
+          }
+        }
+      }
+      for (JsonNode term : rules.path("classes")) {
+        String iri = textOrNull(term.path("uri"));
+        if (iri != null && admittedIris.contains(iri)) {
+          addText(labels, term.path("prefLabel"));
+          addText(labels, term.path("label"));
+          concepts.add(iri);
+          addCodesForConcept(codes, iri, textOrNull(term.path("source")));
+        }
+      }
+      for (JsonNode literal : rules.path("literals")) {
+        addText(labels, literal.path("label"));
+      }
+    }
+
+    RuleFacts facts = ruleFacts(rules, resolvedRules);
     for (TerminologyExpansionClient.ExpandedTerm term : expanded) {
       if (term.display() != null && !term.display().isBlank()) {
         labels.add(term.display());
@@ -121,6 +314,10 @@ final class ListedAnswers {
       if (term.code() != null && !term.code().isBlank()) {
         addExplicitCode(codes, term.code(), term.sourceAcronym());
       }
+      String acronym = term.sourceAcronym();
+      if (acronym != null && !acronym.isBlank()) {
+        addIgnoringCase(facts.termSources(), acronym.trim());
+      }
       for (String synonym : term.synonyms()) {
         if (!synonym.isBlank()) {
           synonyms.add(synonym);
@@ -129,34 +326,45 @@ final class ListedAnswers {
     }
     synonyms.removeAll(labels);
 
-    if (labels.isEmpty() && concepts.isEmpty() && codes.isEmpty() && synonyms.isEmpty()) {
+    if (labels.isEmpty() && concepts.isEmpty() && codes.isEmpty() && synonyms.isEmpty() && facts.isEmpty()) {
       return null;
     }
     int literalCount = countDistinctLiterals(rules);
     int total = expandedTotal + literalCount;
-    return new PossibleValues(labels, concepts, codes, synonyms, total > 0 ? total : null);
+    return new PossibleValues(labels, concepts, codes, synonyms, total > 0 ? total : null, facts.termSources(),
+        facts.sourceSystems(), facts.ruleKinds(), Boolean.TRUE);
   }
 
   /**
-   * Fallback when an intensional rule cannot be expanded (exceeds cap or terminology unavailable):
-   * preserves any explicit listed answers plus branch root labels/IRIs, with {@code valueCount = null}.
+   * Fallback when an intensional rule cannot be expanded: preserves any explicit listed answers plus branch root
+   * labels/IRIs, with the sources and kinds of both sets of rules and {@code answersExpanded = false}.
+   *
+   * @param resolvedRules the rules as sent for expansion, or null when their references could not be resolved
+   * @param expandedTotal how many answers the terminology server reported the expansion holds when it refused to
+   *                      expand it for being too large, or a negative number when that is unknown: the server
+   *                      could not be reached, or reported only that the size exceeds its own cap. A known total
+   *                      is recorded as {@code valueCount}, with the literals the rules list besides
    */
-  static @Nullable PossibleValues withBranchRoots(JsonNode rules, @Nullable PossibleValues base) {
+  static @Nullable PossibleValues unexpanded(JsonNode rules, @Nullable JsonNode resolvedRules, int expandedTotal) {
     Set<String> labels = new LinkedHashSet<>();
     Set<String> concepts = new LinkedHashSet<>();
     Set<String> codes = new LinkedHashSet<>();
     Set<String> synonyms = new LinkedHashSet<>();
+    PossibleValues base = of(rules);
     if (base != null) {
       labels.addAll(base.valueLabels());
       concepts.addAll(base.valueConcepts());
       codes.addAll(base.valueCodes());
       synonyms.addAll(base.valueSynonyms());
     }
-    collectBranchRoots(rules, labels, concepts, codes);
-    if (labels.isEmpty() && concepts.isEmpty() && codes.isEmpty() && synonyms.isEmpty()) {
+    collectBranchRoots(resolvedRules != null ? resolvedRules : rules, labels, concepts, codes);
+    RuleFacts facts = ruleFacts(rules, resolvedRules);
+    if (labels.isEmpty() && concepts.isEmpty() && codes.isEmpty() && synonyms.isEmpty() && facts.isEmpty()) {
       return null;
     }
-    return new PossibleValues(labels, concepts, codes, synonyms, null);
+    Integer valueCount = expandedTotal >= 0 ? expandedTotal + countDistinctLiterals(rules) : null;
+    return new PossibleValues(labels, concepts, codes, synonyms, valueCount, facts.termSources(),
+        facts.sourceSystems(), facts.ruleKinds(), Boolean.FALSE);
   }
 
   /** Whether the answers cannot safely be determined from explicit terms alone. */

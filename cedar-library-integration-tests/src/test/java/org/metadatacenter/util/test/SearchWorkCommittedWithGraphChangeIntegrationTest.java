@@ -205,6 +205,56 @@ public class SearchWorkCommittedWithGraphChangeIntegrationTest {
     Assertions.assertEquals(5, readable.size(), "a change that was not made reports nothing");
   }
 
+  @Test
+  public void folderAndArtifactMovesCommitAndRollBackAtomicallyWithTheirAlongsideWrite() {
+    String marker = UUID.randomUUID().toString();
+    List<Long> callbacks = new ArrayList<>();
+    GraphWrite reporting = new GraphWrite() {
+      @Override
+      public void writeIn(Transaction transaction) {
+        probe(marker).writeIn(transaction);
+      }
+
+      @Override
+      public void afterCommit() {
+        callbacks.add(probes(marker));
+      }
+    };
+    GraphWrite failing = transaction -> {
+      throw new IllegalStateException("outbox write failed");
+    };
+
+    CedarFolderId sourceParent = newFolderId();
+    CedarFolderId targetParent = newFolderId();
+    CedarFolderId childFolder = newFolderId();
+    Assertions.assertNotNull(folders.createFolderAsChildOfId(folder("Move Atomic Source"), home, sourceParent));
+    Assertions.assertNotNull(folders.createFolderAsChildOfId(folder("Move Atomic Target"), home, targetParent));
+    Assertions.assertNotNull(folders.createFolderAsChildOfId(folder("Move Atomic Child"), sourceParent, childFolder));
+
+    FolderServerTemplate artifact = template("Move Atomic Template");
+    Assertions.assertNotNull(folders.createResourceAsChildOfId(artifact, sourceParent));
+    CedarArtifactId artifactId = CedarArtifactId.build(artifact.getId(), CedarResourceType.TEMPLATE);
+
+    // Rollback on alongside failure keeps folder and artifact under sourceParent.
+    Assertions.assertThrows(RuntimeException.class,
+        () -> folders.moveFolder(childFolder, targetParent, RevisionPrecondition.any(), failing));
+    Assertions.assertNotNull(folders.findFilesystemResourceByParentFolderIdAndName(sourceParent, "Move Atomic Child"));
+    Assertions.assertNull(folders.findFilesystemResourceByParentFolderIdAndName(targetParent, "Move Atomic Child"));
+
+    Assertions.assertThrows(RuntimeException.class,
+        () -> folders.moveResource(artifactId, targetParent, RevisionPrecondition.any(), failing));
+    Assertions.assertNotNull(folders.findFilesystemResourceByParentFolderIdAndName(sourceParent, "Move Atomic Template"));
+    Assertions.assertNull(folders.findFilesystemResourceByParentFolderIdAndName(targetParent, "Move Atomic Template"));
+
+    // Successful moves commit the alongside write in the same transaction and fire afterCommit once readable.
+    Assertions.assertNotNull(folders.moveFolder(childFolder, targetParent, RevisionPrecondition.any(), reporting));
+    Assertions.assertNotNull(folders.moveResource(artifactId, targetParent, RevisionPrecondition.any(), reporting));
+    Assertions.assertEquals(List.of(1L, 2L), callbacks);
+    Assertions.assertEquals(2L, probes(marker));
+    Assertions.assertNotNull(folders.findFilesystemResourceByParentFolderIdAndName(targetParent, "Move Atomic Child"));
+    Assertions.assertNotNull(folders.findFilesystemResourceByParentFolderIdAndName(targetParent, "Move Atomic Template"));
+  }
+
   private static CedarArtifactId registered(String name) {
     FolderServerTemplate template = template(name);
     Assertions.assertNotNull(folders.createResourceAsChildOfId(template, home));

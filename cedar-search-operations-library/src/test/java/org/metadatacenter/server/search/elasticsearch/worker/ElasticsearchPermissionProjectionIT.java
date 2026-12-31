@@ -80,8 +80,12 @@ class ElasticsearchPermissionProjectionIT {
         var worker = new ElasticsearchIndexingWorker(index, client);
         var document = JsonMapper.STRICT_MAPPER.readTree("""
             {"cid":"resource-1", "info":{"name":"name", "obsolete":"remove me"},
-             "users":["old-viewer"], "groups":["old-group"], "computedEverybodyPermission":"read",
-             "infoFields":[{"fieldName":"preserved content"}]}
+             "users":["old-viewer"], "directUsers":["old-direct-viewer"], "groups":["old-group"], "computedEverybodyPermission":"read",
+             "infoFields":[{"fieldName":"preserved content"}],
+             "possibleValues":{"valueLabels":["Former Smoker"], "termSources":["NCIT"], "answersExpanded":true},
+             "booleanTemplate":"template", "booleanAnswers":[{"path":"/answer", "values":[true]}],
+             "versionKey":"0000000000.0000000000.0000000001", "ancestorFolderIds":["old-root", "old-folder"],
+             "isOpenEffective":false}
             """);
         worker.addToIndex(document, "resource-1");
         worker.addToIndex(document, "legacy-generated-id");
@@ -89,7 +93,9 @@ class ElasticsearchPermissionProjectionIT {
         assertEquals(1, worker.removeLegacyFromIndex(CedarUntypedFilesystemResourceId.build("resource-1")));
         var patch = JsonMapper.STRICT_MAPPER.readTree("""
             {"info":{"name":"name", "parentFolderId":"new-folder"}, "users":["new-viewer"],
-             "groups":[], "categories":[], "computedEverybodyPermission":null}
+             "directUsers":[], "groups":[], "categories":[], "computedEverybodyPermission":null,
+             "versionKey":"0000000000.0000000000.0000000002", "ancestorFolderIds":["new-root", "new-folder"],
+             "isOpenEffective":true}
             """);
         assertTrue(worker.updatePermissionProjection(current(worker, patch, "resource-1"), "resource-1"));
         assertEquals(patch.get("users"), searchable(client, index, "resource-1").get("users"),
@@ -97,7 +103,15 @@ class ElasticsearchPermissionProjectionIT {
         var stored = JsonMapper.STRICT_MAPPER.readTree(
             client.get(new GetRequest(index, "resource-1"), RequestOptions.DEFAULT).getSourceAsString());
         assertEquals(document.get("infoFields"), stored.get("infoFields"));
+        // Artifact content outside the patch keys survives; the graph facts in it are replaced.
+        assertEquals(document.get("possibleValues"), stored.get("possibleValues"));
+        assertEquals(document.get("booleanTemplate"), stored.get("booleanTemplate"));
+        assertEquals(document.get("booleanAnswers"), stored.get("booleanAnswers"));
+        assertEquals(patch.get("versionKey"), stored.get("versionKey"));
+        assertEquals(patch.get("ancestorFolderIds"), stored.get("ancestorFolderIds"));
+        assertEquals(patch.get("isOpenEffective"), stored.get("isOpenEffective"));
         assertEquals(patch.get("users"), stored.get("users"));
+        assertTrue(stored.get("directUsers").isEmpty());
         assertTrue(stored.get("groups").isEmpty());
         assertTrue(stored.get("computedEverybodyPermission").isNull());
         assertFalse(stored.get("info").has("obsolete"));

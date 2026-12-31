@@ -27,6 +27,7 @@ import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderFolder;
 import org.metadatacenter.server.neo4j.cypher.query.CypherQueryBuilderResource;
 import org.metadatacenter.server.neo4j.parameter.CypherParameters;
 import org.metadatacenter.server.neo4j.parameter.ParameterPlaceholder;
+import org.metadatacenter.server.GraphWrite;
 import org.metadatacenter.server.RevisionConflictException;
 import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.VersionedResource;
@@ -261,9 +262,16 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
     return moveArtifact(sourceArtifactId, targetFolderId, RevisionPrecondition.any()) != null;
   }
 
-  VersionedResource<FolderServerArtifact> moveArtifact(CedarArtifactId sourceArtifactId,
+  @Nullable VersionedResource<FolderServerArtifact> moveArtifact(CedarArtifactId sourceArtifactId,
                                                         CedarFolderId targetFolderId,
                                                         RevisionPrecondition precondition) {
+    return moveArtifact(sourceArtifactId, targetFolderId, precondition, GraphWrite.NONE);
+  }
+
+  @Nullable VersionedResource<FolderServerArtifact> moveArtifact(CedarArtifactId sourceArtifactId,
+                                                        CedarFolderId targetFolderId,
+                                                        RevisionPrecondition precondition,
+                                                        GraphWrite alongside) {
     return executeInWriteTransaction(tx -> {
       Result locked = run(tx, new CypherQueryWithParameters(
           CypherQueryBuilderArtifact.lockArtifactRevision(),
@@ -286,7 +294,7 @@ public class Neo4JProxyArtifact extends AbstractNeo4JProxy {
         }
         throw e;
       }
-    }, "moving a versioned artifact");
+    }, alongside, "moving a versioned artifact");
   }
 
   private <T extends CedarResource> @Nullable T findResourceGenericById(CedarResourceId id, Class<T> klazz) {

@@ -207,7 +207,8 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         var context = new ResourceAccessContext(
             CedarResourceType.forValue(row.get("resourceType").asString()),
             row.get("protectedFolder").asBoolean());
-        access.put(row.get("id").asString(), new ResourceAccess(authority, context, row.get("shared").asBoolean()));
+        access.put(row.get("id").asString(), new ResourceAccess(authority, context, row.get("shared").asBoolean(),
+            row.get("openThroughAFolder").asBoolean()));
       }
       return access;
     }, "reading current search permissions");
@@ -234,18 +235,23 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         CypherQueryBuilderFilesystemResourcePermission.getMaterializedNamedRoles(),
         CypherParamBuilderFilesystemResource.matchFilesystemResource(resourceId));
     for (Record row : executeInReadTransaction(tx -> run(tx, query).list(), "materializing named permissions")) {
-      ResourceRole role = switch (row.get("role").asString()) {
+      String grantType = row.get("role").asString();
+      ResourceRole role = switch (grantType) {
         case "VIEWER_ROLE" -> ResourceRole.VIEWER;
         case "EDITOR_ROLE" -> ResourceRole.EDITOR;
         case "OWNS", "MANAGER_ROLE" -> ResourceRole.MANAGER;
         default -> throw new IllegalStateException("Unknown materialized grant role");
       };
-      if (row.get("throughEverybody").asBoolean() && gives(everybodyPermission, role)) continue;
+      boolean throughEverybody = row.get("throughEverybody").asBoolean();
+      if (throughEverybody && gives(everybodyPermission, role)) continue;
       String id = row.get("id").asString();
       if (row.get("isGroup").asBoolean()) {
         permissions.setGroupRole(id, ResourceRole.strongest(permissions.getGroupRoles().get(id), role));
       } else {
         permissions.setUserRole(id, ResourceRole.strongest(permissions.getUserRoles().get(id), role));
+        if (row.get("direct").asBoolean() && !throughEverybody && !"OWNS".equals(grantType)) {
+          permissions.setDirectUserRole(id, ResourceRole.strongest(permissions.getDirectUserRoles().get(id), role));
+        }
       }
     }
     return permissions;
@@ -306,18 +312,24 @@ public class Neo4JProxyResourcePermission extends AbstractNeo4JProxy {
         }
         var permissions = new CedarNodeMaterializedPermissions(resourceId, everybody);
         for (var grant : row.get("grants").values()) {
-          var role = switch (grant.get("role").asString()) {
+          String grantType = grant.get("role").asString();
+          var role = switch (grantType) {
             case "VIEWER_ROLE" -> ResourceRole.VIEWER;
             case "EDITOR_ROLE" -> ResourceRole.EDITOR;
             case "OWNS", "MANAGER_ROLE" -> ResourceRole.MANAGER;
             default -> throw new IllegalStateException("Unknown materialized grant role");
           };
-          if (grant.get("throughEverybody").asBoolean() && gives(everybody, role)) continue;
+          boolean throughEverybody = grant.get("throughEverybody").asBoolean();
+          if (throughEverybody && gives(everybody, role)) continue;
           String principal = grant.get("id").asString();
           if (grant.get("isGroup").asBoolean()) {
             permissions.setGroupRole(principal, ResourceRole.strongest(permissions.getGroupRoles().get(principal), role));
           } else {
             permissions.setUserRole(principal, ResourceRole.strongest(permissions.getUserRoles().get(principal), role));
+            if (grant.get("direct").asBoolean() && !throughEverybody && !"OWNS".equals(grantType)) {
+              permissions.setDirectUserRole(principal,
+                  ResourceRole.strongest(permissions.getDirectUserRoles().get(principal), role));
+            }
           }
         }
         result.put(id, permissions);

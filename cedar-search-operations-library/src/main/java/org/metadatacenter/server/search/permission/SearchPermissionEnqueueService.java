@@ -187,6 +187,20 @@ public class SearchPermissionEnqueueService implements AutoCloseable {
    */
   public GraphWrite permissionsChangedEvent(CedarFilesystemResourceId id, boolean folder) {
     SearchPermissionQueueEventType type = folder ? FOLDER_PERMISSION_CHANGED : RESOURCE_PERMISSION_CHANGED;
+    return outboxEvent(id, type);
+  }
+
+  /**
+   * The event a move of this resource or folder requires, written in the move's own graph transaction
+   * (see {@link GraphWrite}), so the move cannot commit without recording the search projection work
+   * for ancestry, effective openness, and inherited permissions.
+   */
+  public GraphWrite movedEvent(CedarFilesystemResourceId id, boolean folder) {
+    SearchPermissionQueueEventType type = folder ? FOLDER_MOVED : RESOURCE_MOVED;
+    return outboxEvent(id, type);
+  }
+
+  private GraphWrite outboxEvent(CedarFilesystemResourceId id, SearchPermissionQueueEventType type) {
     return new GraphWrite() {
       @Override
       public void writeIn(Transaction transaction) {

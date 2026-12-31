@@ -159,6 +159,8 @@ class SearchIndexLifecycleTest {
     new IndexUtils(config).ensureIndexAndAliasExist(ElasticsearchServiceFactory.getInstance(config)
         .getManagementService(), alias);
     assertEquals(names, openSearch.indexNames(), "a present index is left alone");
+    assertTrue(openSearch.requests.contains("PUT /" + created + "/_mapping"),
+        "startup ensures additive mappings on an existing index: " + openSearch.requests);
   }
 
   @Test
@@ -527,7 +529,7 @@ class SearchIndexLifecycleTest {
     management.addAlias(old, alias);
     CedarDataServices services = dataServices(List.of(folder(F1, "First")));
     var folders = services.getFolderServiceSession(null);
-    when(folders.findParentFolderIds(any())).thenReturn(Map.of(F1, "old-parent"));
+    when(folders.findAncestorFolderIds(any())).thenReturn(Map.of(F1, List.of("root", "old-parent")));
     IndexingProgress progress = spy(new IndexingProgress());
     doAnswer(call -> {
       // advance runs after this document's worker has completed, before its bulk is written.
@@ -586,8 +588,38 @@ class SearchIndexLifecycleTest {
     verify(services.getResourcePermissionServiceSession(null), times(3)).getResourceMaterializedPermissions(any());
     verify(services.getResourcePermissionServiceSession(null), org.mockito.Mockito.never())
         .getResourceMaterializedPermission(any(FileSystemResource.class));
-    verify(services.getFolderServiceSession(null), times(3)).findParentFolderIds(any());
+    verify(services.getFolderServiceSession(null), org.mockito.Mockito.never()).findParentFolderIds(any());
+    verify(services.getFolderServiceSession(null), times(3)).findAncestorFolderIds(any());
+    verify(services.getFolderServiceSession(null), times(3)).findResourcesOpenThroughAFolder(any());
     verify(services.getFolderServiceSession(null), org.mockito.Mockito.never()).findNodePathExtract(any());
+  }
+
+  /**
+   * A rebuild reads the folders above each resource, and which resources an open folder exposes, once a batch, and
+   * writes both into each document beside the parent it read the same way.
+   */
+  @Test
+  void aRebuildRecordsTheFoldersAboveEachResourceAndWhetherOneIsOpen() throws Exception {
+    String old = alias + "-2026-01-01t000000";
+    management.createSearchIndex(old);
+    management.addAlias(old, alias);
+    CedarDataServices services = dataServices(List.of(folder(F1, "First"), folder(F2, "Second")));
+    var folders = services.getFolderServiceSession(null);
+    when(folders.findAncestorFolderIds(any())).thenReturn(Map.of(F1, List.of("root", "parent"), F2, List.of("root")));
+    when(folders.findResourcesOpenThroughAFolder(any())).thenReturn(Set.of(F1));
+
+    try (var data = mockStatic(CedarDataServices.class)) {
+      data.when(CedarDataServices::getInstance).thenReturn(services);
+      new RegenerateSearchIndexTask(config).regenerateSearchIndex(true, null);
+    }
+
+    var documents = openSearch.index(openSearch.indexNames().iterator().next()).documents;
+    assertEquals("[\"root\",\"parent\"]", documents.get(F1).path("ancestorFolderIds").toString());
+    assertTrue(documents.get(F1).path("isOpenEffective").booleanValue());
+    assertEquals("parent", documents.get(F1).path("info").path("parentFolderId").asText());
+    assertEquals("[\"root\"]", documents.get(F2).path("ancestorFolderIds").toString());
+    assertFalse(documents.get(F2).path("isOpenEffective").booleanValue());
+    assertFalse(documents.get(F2).has("versionKey"), "a folder has no version");
   }
 
   /**

@@ -66,6 +66,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -102,7 +103,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
    * name instead ({@link #roleKeyProbe}). Without users and groups, a page of results weighs about as
    * much as what it shows.
    */
-  static final String[] RESULT_FIELDS = {"info", COMPUTED_EVERYBODY_PERMISSION};
+  static final String[] RESULT_FIELDS = {"info", COMPUTED_EVERYBODY_PERMISSION, TERM_SOURCES, ANSWERS_EXPANDED};
 
   /** The indexed datatype of a value constraint. */
   static final String INFO_DATATYPE = "info.datatype";
@@ -117,6 +118,11 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   enum Fetch {
     /** The fields a result is assembled from, and which of the searching user's role keys the hit holds. */
     RESULTS,
+    /**
+     * The fields a result is assembled from, without the named role-key probe. Used by callers (such as
+     * REST search endpoints) that always perform live graph authorization and replace per-hit permissions.
+     */
+    RESULTS_WITHOUT_ROLE_PROBE,
     /** Nothing but the hit's sort values, which is all a skipped page is read for. */
     POSITIONS
   }
@@ -186,10 +192,34 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                      int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
                                      Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
                                      Optional<ValueCountFilter> valueCount) throws CedarProcessingException {
+    return search(rctx, query, resourceTypes, version, publicationStatus, sortList, limit, offset,
+        SearchFilters.fromLegacy(categoryId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount));
+  }
+
+  /** Executes a shallow OpenSearch query with all filter criteria encapsulated in {@link SearchFilters}. */
+  public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                     ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                     List<String> sortList, int limit, int offset, SearchFilters filters)
+      throws CedarProcessingException {
+    return search(rctx, query, resourceTypes, version, publicationStatus, sortList, limit, offset, filters, true);
+  }
+
+  /**
+   * Executes a shallow OpenSearch query with all filter criteria encapsulated in {@link SearchFilters}.
+   *
+   * @param includeRoleProbe when {@code false}, omits the per-hit named role-key probe while retaining the
+   *                         mandatory OpenSearch permission eligibility filter
+   */
+  public SearchResponseResult search(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                     ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                     List<String> sortList, int limit, int offset, SearchFilters filters,
+                                     boolean includeRoleProbe)
+      throws CedarProcessingException {
 
     try {
+      Fetch fetch = includeRoleProbe ? Fetch.RESULTS : Fetch.RESULTS_WITHOUT_ROLE_PROBE;
       SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.RESULTS);
+          publicationStatus, sortList, filters, fetch);
       SearchRequest searchRequest = new SearchRequest(indexName).source(searchSourceBuilder);
 
       // Set pagination parameters
@@ -259,12 +289,35 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                          int offset, ModifiedDateRange modified, SearchSharingFilter sharing,
                                          Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
                                          Optional<ValueCountFilter> valueCount) throws CedarProcessingException {
+    return searchDeep(rctx, query, resourceTypes, version, publicationStatus, sortList, limit, offset,
+        SearchFilters.fromLegacy(categoryId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount));
+  }
+
+  /** Executes an offset deep search with all filter criteria encapsulated in {@link SearchFilters}. */
+  public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                         ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                         List<String> sortList, int limit, int offset, SearchFilters filters)
+      throws CedarProcessingException {
+    return searchDeep(rctx, query, resourceTypes, version, publicationStatus, sortList, limit, offset, filters, true);
+  }
+
+  /**
+   * Executes an offset deep search with all filter criteria encapsulated in {@link SearchFilters}.
+   *
+   * @param includeRoleProbe when {@code false}, omits the per-hit named role-key probe while retaining the
+   *                         mandatory OpenSearch permission eligibility filter
+   */
+  public SearchResponseResult searchDeep(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                         ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                         List<String> sortList, int limit, int offset, SearchFilters filters,
+                                         boolean includeRoleProbe)
+      throws CedarProcessingException {
     String pointInTimeId = null;
     try {
       pointInTimeId = openPointInTime();
 
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.POSITIONS);
+          publicationStatus, sortList, pointInTimeId, filters, Fetch.POSITIONS);
       searchSourceBuilder.trackTotalHits(true);
 
       // A point in time carries the indices it was opened on, and OpenSearch rejects a request naming both.
@@ -295,8 +348,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       }
 
       // The requested page is the one page that brings results back, so it alone is asked for them.
+      Fetch resultsFetch = includeRoleProbe ? Fetch.RESULTS : Fetch.RESULTS_WITHOUT_ROLE_PROBE;
       SearchSourceBuilder resultsSource = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, pointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.RESULTS);
+          publicationStatus, sortList, pointInTimeId, filters, resultsFetch);
       resultsSource.trackTotalHits(totalCount < 0);
       SearchHits hits = executePage(new SearchRequest().source(resultsSource), resultsSource, limit, searchAfter);
       if (totalCount < 0) {
@@ -362,6 +416,30 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                        Object @Nullable [] searchAfter, ModifiedDateRange modified, SearchSharingFilter sharing,
                                        Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
                                        Optional<ValueCountFilter> valueCount) throws CedarException {
+    return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, sortList, limit, pointInTimeId,
+        searchAfter, SearchFilters.fromLegacy(categoryId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount));
+  }
+
+  /** Executes one page of a continuation walk with all filter criteria encapsulated in {@link SearchFilters}. */
+  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                       ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                       List<String> sortList, int limit, @Nullable String pointInTimeId,
+                                       Object @Nullable [] searchAfter, SearchFilters filters) throws CedarException {
+    return searchDeepPage(rctx, query, resourceTypes, version, publicationStatus, sortList, limit, pointInTimeId,
+        searchAfter, filters, true);
+  }
+
+  /**
+   * Executes one page of a continuation walk with all filter criteria encapsulated in {@link SearchFilters}.
+   *
+   * @param includeRoleProbe when {@code false}, omits the per-hit named role-key probe while retaining the
+   *                         mandatory OpenSearch permission eligibility filter
+   */
+  public DeepSearchPage searchDeepPage(CedarRequestContext rctx, @Nullable String query, List<String> resourceTypes,
+                                       ResourceVersionFilter version, ResourcePublicationStatusFilter publicationStatus,
+                                       List<String> sortList, int limit, @Nullable String pointInTimeId,
+                                       Object @Nullable [] searchAfter, SearchFilters filters,
+                                       boolean includeRoleProbe) throws CedarException {
     boolean walkStarts = pointInTimeId == null;
     String walkPointInTimeId = pointInTimeId;
     if (walkPointInTimeId == null) {
@@ -381,8 +459,9 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       closePointInTime(abandoned);
     }
     try {
+      Fetch resultsFetch = includeRoleProbe ? Fetch.RESULTS : Fetch.RESULTS_WITHOUT_ROLE_PROBE;
       SearchSourceBuilder searchSourceBuilder = getDeepSearchSourceBuilder(rctx, query, resourceTypes, version,
-          publicationStatus, categoryId, sortList, walkPointInTimeId, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, Fetch.RESULTS);
+          publicationStatus, sortList, walkPointInTimeId, filters, resultsFetch);
       // Only the first page counts the result set. Every page after it is handed the total the walk
       // began with, which is also what makes the pages agree with each other.
       searchSourceBuilder.trackTotalHits(walkStarts);
@@ -436,12 +515,10 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   private SearchSourceBuilder getDeepSearchSourceBuilder(CedarRequestContext rctx, @Nullable String query,
                                                          List<String> resourceTypes, ResourceVersionFilter version,
                                                          ResourcePublicationStatusFilter publicationStatus,
-                                                         @Nullable String categoryId, List<String> sortList,
-                                                         @Nullable String pointInTimeId, ModifiedDateRange modified, SearchSharingFilter sharing,
-                                                         Optional<BooleanAnswerFilter> answer, List<String> datatypes, List<String> ownedElsewhere,
-                                                         Optional<ValueCountFilter> valueCount, Fetch fetch) throws CedarProcessingException {
+                                                         List<String> sortList, @Nullable String pointInTimeId,
+                                                         SearchFilters filters, Fetch fetch) throws CedarProcessingException {
     SearchSourceBuilder searchSourceBuilder = getSearchSourceBuilder(rctx, query, resourceTypes, version,
-        publicationStatus, categoryId, sortList, modified, sharing, answer, datatypes, ownedElsewhere, valueCount, fetch);
+        publicationStatus, sortList, filters, fetch);
     searchSourceBuilder.pointInTimeBuilder(new PointInTimeBuilder(pointInTimeId).setKeepAlive(pointInTimeKeepAlive));
     return searchSourceBuilder;
   }
@@ -489,22 +566,24 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
                                                      List<String> resourceTypes,
                                                      ResourceVersionFilter version,
                                                      ResourcePublicationStatusFilter publicationStatus,
-                                                     @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified,
-                                                     SearchSharingFilter sharing, Optional<BooleanAnswerFilter> answer,
-                                                     List<String> datatypes, List<String> ownedElsewhere,
-                                                     Optional<ValueCountFilter> valueCount, Fetch fetch) throws CedarProcessingException {
+                                                     List<String> sortList, SearchFilters filters,
+                                                     Fetch fetch) throws CedarProcessingException {
 
     SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();
 
     BoolQueryBuilder mainQuery = QueryBuilders.boolQuery();
 
+    Set<SearchQueryField> qFields = filters.qFields();
+    // A lone '*' with no q_fields acts as an unconditional wildcard view, matching the omitted-q listing.
+    String activeQuery = (query == null || query.isEmpty() || (query.trim().equals("*") && qFields.isEmpty()))
+        ? null : query;
     // Folders first only groups the results, so a search that names nothing else still ranks each group.
-    boolean ranked = query != null && !query.isBlank()
+    boolean ranked = activeQuery != null && !activeQuery.isBlank()
         && (sortList == null || sortList.stream().allMatch(ElasticsearchPermissionEnabledContentSearchingWorker::groupsFolders));
     boolean hasAnswerQuery = false;
-    if (query != null && !query.isEmpty()) {
-      String rawQuery = query;
-      String processed = preprocessQuery(query);
+    if (activeQuery != null) {
+      String rawQuery = activeQuery;
+      String processed = preprocessQuery(activeQuery);
 
       // Compile the syntax tree before Lucene analysis discards quote and escape provenance.
       // The index's analyzers, rather than a whitespace analyzer here, tokenize literal phrases.
@@ -515,14 +594,19 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         throw invalidQuery("Error processing query: check quotes, parentheses and operators", e);
       }
       hasAnswerQuery = containsAnswerQuery(parsed);
+      boolean rankName = qFields.isEmpty() || qFields.contains(SearchQueryField.NAME);
+      boolean rankIdentifier = qFields.contains(SearchQueryField.IDENTIFIER);
       if (ranked) {
         if (!hasAnswerQuery) {
-          rankByName(mainQuery, rawQuery);
+          if (rankName) rankByName(mainQuery, rawQuery);
+          if (rankIdentifier) rankByIdentifier(mainQuery, rawQuery);
         } else {
           List<String> nonAnswerTerms = new ArrayList<>();
           collectNonAnswerText(parsed, nonAnswerTerms);
           if (!nonAnswerTerms.isEmpty()) {
-            rankByName(mainQuery, String.join(" ", nonAnswerTerms));
+            String nonAnswer = String.join(" ", nonAnswerTerms);
+            if (rankName) rankByName(mainQuery, nonAnswer);
+            if (rankIdentifier) rankByIdentifier(mainQuery, nonAnswer);
           }
           // Prefer short lists of permitted terms over catch-all lists, and standalone value constraints over bound field copies.
           mainQuery.should(QueryBuilders.functionScoreQuery(
@@ -533,36 +617,75 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
               QueryBuilders.termQuery(RESOURCE_TYPE, "value-constraint")).boost(4.0f));
         }
       }
-      mainQuery.must(rewriteQuery(parsed));
+      mainQuery.must(rewriteQuery(parsed, qFields));
     }
 
-    answer.ifPresent(filter -> filter.apply(mainQuery));
+    // Template-instance selector and optional typed Boolean predicates (1..10 ANDed together).
+    List<BooleanAnswerFilter> booleanAnswers = filters.booleanAnswers();
+    if (!booleanAnswers.isEmpty()) {
+      String template = filters.isBasedOn() != null ? filters.isBasedOn() : booleanAnswers.get(0).template();
+      mainQuery.filter(QueryBuilders.termQuery(RESOURCE_TYPE, "instance"));
+      mainQuery.filter(QueryBuilders.termQuery(INFO_IS_BASED_ON, template));
+      mainQuery.filter(QueryBuilders.termQuery("booleanTemplate", template));
+      for (BooleanAnswerFilter answerFilter : booleanAnswers) {
+        answerFilter.applyNested(mainQuery);
+      }
+    } else if (filters.isBasedOn() != null) {
+      mainQuery.filter(QueryBuilders.termQuery(RESOURCE_TYPE, "instance"));
+      mainQuery.filter(QueryBuilders.termQuery(INFO_IS_BASED_ON, filters.isBasedOn()));
+    }
 
     CedarUser user = rctx.getCedarUser();
     if (user == null) {
       throw new IllegalStateException("A search requires a user");
     }
     String userId = user.getId();
-    // Constrain before counting, sorting and paging, never by filtering a returned page. Shared
-    // searches include descendants accessible through a shared folder. What the user owns is left
-    // out, except inside a folder they cannot open. The index records no role for what a user may
-    // read only because everybody may, so a recorded role is enough to tell the two sharings apart.
+    SearchSharingFilter sharing = filters.sharing();
+    List<String> ownedElsewhere = filters.ownedElsewhere();
+    // Constrain before counting, sorting and paging, never by filtering a returned page. Plain sharing-root
+    // browse views (directSharingOnly) match only directly shared roots (and direct owned-elsewhere items,
+    // excluding user home folders) so shared folders are not flattened. Searches and filtered queries expand
+    // across descendants accessible through a shared folder. What the user owns is left out, except inside a
+    // folder they cannot open. The index records no role for what a user may read only because everybody may,
+    // so a recorded role is enough to tell the two sharings apart.
     if (sharing == SearchSharingFilter.SHARED_WITH_EVERYBODY) {
-      mainQuery.filter(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
-          NodeSharePermission.READ.getValue(), NodeSharePermission.WRITE.getValue()));
+      if (filters.directSharingOnly()) {
+        mainQuery.filter(QueryBuilders.termsQuery(INFO_EVERYBODY_PERMISSION,
+            NodeSharePermission.READ.getValue(), NodeSharePermission.WRITE.getValue()));
+        mainQuery.filter(QueryBuilders.boolQuery().mustNot(QueryBuilders.termQuery(INFO_IS_USER_HOME, true)));
+      } else {
+        mainQuery.filter(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
+            NodeSharePermission.READ.getValue(), NodeSharePermission.WRITE.getValue()));
+      }
     } else if (sharing == SearchSharingFilter.SHARED_WITH_ME) {
-      mainQuery.filter(QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER)));
-      QueryBuilder owned = QueryBuilders.termQuery("info.ownedBy", userId);
-      mainQuery.filter(ownedElsewhere.isEmpty()
-          ? QueryBuilders.boolQuery().mustNot(owned)
-          : QueryBuilders.boolQuery().minimumShouldMatch(1)
-              .should(QueryBuilders.boolQuery().mustNot(owned))
-              .should(QueryBuilders.termsQuery(DOCUMENT_CEDAR_ID, ownedElsewhere)));
+      QueryBuilder owned = QueryBuilders.termQuery(INFO_OWNED_BY, userId);
+      if (filters.directSharingOnly()) {
+        QueryBuilder directShare = QueryBuilders.boolQuery()
+            .filter(QueryBuilders.termsQuery(DIRECT_USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER)))
+            .mustNot(owned);
+        mainQuery.filter(ownedElsewhere.isEmpty()
+            ? directShare
+            : QueryBuilders.boolQuery().minimumShouldMatch(1)
+                .should(directShare)
+                .should(QueryBuilders.boolQuery()
+                    .filter(owned)
+                    .filter(QueryBuilders.termsQuery(DOCUMENT_CEDAR_ID, ownedElsewhere))));
+        mainQuery.filter(QueryBuilders.boolQuery().mustNot(QueryBuilders.termQuery(INFO_IS_USER_HOME, true)));
+      } else {
+        mainQuery.filter(QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER)));
+        mainQuery.filter(ownedElsewhere.isEmpty()
+            ? QueryBuilders.boolQuery().mustNot(owned)
+            : QueryBuilders.boolQuery().minimumShouldMatch(1)
+                .should(QueryBuilders.boolQuery().mustNot(owned))
+                .should(QueryBuilders.termsQuery(DOCUMENT_CEDAR_ID, ownedElsewhere)));
+      }
+    } else if (sharing == SearchSharingFilter.OWNED_BY_ME) {
+      mainQuery.filter(QueryBuilders.termQuery(INFO_OWNED_BY, userId));
     }
     if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
-      // Filter by user
+      // Filter by user (non-scoring filter context so permission alternatives never affect relevance scores)
       QueryBuilder userIdQuery = QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER));
-      BoolQueryBuilder permissionQuery = QueryBuilders.boolQuery();
+      BoolQueryBuilder permissionQuery = QueryBuilders.boolQuery().minimumShouldMatch(1);
 
       QueryBuilder everybodyReadQuery = QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
           NodeSharePermission.READ.getValue());
@@ -572,37 +695,59 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       permissionQuery.should(userIdQuery);
       permissionQuery.should(everybodyReadQuery);
       permissionQuery.should(everybodyWriteQuery);
-      mainQuery.must(permissionQuery);
+      mainQuery.filter(permissionQuery);
     }
 
     // Filter by resource type
     if (resourceTypes != null && !resourceTypes.isEmpty()) {
       QueryBuilder resourceTypesQuery = QueryBuilders.termsQuery(RESOURCE_TYPE, resourceTypes);
-      mainQuery.must(resourceTypesQuery);
+      mainQuery.filter(resourceTypesQuery);
+    }
+
+    // Filter by people (owner / creator)
+    if (!filters.ownedBy().isEmpty()) {
+      mainQuery.filter(QueryBuilders.termsQuery(INFO_OWNED_BY, filters.ownedBy()));
+    }
+    if (!filters.createdBy().isEmpty()) {
+      mainQuery.filter(QueryBuilders.termsQuery(INFO_PAV_CREATED_BY, filters.createdBy()));
     }
 
     // Filter by value-constraint datatype. Only a value constraint records one, so the filter keeps value
     // constraints alone, and a document indexed before the datatype was recorded matches no datatype.
-    if (datatypes != null && !datatypes.isEmpty()) {
-      mainQuery.filter(QueryBuilders.termsQuery(INFO_DATATYPE, datatypes));
+    if (!filters.datatypes().isEmpty()) {
+      mainQuery.filter(QueryBuilders.termsQuery(INFO_DATATYPE, filters.datatypes()));
     }
 
     // Filter by exact or bounded indexed value count.
-    valueCount.ifPresent(filter -> filter.apply(mainQuery));
+    if (filters.valueCount() != null) {
+      filters.valueCount().apply(mainQuery);
+    }
 
-    // Filter version
+    // Filter by terminology source, source system, and rule kind.
+    if (!filters.termSources().isEmpty()) {
+      mainQuery.filter(QueryBuilders.termsQuery(TERM_SOURCES, filters.termSources()));
+    }
+    if (!filters.sourceSystems().isEmpty()) {
+      mainQuery.filter(QueryBuilders.termsQuery(SOURCE_SYSTEMS, filters.sourceSystems()));
+    }
+    if (!filters.ruleKinds().isEmpty()) {
+      mainQuery.filter(QueryBuilders.termsQuery(RULE_KINDS, filters.ruleKinds()));
+    }
+
+    // Filter version (latest / latest-by-status) and semantic version range.
     if (version != null && version != ResourceVersionFilter.ALL) {
-      BoolQueryBuilder versionQuery = QueryBuilders.boolQuery();
+      BoolQueryBuilder versionQuery = QueryBuilders.boolQuery().minimumShouldMatch(1);
       BoolQueryBuilder inner1Query = QueryBuilders.boolQuery();
       BoolQueryBuilder inner2Query = QueryBuilders.boolQuery();
       if (version == ResourceVersionFilter.LATEST) {
         QueryBuilder versionEqualsQuery = QueryBuilders.termsQuery(INFO_IS_LATEST_VERSION, true);
-        inner1Query.must(versionEqualsQuery);
+        inner1Query.filter(versionEqualsQuery);
         QueryBuilder versionExistsQuery = QueryBuilders.existsQuery(INFO_IS_LATEST_VERSION);
         inner2Query.mustNot(versionExistsQuery);
       } else if (version == ResourceVersionFilter.LATEST_BY_STATUS) {
         QueryBuilder versionEquals1Query = QueryBuilders.termsQuery(INFO_IS_LATEST_PUBLISHED_VERSION, true);
         QueryBuilder versionEquals2Query = QueryBuilders.termsQuery(INFO_IS_LATEST_DRAFT_VERSION, true);
+        inner1Query.minimumShouldMatch(1);
         inner1Query.should(versionEquals1Query);
         inner1Query.should(versionEquals2Query);
         QueryBuilder versionExists1Query = QueryBuilders.existsQuery(INFO_IS_LATEST_PUBLISHED_VERSION);
@@ -612,39 +757,59 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       }
       versionQuery.should(inner1Query);
       versionQuery.should(inner2Query);
-      mainQuery.must(versionQuery);
+      mainQuery.filter(versionQuery);
     }
+    filters.versionRange().apply(mainQuery);
 
-    // Filter publicationStatus
+    // Filter publicationStatus strictly: non-versioned resources (folders, instances) carry no bibo:status
+    // and are excluded when bibo:published or bibo:draft is requested.
     if (publicationStatus != null && publicationStatus != ResourcePublicationStatusFilter.ALL) {
-      BoolQueryBuilder publicationStatusQuery = QueryBuilders.boolQuery();
-      BoolQueryBuilder inner1Query = QueryBuilders.boolQuery();
-      QueryBuilder publicationStatusEqualsQuery = QueryBuilders.termsQuery(INFO_BIBO_STATUS,
-          publicationStatus.getValue());
-      inner1Query.must(publicationStatusEqualsQuery);
-      BoolQueryBuilder inner2Query = QueryBuilders.boolQuery();
-      QueryBuilder publicationStatusExistsQuery = QueryBuilders.existsQuery(INFO_BIBO_STATUS);
-      inner2Query.mustNot(publicationStatusExistsQuery);
-      publicationStatusQuery.should(inner1Query);
-      publicationStatusQuery.should(inner2Query);
-      mainQuery.must(publicationStatusQuery);
+      mainQuery.filter(QueryBuilders.termQuery(INFO_BIBO_STATUS, publicationStatus.getValue()));
     }
 
-    // Filter by category id
-    if (categoryId != null && !categoryId.isEmpty()) {
-      QueryBuilder categoryIdQuery = QueryBuilders.termsQuery(CATEGORIES, categoryId);
-      mainQuery.must(categoryIdQuery);
+    // Filter by category ids (OR for 'any', AND for 'all').
+    if (!filters.categoryIds().isEmpty()) {
+      if (filters.categoryMatch() == CategoryMatch.ALL && filters.categoryIds().size() > 1) {
+        for (String cid : filters.categoryIds()) {
+          mainQuery.filter(QueryBuilders.termQuery(CATEGORIES, cid));
+        }
+      } else {
+        mainQuery.filter(QueryBuilders.termsQuery(CATEGORIES, filters.categoryIds()));
+      }
     }
 
     // Filter by modified date range
+    ModifiedDateRange modified = filters.modified();
     if (!modified.isUnbounded()) {
       var range = QueryBuilders.rangeQuery(INFO_PAV_LAST_UPDATED_ON);
       if (modified.after() != null) range.gte(modified.after());
       if (modified.before() != null) range.lt(modified.before());
       mainQuery.filter(range);
     }
-    if (fetch == Fetch.RESULTS) {
-      mainQuery.filter(roleKeyProbe(userId));
+
+    // Filter by created date range
+    ModifiedDateRange created = filters.created();
+    if (!created.isUnbounded()) {
+      var range = QueryBuilders.rangeQuery(INFO_PAV_CREATED_ON);
+      if (created.after() != null) range.gte(created.after());
+      if (created.before() != null) range.lt(created.before());
+      mainQuery.filter(range);
+    }
+
+    // Filter by ancestor folder subtree (naturally intersected with caller permissions).
+    if (filters.folderId() != null) {
+      mainQuery.filter(QueryBuilders.termQuery(ANCESTOR_FOLDER_IDS, filters.folderId()));
+    }
+
+    // Filter by effective OpenView openness (direct or inherited through an open ancestor folder).
+    if (filters.isOpen() != null) {
+      mainQuery.filter(QueryBuilders.termQuery(IS_OPEN_EFFECTIVE, filters.isOpen()));
+    }
+
+    if (fetch == Fetch.RESULTS || fetch == Fetch.RESULTS_WITHOUT_ROLE_PROBE) {
+      if (fetch == Fetch.RESULTS) {
+        mainQuery.filter(roleKeyProbe(userId));
+      }
       searchSourceBuilder.fetchSource(RESULT_FIELDS, null);
       searchSourceBuilder.docValueField(VALUE_COUNT);
       if (hasAnswerQuery) {
@@ -670,6 +835,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
           case SORT_BY_NAME -> searchSourceBuilder.sort(byName(sortOrder)).sort(INFO_SCHEMA_NAME, sortOrder);
           case SORT_LAST_UPDATED_ON_FIELD -> searchSourceBuilder.sort(INFO_PAV_LAST_UPDATED_ON, sortOrder);
           case SORT_CREATED_ON_FIELD -> searchSourceBuilder.sort(INFO_PAV_CREATED_ON, sortOrder);
+          case SORT_VERSION_FIELD -> searchSourceBuilder.sort(
+              SortBuilders.fieldSort(VERSION_KEY).order(sortOrder).unmappedType("keyword").missing("_last"));
         }
       }
     }
@@ -714,6 +881,13 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     }
     addRank(mainQuery, QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, typed), 100);
     addRank(mainQuery, QueryBuilders.matchQuery(INFO_SCHEMA_NAME_WORDS, typed).operator(Operator.AND), 50);
+  }
+
+  private static void rankByIdentifier(BoolQueryBuilder mainQuery, String query) {
+    String typed = query.strip();
+    if (enclosedByQuotes(typed)) typed = removeEnclosingQuotes(typed).strip();
+    if (typed.isEmpty() || typed.length() > NameLength.MAX) return;
+    addRank(mainQuery, QueryBuilders.termQuery(INFO_SCHEMA_IDENTIFIER, typed), 1000);
   }
 
   private static void addRank(BoolQueryBuilder mainQuery, QueryBuilder clause, float score) {
@@ -765,36 +939,36 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
   private static final int MAX_QUERY_NESTING_DEPTH = 64;
 
   /** Preserve the Boolean grammar while compiling each original, unanalysed search atom. */
-  private QueryBuilder rewriteQuery(QueryNode node) throws CedarProcessingException {
-    return rewriteQuery(node, 0);
+  private QueryBuilder rewriteQuery(QueryNode node, Set<SearchQueryField> qFields) throws CedarProcessingException {
+    return rewriteQuery(node, qFields, 0);
   }
 
-  private QueryBuilder rewriteQuery(QueryNode node, int depth) throws CedarProcessingException {
+  private QueryBuilder rewriteQuery(QueryNode node, Set<SearchQueryField> qFields, int depth) throws CedarProcessingException {
     if (depth > MAX_QUERY_NESTING_DEPTH) {
       throw invalidQuery("Search query nesting exceeds maximum depth of " + MAX_QUERY_NESTING_DEPTH, null);
     }
-    if (node instanceof GroupQueryNode group) return rewriteQuery(group.getChild(), depth + 1);
+    if (node instanceof GroupQueryNode group) return rewriteQuery(group.getChild(), qFields, depth + 1);
     if (node instanceof BooleanQueryNode bool) {
       BoolQueryBuilder result = QueryBuilders.boolQuery();
       for (QueryNode child : bool.getChildren()) {
         if (child instanceof ModifierQueryNode modifier) {
-          QueryBuilder clause = rewriteQuery(modifier.getChild(), depth + 1);
+          QueryBuilder clause = rewriteQuery(modifier.getChild(), qFields, depth + 1);
           if (modifier.getModifier() == ModifierQueryNode.Modifier.MOD_NOT) result.mustNot(clause);
           else if (modifier.getModifier() == ModifierQueryNode.Modifier.MOD_REQ || node instanceof AndQueryNode)
             result.must(clause);
           else result.should(clause);
-        } else if (node instanceof AndQueryNode) result.must(rewriteQuery(child, depth + 1));
-        else result.should(rewriteQuery(child, depth + 1));
+        } else if (node instanceof AndQueryNode) result.must(rewriteQuery(child, qFields, depth + 1));
+        else result.should(rewriteQuery(child, qFields, depth + 1));
       }
       return result;
     }
     if (node instanceof ModifierQueryNode modifier) {
-      QueryBuilder child = rewriteQuery(modifier.getChild(), depth + 1);
+      QueryBuilder child = rewriteQuery(modifier.getChild(), qFields, depth + 1);
       return modifier.getModifier() == ModifierQueryNode.Modifier.MOD_NOT
           ? QueryBuilders.boolQuery().mustNot(child) : child;
     }
     if (node.getClass() == FieldQueryNode.class || node instanceof QuotedFieldQueryNode)
-      return rewriteTermQuery((FieldQueryNode) node);
+      return rewriteTermQuery((FieldQueryNode) node, qFields);
     throw invalidQuery("Unsupported search syntax: " + node.getClass().getSimpleName(), null);
   }
 
@@ -849,26 +1023,73 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
         .should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, phrase));
   }
 
-  private QueryBuilder rewriteTermQuery(FieldQueryNode term) throws CedarProcessingException {
+  private static QueryBuilder phraseInFields(String phrase, Set<SearchQueryField> qFields) {
+    BoolQueryBuilder matches = QueryBuilders.boolQuery();
+    if (qFields.contains(SearchQueryField.NAME)) {
+      matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, phrase).boost(10));
+    }
+    if (qFields.contains(SearchQueryField.DESCRIPTION)) {
+      matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_DESCRIPTION_WORDS, phrase));
+    }
+    if (qFields.contains(SearchQueryField.IDENTIFIER)) {
+      matches.should(QueryBuilders.termQuery(INFO_SCHEMA_IDENTIFIER, phrase).boost(10));
+      matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_IDENTIFIER_WORDS, phrase));
+    }
+    return matches;
+  }
+
+  private QueryBuilder rewriteTermQuery(FieldQueryNode term, Set<SearchQueryField> qFields) throws CedarProcessingException {
     String fieldName = term.getFieldAsString();
     String value = term.getTextAsString();
     boolean quoted = term instanceof QuotedFieldQueryNode;
     if (value.isEmpty()) throw invalidQuery("A search term must not be empty", null);
     if (fieldName == null || fieldName.isEmpty()) {
-      if (quoted || isEncodedUrl(value)) return phraseInNameOrSummary(decodeUrls(value));
+      String decoded = decodeUrls(value);
+      if (quoted || isEncodedUrl(value)) {
+        return qFields.isEmpty() ? phraseInNameOrSummary(decoded) : phraseInFields(decoded, qFields);
+      }
       String pattern = queryPattern(term.getText());
       boolean wildcard = hasWildcard(term.getText());
       if (!wildcard) pattern = "*" + pattern + "*";
-      BoolQueryBuilder matches = QueryBuilders.boolQuery()
-          .should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME_WORDS).boost(10))
-          .should(QueryBuilders.queryStringQuery(pattern).field(SUMMARY_RAW_TEXT));
-      // Text analysis splits a term such as atlas-1611, a/b or an email address into adjacent words, drops
-      // punctuation at either end, and splits Chinese and Japanese text into characters. No pattern that holds
-      // the whole term can match those words, so also search for the word sequence. An escaped wildcard is
-      // excluded, because the caller asked for that exact character.
-      if (!wildcard && SPLIT_BY_ANALYSIS.matcher(value).find() && value.indexOf('*') < 0 && value.indexOf('?') < 0) {
-        matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, decodeUrls(value)).boost(10));
-        matches.should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, decodeUrls(value)));
+      boolean splitPhrase = !wildcard && SPLIT_BY_ANALYSIS.matcher(value).find()
+          && value.indexOf('*') < 0 && value.indexOf('?') < 0;
+      if (qFields.isEmpty()) {
+        BoolQueryBuilder matches = QueryBuilders.boolQuery()
+            .should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME_WORDS).boost(10))
+            .should(QueryBuilders.queryStringQuery(pattern).field(SUMMARY_RAW_TEXT));
+        // Text analysis splits a term such as atlas-1611, a/b or an email address into adjacent words, drops
+        // punctuation at either end, and splits Chinese and Japanese text into characters. No pattern that holds
+        // the whole term can match those words, so also search for the word sequence. An escaped wildcard is
+        // excluded, because the caller asked for that exact character.
+        if (splitPhrase) {
+          matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, decoded).boost(10));
+          matches.should(QueryBuilders.matchPhraseQuery(SUMMARY_RAW_TEXT, decoded));
+        }
+        return matches;
+      }
+      BoolQueryBuilder matches = QueryBuilders.boolQuery();
+      if (qFields.contains(SearchQueryField.NAME)) {
+        matches.should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_NAME_WORDS).boost(10));
+        if (splitPhrase) {
+          matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_NAME_WORDS, decoded).boost(10));
+        }
+      }
+      if (qFields.contains(SearchQueryField.DESCRIPTION)) {
+        matches.should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_DESCRIPTION_WORDS));
+        if (splitPhrase) {
+          matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_DESCRIPTION_WORDS, decoded));
+        }
+      }
+      if (qFields.contains(SearchQueryField.IDENTIFIER)) {
+        if (!wildcard) {
+          matches.should(QueryBuilders.termQuery(INFO_SCHEMA_IDENTIFIER, decoded).boost(10));
+        } else {
+          matches.should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_IDENTIFIER).boost(10));
+        }
+        matches.should(QueryBuilders.queryStringQuery(pattern).field(INFO_SCHEMA_IDENTIFIER_WORDS));
+        if (splitPhrase) {
+          matches.should(QueryBuilders.matchPhraseQuery(INFO_SCHEMA_IDENTIFIER_WORDS, decoded));
+        }
       }
       return matches;
     }
@@ -1249,7 +1470,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
       if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
         // Filter by user
         QueryBuilder userIdQuery = QueryBuilders.termsQuery(USERS, accessibleRoleKeys(user.getId(), role));
-        BoolQueryBuilder permissionQuery = QueryBuilders.boolQuery();
+        BoolQueryBuilder permissionQuery = QueryBuilders.boolQuery().minimumShouldMatch(1);
 
         permissionQuery.should(userIdQuery);
         if (role == ResourceRole.VIEWER) {
@@ -1260,12 +1481,12 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
           permissionQuery.should(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
               NodeSharePermission.WRITE.getValue()));
         }
-        mainQuery.must(permissionQuery);
+        mainQuery.filter(permissionQuery);
       }
 
       // Filter by resource type
       QueryBuilder resourceTypesQuery = QueryBuilders.termsQuery(RESOURCE_TYPE, resourceTypes);
-      mainQuery.must(resourceTypesQuery);
+      mainQuery.filter(resourceTypesQuery);
 
       // Set main query
       SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder();

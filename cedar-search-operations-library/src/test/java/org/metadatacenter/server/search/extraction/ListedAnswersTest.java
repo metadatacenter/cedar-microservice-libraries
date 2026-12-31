@@ -26,7 +26,11 @@ class ListedAnswersTest {
             Set.of("http://example.org/terms#former", "urn:cadsr:never"),
             Set.of("former", "NCIT:former"),
             Set.of(),
-            2),
+            2,
+            Set.of("NCIT", "CADSR"),
+            Set.of(),
+            Set.of("enumerated"),
+            true),
         read("""
             {"datatype": "iri", "values": [
               {"type": "class", "sourceAcronym": "NCIT", "termIri": "http://example.org/terms#former",
@@ -42,7 +46,11 @@ class ListedAnswersTest {
             Set.of("https://example.org/male"),
             Set.of("male"),
             Set.of(),
-            2),
+            2,
+            Set.of("CADSR-VS"),
+            Set.of(),
+            Set.of("enumerated"),
+            true),
         read("""
             {"requiredValue": false, "literals": [{"label": "Unknown", "selectedByDefault": true}],
              "classes": [{"uri": "https://example.org/male", "prefLabel": "Male", "label": "M", "type": "Value",
@@ -57,7 +65,11 @@ class ListedAnswersTest {
             Set.of("https://example.org/never"),
             Set.of("never"),
             Set.of(),
-            null), read("""
+            null,
+            Set.of(),
+            Set.of(),
+            Set.of("enumerated"),
+            false), read("""
         {"values": [
           {"type": "class", "termIri": "https://example.org/former", "termLabel": "Former Smoker"},
           {"type": "class", "termIri": "https://example.org/never", "termLabel": "Never Smoker"}],
@@ -68,7 +80,11 @@ class ListedAnswersTest {
             Set.of("https://example.org/female"),
             Set.of("female"),
             Set.of(),
-            1), read("""
+            1,
+            Set.of(),
+            Set.of(),
+            Set.of("enumerated"),
+            true), read("""
         {"classes": [{"uri": "https://example.org/male", "prefLabel": "Male", "label": "Male"},
                      {"uri": "https://example.org/female", "prefLabel": "Female", "label": "Female"}],
          "actions": [{"action": "delete", "termUri": "https://example.org/male"},
@@ -112,6 +128,9 @@ class ListedAnswersTest {
     assertTrue(merged.valueLabels().containsAll(Set.of("Multicystic kidney dysplasia", "Custom Kidney Label", "Not Assessed")));
     assertTrue(merged.valueCodes().containsAll(Set.of("HP:0000003", "HP_0000003")));
     assertEquals(Set.of("MCDK", "Multicystic renal dysplasia"), merged.valueSynonyms());
+    assertEquals(Boolean.TRUE, merged.answersExpanded());
+    assertEquals(Set.of("HP"), merged.termSources());
+    assertEquals(Set.of("enumerated"), merged.ruleKinds());
   }
 
   @Test
@@ -120,9 +139,12 @@ class ListedAnswersTest {
         {"values": [{"type": "branch", "sourceAcronym": "HP",
                      "termBaseIri": "http://purl.obolibrary.org/obo/HP_0000005",
                      "termBaseLabel": "Mode of inheritance"}]}""");
-    PossibleValues fallback = ListedAnswers.withBranchRoots(rules, ListedAnswers.of(rules));
+    PossibleValues fallback = ListedAnswers.unexpanded(rules, rules, -1);
     assertNotNull(fallback);
     assertNull(fallback.valueCount());
+    assertEquals(Boolean.FALSE, fallback.answersExpanded());
+    assertEquals(Set.of("HP"), fallback.termSources());
+    assertEquals(Set.of("branch"), fallback.ruleKinds());
     assertEquals(Set.of("Mode of inheritance"), fallback.valueLabels());
     assertEquals(Set.of("http://purl.obolibrary.org/obo/HP_0000005"), fallback.valueConcepts());
     assertEquals(Set.of("HP_0000005", "HP:0000005"), fallback.valueCodes());
@@ -156,15 +178,183 @@ class ListedAnswersTest {
       "{\"datatype\": \"xsd:string\", \"minLength\": 6, \"regex\": \"^SP-\"}",
       "{\"values\": [], \"classes\": [], \"literals\": []}",
       "{\"literals\": [{\"label\": \"  \"}, {}, {\"label\": 5}]}",
-      "{\"values\": [{\"type\": \"class\", \"termIri\": \" \"}, {\"termIri\": \"urn:x\", \"termLabel\": \"Hidden\"}]}",
-      "{\"branches\": [{\"uri\": \"https://example.org/b\", \"name\": \"Branch\"}],"
-          + " \"valueSets\": [{\"uri\": \"https://example.org/v\", \"name\": \"Set\"}]}",
-      "{\"values\": [{\"type\": \"ontology\", \"sourceAcronym\": \"DOID\"},"
-          + " {\"type\": \"reference\", \"id\": \"https://example.org/value-constraints/1\", \"version\": \"1.0.0\","
-          + "  \"resolved\": {\"values\": [{\"type\": \"class\", \"termLabel\": \"Hidden\"}]}},"
-          + " {\"type\": \"intersection\", \"of\": [{\"type\": \"class\", \"termLabel\": \"Hidden\"}]}]}"})
+      "{\"values\": [{\"type\": \"class\", \"termIri\": \" \"}, {\"termIri\": \"urn:x\", \"termLabel\": \"Hidden\"}]}"})
   void rulesThatListNoAnswerGiveNone(String rules) throws Exception {
     assertNull(read(rules));
+  }
+
+  /**
+   * A rule that admits answers without listing them still records its sources and kinds, so a whole ontology or a
+   * legacy branch is found by its vocabulary even though none of its answers is recorded.
+   */
+  @Test
+  void rulesThatListNoAnswerStillRecordTheirSourcesAndKinds() throws Exception {
+    PossibleValues legacy = read("""
+        {"branches": [{"source": "Human Phenotype Ontology (HP)", "acronym": "HP", "uri": "https://example.org/b",
+                       "name": "Branch", "maxDepth": 0}],
+         "valueSets": [{"uri": "https://example.org/v", "name": "Set", "vsCollection": "CADSR-VS"}],
+         "ontologies": [{"acronym": "DOID", "name": "Disease Ontology", "uri": "https://example.org/doid",
+                         "sourceSystem": "bioportal"}]}""");
+    assertNotNull(legacy);
+    assertEquals(Set.of(), legacy.valueLabels());
+    assertEquals(Set.of(), legacy.valueConcepts());
+    assertNull(legacy.valueCount());
+    assertEquals(Set.of("HP", "CADSR-VS", "DOID"), legacy.termSources());
+    assertEquals(Set.of("bioportal"), legacy.sourceSystems());
+    assertEquals(Set.of("branch", "value-set", "ontology"), legacy.ruleKinds());
+    assertEquals(Boolean.FALSE, legacy.answersExpanded());
+
+    PossibleValues operands = read("""
+        {"values": [{"type": "ontology", "sourceSystem": "bioportal", "sourceAcronym": "NCIT"},
+          {"type": "reference", "id": "https://example.org/value-constraints/1", "version": "1.0.0",
+           "resolved": {"values": [{"type": "branch", "sourceSystem": "fhir", "sourceAcronym": "LOINC",
+                                    "termBaseIri": "http://loinc.org/LP1", "termBaseLabel": "Root"}],
+                        "exclude": [{"type": "class", "sourceAcronym": "SNOMEDCT", "termIri": "http://snomed.info/id/1"}]}},
+          {"type": "intersection", "of": [{"type": "ontology", "sourceAcronym": "HP"},
+                                          {"type": "class", "sourceAcronym": "hp", "termLabel": "Hidden"}]}]}""");
+    assertNotNull(operands);
+    assertNull(operands.valueCount());
+    assertEquals(Set.of("NCIT", "LOINC", "SNOMEDCT", "HP"), operands.termSources(),
+        "a source cited in another case is recorded once");
+    assertEquals(Set.of("bioportal", "fhir"), operands.sourceSystems());
+    assertEquals(Set.of("ontology", "reference", "branch", "intersection", "enumerated"), operands.ruleKinds());
+    assertEquals(Boolean.FALSE, operands.answersExpanded());
+  }
+
+  /** What a rule excludes cites a source but does not give the rule its shape. */
+  @Test
+  void anExcludedOperandAddsItsSourceButNotItsKind() throws Exception {
+    PossibleValues values = read("""
+        {"values": [{"type": "ontology", "sourceAcronym": "NCIT"}],
+         "exclude": [{"type": "branch", "sourceAcronym": "NCIT", "sourceSystem": "bioportal",
+                      "termBaseIri": "http://example.org/root", "termBaseLabel": "Root"},
+                     {"type": "class", "sourceAcronym": "HP", "termIri": "http://example.org/hp"}]}""");
+    assertNotNull(values);
+    assertEquals(Set.of("ontology"), values.ruleKinds());
+    assertEquals(Set.of("NCIT", "HP"), values.termSources());
+    assertEquals(Set.of("bioportal"), values.sourceSystems());
+  }
+
+  /** A list that enumerates every answer is expanded; a list with no answer and no rule records nothing. */
+  @Test
+  void anEnumeratedListIsExpandedAndCountsItsAnswers() throws Exception {
+    PossibleValues list = read("""
+        {"values": [{"type": "class", "sourceSystem": "local", "sourceAcronym": "LOCAL",
+                     "termIri": "https://terminology.metadatacenter.org/local/x/codes/Yes", "termLabel": "Yes"}],
+         "literals": [{"label": "No"}]}""");
+    assertNotNull(list);
+    assertEquals(2, list.valueCount());
+    assertEquals(Boolean.TRUE, list.answersExpanded());
+    assertEquals(Set.of("enumerated"), list.ruleKinds());
+    assertEquals(Set.of("LOCAL"), list.termSources());
+    assertEquals(Set.of("local"), list.sourceSystems());
+  }
+
+  /**
+   * An expansion too large to index keeps the exact size the terminology server reported, with the literals listed
+   * besides, so a filter on the number of answers still finds it. A size the server itself capped stays unknown.
+   */
+  @Test
+  void anUnexpandedRuleKeepsAnExactlyReportedSize() throws Exception {
+    JsonNode rules = JsonMapper.STRICT_MAPPER.readTree("""
+        {"values": [{"type": "ontology", "sourceSystem": "bioportal", "sourceAcronym": "NCIT"}],
+         "literals": [{"label": "Not Assessed"}, {"label": "not assessed"}, {"label": "Unknown"}]}""");
+
+    PossibleValues known = ListedAnswers.unexpanded(rules, rules, 175_000);
+    assertNotNull(known);
+    assertEquals(175_002, known.valueCount());
+    assertEquals(Boolean.FALSE, known.answersExpanded());
+    assertEquals(Set.of("NCIT"), known.termSources());
+    assertEquals(Set.of("bioportal"), known.sourceSystems());
+    assertEquals(Set.of("ontology", "enumerated"), known.ruleKinds());
+    assertTrue(known.valueLabels().containsAll(Set.of("Not Assessed", "Unknown")));
+
+    PossibleValues unknown = ListedAnswers.unexpanded(rules, null, -1);
+    assertNotNull(unknown);
+    assertNull(unknown.valueCount());
+    assertEquals(Boolean.FALSE, unknown.answersExpanded());
+    assertEquals(Set.of("NCIT"), unknown.termSources());
+  }
+
+  /** A whole-ontology rule with nothing listed still yields a document when the server cannot expand it. */
+  @Test
+  void aWholeOntologyRuleIsNeverLeftWithoutADocument() throws Exception {
+    JsonNode rules = JsonMapper.STRICT_MAPPER.readTree("""
+        {"values": [{"type": "ontology", "sourceSystem": "bioportal", "sourceAcronym": "NCIT"}]}""");
+
+    PossibleValues fallback = ListedAnswers.unexpanded(rules, rules, -1);
+
+    assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of("NCIT"),
+        Set.of("bioportal"), Set.of("ontology"), false), fallback);
+  }
+
+  /** The sources of a complete expansion include the acronym each expanded term carries. */
+  @Test
+  void aCompleteExpansionAddsTheSourcesOfItsTerms() throws Exception {
+    JsonNode rules = JsonMapper.STRICT_MAPPER.readTree("""
+        {"values": [{"type": "reference", "id": "https://example.org/value-constraints/1"}]}""");
+    JsonNode resolved = JsonMapper.STRICT_MAPPER.readTree("""
+        {"values": [{"type": "reference", "id": "https://example.org/value-constraints/1",
+                     "resolved": {"values": [{"type": "ontology", "sourceAcronym": "ADMIN-GENDER"}]}}]}""");
+
+    PossibleValues merged = ListedAnswers.mergeExpanded(rules, resolved, List.of(
+        new TerminologyExpansionClient.ExpandedTerm("https://example.org/male", "male", "Male", "admin-gender",
+            List.of()),
+        new TerminologyExpansionClient.ExpandedTerm("http://snomed.info/id/248153007", "248153007", "Male",
+            "SNOMEDCT", List.of())), 2);
+
+    assertNotNull(merged);
+    assertEquals(2, merged.valueCount());
+    assertEquals(Boolean.TRUE, merged.answersExpanded());
+    assertEquals(Set.of("ADMIN-GENDER", "SNOMEDCT"), merged.termSources());
+    assertEquals(Set.of("reference", "ontology"), merged.ruleKinds());
+  }
+
+  /**
+   * When complete expansion removes an explicitly listed class (via an excluded branch, ontology,
+   * intersection, or reference), mergeExpanded must treat the expansion as authoritative and never
+   * reintroduce the excluded term's IRI, labels, or codes — while keeping overrides for admitted IRIs
+   * and independent literals.
+   */
+  @Test
+  void completeExpansionNeverReintroducesExplicitClassesRemovedByExclusionsOrIntersections() throws Exception {
+    JsonNode rules = JsonMapper.STRICT_MAPPER.readTree("""
+        {"values": [
+          {"type": "class", "sourceAcronym": "HP", "termIri": "http://purl.obolibrary.org/obo/HP_0000003",
+           "termLabel": "Kept Phenotype", "termDisplayLabel": "Custom Kept Label"},
+          {"type": "class", "sourceAcronym": "HP", "termIri": "http://purl.obolibrary.org/obo/HP_0000099",
+           "termLabel": "Excluded Phenotype", "termDisplayLabel": "Should Not Appear"}],
+         "exclude": [
+          {"type": "branch", "sourceAcronym": "HP", "termBaseIri": "http://purl.obolibrary.org/obo/HP_0000090",
+           "termBaseLabel": "Excluded Subtree"}],
+         "literals": [{"label": "Not Assessed"}]}""");
+
+    PossibleValues merged = ListedAnswers.mergeExpanded(rules, rules, List.of(
+        new TerminologyExpansionClient.ExpandedTerm(
+            "http://purl.obolibrary.org/obo/HP_0000003", "HP:0000003", "Kept Phenotype", "HP",
+            List.of("Kept Alias"))), 1);
+
+    assertNotNull(merged);
+    assertEquals(2, merged.valueCount());
+    assertEquals(Boolean.TRUE, merged.answersExpanded());
+    assertEquals(Set.of("http://purl.obolibrary.org/obo/HP_0000003"), merged.valueConcepts());
+    assertEquals(Set.of("Kept Phenotype", "Custom Kept Label", "Not Assessed"), merged.valueLabels());
+    assertEquals(Set.of("HP_0000003", "HP:0000003"), merged.valueCodes());
+    assertEquals(Set.of("Kept Alias"), merged.valueSynonyms());
+    assertFalse(merged.valueConcepts().contains("http://purl.obolibrary.org/obo/HP_0000099"));
+    assertFalse(merged.valueLabels().contains("Excluded Phenotype"));
+    assertFalse(merged.valueLabels().contains("Should Not Appear"));
+    assertFalse(merged.valueCodes().contains("HP:0000099"));
+    assertFalse(merged.valueCodes().contains("HP_0000099"));
+
+    // Empty authoritative expansion (all explicit classes excluded) retains only independent literals.
+    PossibleValues onlyLiterals = ListedAnswers.mergeExpanded(rules, rules, List.of(), 0);
+    assertNotNull(onlyLiterals);
+    assertEquals(1, onlyLiterals.valueCount());
+    assertEquals(Set.of("Not Assessed"), onlyLiterals.valueLabels());
+    assertEquals(Set.of(), onlyLiterals.valueConcepts());
+    assertEquals(Set.of(), onlyLiterals.valueCodes());
+    assertEquals(Boolean.TRUE, onlyLiterals.answersExpanded());
   }
 
   private static PossibleValues read(String rules) throws Exception {

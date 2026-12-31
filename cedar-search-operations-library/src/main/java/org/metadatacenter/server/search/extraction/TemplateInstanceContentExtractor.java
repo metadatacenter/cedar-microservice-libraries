@@ -59,7 +59,7 @@ public class TemplateInstanceContentExtractor {
 
   private final Map<String, Projection> templateNodesCache;
   private final Map<String, Optional<JsonNode>> valueConstraintRefCache;
-  private final Map<String, Optional<PossibleValues>> expansionCache;
+  private final Map<String, TerminologyExpansionClient.ExpansionResult> expansionCache;
 
   public TemplateInstanceContentExtractor(CedarConfig cedarConfig) {
     this(new ExtractionUtils(cedarConfig), TerminologyExpansionClient.forConfig(cedarConfig));
@@ -287,7 +287,14 @@ public class TemplateInstanceContentExtractor {
    * without calling the terminology server. Intensional rules (ontologies, branches, references, intersections) and
    * non-local coded classes are expanded against the local terminology server up to
    * {@link TerminologyExpansionClient#MAX_INDEX_EXPANSION} members with synonyms; over-cap or unserved constraints
-   * gracefully fall back to explicit answers plus branch roots with {@code valueCount = null}.
+   * gracefully fall back to explicit answers plus branch roots.
+   *
+   * <p>Every result records the sources and rule kinds of the rules, so a constraint with rules is never left
+   * without a document even when none of its answers can be listed. {@code answersExpanded} is true for a list that
+   * enumerates its answers and for a complete expansion, and false for intensional rules that could not be
+   * expanded. Those keep {@code valueCount} only when the terminology server reported their exact size: an
+   * expansion over the indexing cap records that size plus the literals, while an unreachable server or a size the
+   * server itself capped leaves it null.
    */
   @Nullable PossibleValues extractPossibleValues(JsonNode rules, CedarRequestContext requestContext,
                                                  boolean isIndexRegenerationTask) {
@@ -302,32 +309,35 @@ public class TemplateInstanceContentExtractor {
 
     ObjectNode resolvedRules = resolveRulesForExpansion(rules, requestContext, isIndexRegenerationTask);
     if (resolvedRules == null) {
-      PossibleValues listed = ListedAnswers.of(rules);
-      return intensional ? ListedAnswers.withBranchRoots(rules, listed) : listed;
+      return intensional ? ListedAnswers.unexpanded(rules, null, -1) : ListedAnswers.of(rules);
     }
 
+    // Cache only the raw terminology expansion keyed by the resolved terminology operands.
+    // Artifact-specific literals, value counts, and rule kinds are always merged from this artifact's
+    // own rules outside the cache so constraints sharing terminology operands never contaminate one another.
+    TerminologyExpansionClient.ExpansionResult expanded;
     String cacheKey = isIndexRegenerationTask ? resolvedRules.toString() : null;
     if (cacheKey != null) {
-      Optional<PossibleValues> cached = expansionCache.get(cacheKey);
-      if (cached != null) {
-        return cached.orElse(null);
+      expanded = expansionCache.get(cacheKey);
+      if (expanded == null) {
+        expanded = expansionClient.expand(resolvedRules);
+        if (expansionCache.size() < MAX_REBUILD_CACHE_ENTRIES) {
+          expansionCache.put(cacheKey, expanded);
+        }
       }
-    }
-
-    TerminologyExpansionClient.ExpansionResult expanded = expansionClient.expand(resolvedRules);
-    PossibleValues result;
-    if (expanded.status() == TerminologyExpansionClient.Status.COMPLETE) {
-      result = ListedAnswers.mergeExpanded(rules, expanded.terms(), expanded.total());
-    } else if (intensional) {
-      result = ListedAnswers.withBranchRoots(resolvedRules, ListedAnswers.of(rules));
     } else {
-      result = ListedAnswers.of(rules);
+      expanded = expansionClient.expand(resolvedRules);
     }
 
-    if (cacheKey != null && expansionCache.size() < MAX_REBUILD_CACHE_ENTRIES) {
-      expansionCache.put(cacheKey, Optional.ofNullable(result));
+    if (expanded.status() == TerminologyExpansionClient.Status.COMPLETE) {
+      return ListedAnswers.mergeExpanded(rules, resolvedRules, expanded.terms(), expanded.total());
+    } else if (intensional) {
+      // An over-cap expansion may still report its exact size; an unavailable one reports nothing.
+      int knownTotal = expanded.status() == TerminologyExpansionClient.Status.OVER_CAP ? expanded.total() : -1;
+      return ListedAnswers.unexpanded(rules, resolvedRules, knownTotal);
+    } else {
+      return ListedAnswers.of(rules);
     }
-    return result;
   }
 
   private static final List<String> TERMINOLOGY_RULE_KEYS = List.of(

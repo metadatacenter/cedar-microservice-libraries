@@ -231,10 +231,11 @@ class NodeSearchingServiceTest {
   @Test
   void aSearchResponseRepeatsItsRequestAndLinksItsPages() throws Exception {
     FolderServerCategory category = new FolderServerCategory();
+    category.setId(CATEGORY_ID);
     category.setName("Clinical");
+    var categoryExtract = org.metadatacenter.model.folderserver.extract.FolderServerCategoryExtract.fromCategory(category);
     CategoryServiceSession categories = mock(CategoryServiceSession.class);
-    when(categories.getCategoryById(any())).thenReturn(category);
-    when(categories.getCategoryPath(any())).thenReturn(List.of());
+    when(categories.getCategoryPath(any())).thenReturn(List.of(categoryExtract));
     when(CedarDataServices.getInstance().getCategoryServiceSession(any())).thenReturn(categories);
     when(client.search(any(SearchRequest.class), any(RequestOptions.class)))
         .thenReturn(response(7, hit(0, "user-1|viewer"), hit(1, "user-1|viewer")));
@@ -259,7 +260,9 @@ class NodeSearchingServiceTest {
     assertTrue(listing.getPaging().containsKey(HttpConstants.HEADER_LINK_TYPE_NEXT), listing.getPaging()::toString);
     assertTrue(listing.getPaging().containsKey(HttpConstants.HEADER_LINK_TYPE_PREV), listing.getPaging()::toString);
     assertEquals("Clinical", listing.getCategoryName());
-    assertEquals(List.of(), listing.getCategoryPath());
+    assertEquals(1, listing.getCategoryPath().size());
+    assertEquals("Clinical", listing.getCategoryPath().get(0).getName());
+    org.mockito.Mockito.verify(categories, org.mockito.Mockito.never()).getCategoryById(any());
   }
 
   /** A deep search and each page of a walk repeat the modification range they were asked for. */
@@ -279,6 +282,66 @@ class NodeSearchingServiceTest {
     assertEquals(modified, deep.getRequest().getModified());
     assertEquals(modified, walk.response().getRequest().getModified());
     assertEquals(4, walk.response().getCurrentOffset());
+  }
+
+  @Test
+  void assembleResponseProjectsSourceTermSourcesAndAnswersExpandedAndMultiCategoryContract() throws Exception {
+    SearchHit vcHit = new SearchHit(0);
+    vcHit.sourceRef(new BytesArray("""
+        {"info": {"@id": "https://repo.metadatacenter.org/value-constraints/11111111-1111-1111-1111-111111111111",
+                  "resourceType": "value-constraint", "schema:name": "Kidney 0",
+                  "ownedBy": "https://metadatacenter.org/users/owner"},
+         "possibleValues": {"termSources": ["NCIT", "HP"], "answersExpanded": false}}
+        """));
+    reportRoleKey(vcHit, "user-1|viewer");
+    vcHit.sortValues(new Object[]{1.0f, "cid-0"}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
+    vcHit.setDocumentField("possibleValues.valueCount",
+        new org.opensearch.common.document.DocumentField("possibleValues.valueCount", List.of(42L)));
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class))).thenReturn(response(1, vcHit));
+
+    org.metadatacenter.server.search.elasticsearch.worker.SearchFilters multiCat =
+        org.metadatacenter.server.search.elasticsearch.worker.SearchFilters.builder()
+            .categoryIds(List.of(CATEGORY_ID, CATEGORY_ID + "-2"))
+            .created(new ModifiedDateRange(50L, 90L))
+            .isBasedOn(TEMPLATE_ID)
+            .build();
+    FolderServerNodeListResponse listing = service.search(context, null, null, List.of("value-constraint"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0, URL, multiCat);
+
+    var extract = (org.metadatacenter.model.folderserver.extract.FolderServerSchemaArtifactExtract)
+        listing.getResources().get(0);
+    assertEquals(42, extract.getValueCount());
+    assertEquals(List.of("HP", "NCIT"), extract.getTermSources());
+    assertEquals(Boolean.FALSE, extract.getAnswersExpanded());
+    assertEquals(null, listing.getRequest().getCategoryId());
+    assertEquals(null, listing.getCategoryName());
+    assertEquals(TEMPLATE_ID, listing.getRequest().getIsBasedOn());
+    assertEquals(new ModifiedDateRange(50L, 90L), listing.getRequest().getCreated());
+    // Verify created stays @JsonIgnore on NodeListRequest (zero OpenAPI schema churn).
+    String reqJson = org.metadatacenter.util.json.JsonMapper.STRICT_MAPPER.writeValueAsString(listing.getRequest());
+    assertFalse(reqJson.contains("created"), reqJson);
+    assertFalse(reqJson.contains("modified"), reqJson);
+  }
+
+  @Test
+  void disablingIndexedPermissionsOmitsRoleProbeAndSkipsPerHitPermissionAssembly() throws Exception {
+    List<String> sources = new ArrayList<>();
+    when(client.search(any(SearchRequest.class), any(RequestOptions.class))).thenAnswer(invocation -> {
+      SearchRequest req = invocation.getArgument(0);
+      sources.add(req.source().toString());
+      return response(1, hit(0, null));
+    });
+
+    FolderServerNodeListResponse listing = service.search(context, "kidney", null, List.of("template"),
+        ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of(), 10, 0, URL,
+        org.metadatacenter.server.search.elasticsearch.worker.SearchFilters.NONE, false);
+
+    assertEquals(1, listing.getResources().size());
+    assertEquals(null, listing.getResources().get(0).getCurrentUserPermissions(),
+        "callers that authorize live against the graph skip preliminary indexed permission assembly");
+    assertFalse(sources.get(0).contains(ElasticsearchPermissionEnabledContentSearchingWorker.ROLE_KEY_QUERY),
+        sources.get(0));
+    assertTrue(sources.get(0).contains("user-1|viewer"), sources.get(0));
   }
 
   /**

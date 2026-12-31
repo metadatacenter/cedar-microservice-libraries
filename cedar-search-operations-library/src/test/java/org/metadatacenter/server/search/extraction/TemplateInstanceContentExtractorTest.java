@@ -458,7 +458,10 @@ class TemplateInstanceContentExtractorTest {
         error.getMessage());
   }
 
-  /** A field's value sets add nothing to what search reads from it, and the schema is read once. */
+  /**
+   * A field's value sets add no answer to what search reads from it, only the shape of its rule, so a search by rule
+   * kind still finds it. The schema is read once.
+   */
   @Test
   void aStandaloneFieldIsIndexedByItsNamesFromOneRead() throws Exception {
     ObjectNode standalone = field("field-1", "Field", "Preferred field", false, "https://example.org/vs/one");
@@ -468,7 +471,8 @@ class TemplateInstanceContentExtractorTest {
     var content = extractor.generateSchemaContent(resource(CedarResourceType.FIELD, "field-1"), requestContext, false);
     List<InfoField> output = content.infoFields();
 
-    assertNull(content.answers());
+    assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of(), Set.of(),
+        Set.of("value-set"), false), content.answers());
     assertEquals(1, output.size());
     assertEquals("Field", output.get(0).getFieldName());
     assertEquals("Preferred field", output.get(0).getFieldPrefLabel());
@@ -508,7 +512,8 @@ class TemplateInstanceContentExtractorTest {
     var templateContent = extractor.generateSchemaContent(resource(CedarResourceType.TEMPLATE, TEMPLATE_ID),
         requestContext, false);
 
-    assertEquals(new PossibleValues(Set.of("Former Smoker"), Set.of(), Set.of(), Set.of(), 1), field.answers());
+    assertEquals(new PossibleValues(Set.of("Former Smoker"), Set.of(), Set.of(), Set.of(), 1, Set.of(), Set.of(),
+        Set.of("enumerated"), true), field.answers());
     assertEquals(List.of("Smoking"), field.infoFields().stream().map(InfoField::getFieldName).toList());
     assertNull(templateContent.answers());
     assertEquals(List.of("Smoking"), templateContent.infoFields().stream().map(InfoField::getFieldName).toList());
@@ -530,7 +535,7 @@ class TemplateInstanceContentExtractorTest {
 
     assertEquals(new TemplateInstanceContentExtractor.StoredConstraint("iri",
         new PossibleValues(Set.of("Former Smoker"), Set.of("https://example.org/former"),
-            Set.of("former", "NCIT:former"), Set.of(), 1)),
+            Set.of("former", "NCIT:former"), Set.of(), 1, Set.of("NCIT"), Set.of(), Set.of("enumerated"), true)),
         extractor.storedConstraint(id, requestContext, false));
     assertEquals(new TemplateInstanceContentExtractor.StoredConstraint(null, null),
         extractor.storedConstraint(id, requestContext, false));
@@ -576,6 +581,9 @@ class TemplateInstanceContentExtractorTest {
     assertEquals(Set.of("Male", "Female"), answers.valueLabels());
     assertEquals(Set.of("male", "female"), answers.valueCodes());
     assertEquals(Set.of("M", "F"), answers.valueSynonyms());
+    assertEquals(Boolean.TRUE, answers.answersExpanded());
+    assertEquals(Set.of("ADMIN-GENDER"), answers.termSources());
+    assertEquals(Set.of("reference", "ontology"), answers.ruleKinds());
 
     expandingExtractor.clearNodesCache();
     expandingExtractor.storedConstraint(parentId, requestContext, true);
@@ -610,6 +618,61 @@ class TemplateInstanceContentExtractorTest {
     assertNull(fallback.valueCount(), "over-cap branch must not report an artificial valueCount");
     assertEquals(Set.of("All"), fallback.valueLabels());
     assertEquals(Set.of("HP_0000001", "HP:0000001"), fallback.valueCodes());
+    assertEquals(Boolean.FALSE, fallback.answersExpanded());
+    assertEquals(Set.of("HP"), fallback.termSources());
+    assertEquals(Set.of("branch"), fallback.ruleKinds());
+    assertEquals(Boolean.TRUE, localValues.answersExpanded());
+  }
+
+  /**
+   * A whole ontology larger than the indexing cap records none of its answers, but keeps the exact size the
+   * terminology server counted, with the literals beside it, so a search by the number of answers finds it.
+   */
+  @Test
+  void anOverCapExpansionOfKnownSizeKeepsItsCountAndSources() throws Exception {
+    TerminologyExpansionClient expander = TerminologyExpansionClient.custom(
+        rules -> TerminologyExpansionClient.ExpansionResult.overCap(175_000));
+    var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils, expander);
+    JsonNode wholeOntology = MAPPER.readTree("""
+        {"datatype": "iri", "values": [{"type": "ontology", "sourceSystem": "bioportal", "sourceAcronym": "NCIT"}],
+         "literals": [{"label": "Not Assessed"}]}""");
+
+    PossibleValues answers = expandingExtractor.extractPossibleValues(wholeOntology, requestContext, false);
+
+    assertEquals(175_001, answers.valueCount());
+    assertEquals(Boolean.FALSE, answers.answersExpanded());
+    assertEquals(Set.of("NCIT"), answers.termSources());
+    assertEquals(Set.of("bioportal"), answers.sourceSystems());
+    assertEquals(Set.of("ontology", "enumerated"), answers.ruleKinds());
+    assertEquals(Set.of("Not Assessed"), answers.valueLabels());
+  }
+
+  /** A whole ontology the terminology server cannot expand at all still records its source, with no count. */
+  @Test
+  void anUnavailableWholeOntologyStillRecordsItsSource() throws Exception {
+    var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils,
+        TerminologyExpansionClient.custom(rules -> TerminologyExpansionClient.ExpansionResult.UNAVAILABLE));
+    JsonNode wholeOntology = MAPPER.readTree("""
+        {"datatype": "iri", "values": [{"type": "ontology", "sourceSystem": "bioportal", "sourceAcronym": "NCIT"}]}""");
+
+    assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of("NCIT"), Set.of("bioportal"),
+            Set.of("ontology"), false),
+        expandingExtractor.extractPossibleValues(wholeOntology, requestContext, false));
+  }
+
+  /** A reference that can not be resolved is recorded by what the referencing rules themselves say. */
+  @Test
+  void anUnresolvableReferenceStillRecordsItsKind() throws Exception {
+    String refId = "https://repo.metadatacenter.org/value-constraints/missing";
+    when(extractionUtils.getArtifactById(refId, CedarResourceType.VALUE_CONSTRAINT, requestContext))
+        .thenReturn(Optional.empty());
+    JsonNode rules = MAPPER.readTree("""
+        {"datatype": "iri", "values": [{"type": "reference", "id": "%s", "version": "1.0.0"}]}""".formatted(refId));
+
+    PossibleValues answers = extractor.extractPossibleValues(rules, requestContext, false);
+
+    assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of(), Set.of(),
+        Set.of("reference"), false), answers);
   }
 
   @Test
@@ -617,20 +680,48 @@ class TemplateInstanceContentExtractorTest {
     java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
     var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/value-constraints/expand", exchange -> {
-      int n = requests.incrementAndGet();
+      requests.incrementAndGet();
       JsonNode req = MAPPER.readTree(exchange.getRequestBody());
       assertTrue(req.path("includeSynonyms").asBoolean());
       String payload;
-      if (req.path("valueConstraints").path("values").get(0).path("sourceAcronym").asText().equals("HUGE")) {
+      String acronym = req.path("valueConstraints").path("values").get(0).path("sourceAcronym").asText();
+      int offset = req.path("offset").asInt();
+      if (acronym.equals("HUGE")) {
         payload = "{\"status\":\"complete\",\"total\":5000,\"totalCapped\":false,\"offset\":0,\"limit\":200,\"members\":[]}";
-      } else if (req.path("offset").asInt() == 0) {
-        payload = """
-            {"status":"complete","total":201,"totalCapped":false,"offset":0,"limit":200,
-             "members":[{"iri":"http://example.org/a","code":"A","display":"Alpha","sourceAcronym":"TEST","synonyms":["A1"]}]}""";
+      } else if (acronym.equals("CAPPED")) {
+        payload = "{\"status\":\"complete\",\"total\":10000,\"totalCapped\":true,\"offset\":0,\"limit\":200,\"members\":[]}";
+      } else if (acronym.equals("SHORT")) {
+        // Reports total=201 but only delivers 2 members across the two pages -> must be rejected as incomplete.
+        payload = offset == 0
+            ? "{\"status\":\"complete\",\"total\":201,\"totalCapped\":false,\"offset\":0,\"limit\":200,"
+                + "\"members\":[{\"iri\":\"http://example.org/a\",\"code\":\"A\",\"display\":\"Alpha\",\"sourceAcronym\":\"TEST\"}]}"
+            : "{\"status\":\"complete\",\"total\":201,\"totalCapped\":false,\"offset\":200,\"limit\":200,"
+                + "\"members\":[{\"iri\":\"http://example.org/b\",\"code\":\"B\",\"display\":\"Beta\",\"sourceAcronym\":\"TEST\"}]}";
+      } else if (acronym.equals("CHANGED_TOTAL")) {
+        payload = offset == 0
+            ? buildExpandPage(201, false, 0, 200, "ct")
+            : "{\"status\":\"complete\",\"total\":202,\"totalCapped\":false,\"offset\":200,\"limit\":200,"
+                + "\"members\":[{\"iri\":\"http://example.org/ct/200\",\"code\":\"C200\",\"display\":\"Term 200\",\"sourceAcronym\":\"TEST\"}]}";
+      } else if (acronym.equals("CAPPED_PAGE2")) {
+        payload = offset == 0
+            ? buildExpandPage(201, false, 0, 200, "cp")
+            : "{\"status\":\"complete\",\"total\":201,\"totalCapped\":true,\"offset\":200,\"limit\":200,"
+                + "\"members\":[{\"iri\":\"http://example.org/cp/200\",\"code\":\"C200\",\"display\":\"Term 200\",\"sourceAcronym\":\"TEST\"}]}";
+      } else if (acronym.equals("EMPTY_PAGE2")) {
+        payload = offset == 0
+            ? buildExpandPage(201, false, 0, 200, "ep")
+            : "{\"status\":\"complete\",\"total\":201,\"totalCapped\":false,\"offset\":200,\"limit\":200,\"members\":[]}";
+      } else if (acronym.equals("WRONG_OFFSET")) {
+        payload = offset == 0
+            ? buildExpandPage(201, false, 0, 200, "wo")
+            : "{\"status\":\"complete\",\"total\":201,\"totalCapped\":false,\"offset\":0,\"limit\":200,"
+                + "\"members\":[{\"iri\":\"http://example.org/wo/200\",\"code\":\"C200\",\"display\":\"Term 200\",\"sourceAcronym\":\"TEST\"}]}";
+      } else if (offset == 0) {
+        payload = buildExpandPage(201, false, 0, 200, "ok");
       } else {
         payload = """
             {"status":"complete","total":201,"totalCapped":false,"offset":200,"limit":200,
-             "members":[{"iri":"http://example.org/b","code":"B","display":"Beta","sourceAcronym":"TEST"}]}""";
+             "members":[{"iri":"http://example.org/ok/200","code":"C200","display":"Term 200","sourceAcronym":"TEST"}]}""";
       }
       byte[] bytes = payload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
       exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -647,17 +738,131 @@ class TemplateInstanceContentExtractorTest {
       var expanded = client.expand(small);
       assertEquals(TerminologyExpansionClient.Status.COMPLETE, expanded.status());
       assertEquals(201, expanded.total());
-      assertEquals(2, expanded.terms().size());
-      assertEquals(List.of("A1"), expanded.terms().get(0).synonyms());
+      assertEquals(201, expanded.terms().size());
+      assertEquals(List.of("A0"), expanded.terms().get(0).synonyms());
       assertEquals(2, requests.get());
+
+      // Inconsistent or truncated multi-page expansions must degrade to UNAVAILABLE (never answersExpanded=true).
+      for (String badAcronym : List.of("SHORT", "CHANGED_TOTAL", "CAPPED_PAGE2", "EMPTY_PAGE2", "WRONG_OFFSET")) {
+        ObjectNode badRules = (ObjectNode) MAPPER.readTree(
+            "{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"" + badAcronym + "\"}]}");
+        var badResult = client.expand(badRules);
+        assertEquals(TerminologyExpansionClient.Status.UNAVAILABLE, badResult.status(),
+            badAcronym + " must be treated as incomplete/UNAVAILABLE");
+        var expandingExtractor = new TemplateInstanceContentExtractor(extractionUtils, client);
+        PossibleValues pv = expandingExtractor.extractPossibleValues(badRules, requestContext, false);
+        assertEquals(Boolean.FALSE, pv.answersExpanded(), badAcronym + " must record answersExpanded=false");
+      }
 
       requests.set(0);
       ObjectNode huge = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"HUGE\"}]}");
-      assertEquals(TerminologyExpansionClient.Status.OVER_CAP, client.expand(huge).status());
+      var overCap = client.expand(huge);
+      assertEquals(TerminologyExpansionClient.Status.OVER_CAP, overCap.status());
+      assertEquals(5000, overCap.total(), "an uncapped total is exact, so it is kept");
+      assertEquals(List.of(), overCap.terms());
       assertEquals(1, requests.get(), "over-cap expansion stops after page 1");
+
+      requests.set(0);
+      ObjectNode capped = (ObjectNode) MAPPER.readTree("{\"values\":[{\"type\":\"ontology\",\"sourceAcronym\":\"CAPPED\"}]}");
+      var cappedResult = client.expand(capped);
+      assertEquals(TerminologyExpansionClient.Status.OVER_CAP, cappedResult.status());
+      assertEquals(-1, cappedResult.total(), "a capped total is a lower bound, so it is unknown");
+      assertEquals(1, requests.get());
     } finally {
       server.stop(0);
     }
+  }
+
+  private static String buildExpandPage(int total, boolean capped, int start, int count, String prefix) {
+    StringBuilder sb = new StringBuilder();
+    sb.append("{\"status\":\"complete\",\"total\":").append(total)
+        .append(",\"totalCapped\":").append(capped)
+        .append(",\"offset\":").append(start).append(",\"limit\":200,\"members\":[");
+    for (int i = 0; i < count; i++) {
+      if (i > 0) sb.append(',');
+      int idx = start + i;
+      sb.append("{\"iri\":\"http://example.org/").append(prefix).append('/').append(idx)
+          .append("\",\"code\":\"C").append(idx)
+          .append("\",\"display\":\"Term ").append(idx)
+          .append("\",\"sourceAcronym\":\"TEST\",\"synonyms\":[\"A").append(idx).append("\"]}");
+    }
+    sb.append("]}");
+    return sb.toString();
+  }
+
+  /**
+   * During index regeneration, the expansion cache stores only the raw terminology expansion keyed by
+   * resolved terminology operands. Two constraints sharing identical terminology operands with different
+   * literals (or none) must keep their own literals, value counts, and rule kinds in both processing orders.
+   */
+  @Test
+  void rebuildExpansionCacheNeverContaminatesLiteralsOrRuleKindsAcrossConstraintsInEitherOrder() throws Exception {
+    JsonNode withOneLiteral = MAPPER.readTree("""
+        {"datatype": "iri",
+         "values": [{"type": "ontology", "sourceSystem": "fhir", "sourceAcronym": "ADMIN-GENDER"}],
+         "literals": [{"label": "Not Specified"}]}""");
+    JsonNode withTwoLiterals = MAPPER.readTree("""
+        {"datatype": "iri",
+         "values": [{"type": "ontology", "sourceSystem": "fhir", "sourceAcronym": "ADMIN-GENDER"}],
+         "literals": [{"label": "Declined"}, {"label": "Unknown"}]}""");
+    JsonNode withNoLiterals = MAPPER.readTree("""
+        {"datatype": "iri",
+         "values": [{"type": "ontology", "sourceSystem": "fhir", "sourceAcronym": "ADMIN-GENDER"}]}""");
+
+    var completeTerms = List.of(
+        new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/male", "male", "Male", "ADMIN-GENDER", List.of()),
+        new TerminologyExpansionClient.ExpandedTerm("http://hl7.org/fhir/administrative-gender/female", "female", "Female", "ADMIN-GENDER", List.of()));
+
+    for (boolean reverse : new boolean[]{false, true}) {
+      java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+      var expander = TerminologyExpansionClient.custom(rules -> {
+        calls.incrementAndGet();
+        return new TerminologyExpansionClient.ExpansionResult(
+            TerminologyExpansionClient.Status.COMPLETE, 2, completeTerms);
+      });
+      var rebuildExtractor = new TemplateInstanceContentExtractor(extractionUtils, expander);
+
+      PossibleValues pvOne;
+      PossibleValues pvTwo;
+      PossibleValues pvNone;
+      if (!reverse) {
+        pvOne = rebuildExtractor.extractPossibleValues(withOneLiteral, requestContext, true);
+        pvTwo = rebuildExtractor.extractPossibleValues(withTwoLiterals, requestContext, true);
+        pvNone = rebuildExtractor.extractPossibleValues(withNoLiterals, requestContext, true);
+      } else {
+        pvNone = rebuildExtractor.extractPossibleValues(withNoLiterals, requestContext, true);
+        pvTwo = rebuildExtractor.extractPossibleValues(withTwoLiterals, requestContext, true);
+        pvOne = rebuildExtractor.extractPossibleValues(withOneLiteral, requestContext, true);
+      }
+
+      assertEquals(1, calls.get(), "terminology expansion itself is still cached across identical operands");
+      assertEquals(3, pvOne.valueCount());
+      assertEquals(Set.of("Male", "Female", "Not Specified"), pvOne.valueLabels());
+      assertEquals(Set.of("ontology", "enumerated"), pvOne.ruleKinds());
+
+      assertEquals(4, pvTwo.valueCount());
+      assertEquals(Set.of("Male", "Female", "Declined", "Unknown"), pvTwo.valueLabels());
+      assertEquals(Set.of("ontology", "enumerated"), pvTwo.ruleKinds());
+
+      assertEquals(2, pvNone.valueCount());
+      assertEquals(Set.of("Male", "Female"), pvNone.valueLabels());
+      assertEquals(Set.of("ontology"), pvNone.ruleKinds());
+    }
+
+    // Over-cap caching also merges each artifact's own literals independently.
+    java.util.concurrent.atomic.AtomicInteger overCapCalls = new java.util.concurrent.atomic.AtomicInteger();
+    var overCapExpander = TerminologyExpansionClient.custom(rules -> {
+      overCapCalls.incrementAndGet();
+      return TerminologyExpansionClient.ExpansionResult.overCap(5000);
+    });
+    var overCapExtractor = new TemplateInstanceContentExtractor(extractionUtils, overCapExpander);
+    PossibleValues overOne = overCapExtractor.extractPossibleValues(withOneLiteral, requestContext, true);
+    PossibleValues overNone = overCapExtractor.extractPossibleValues(withNoLiterals, requestContext, true);
+    assertEquals(1, overCapCalls.get());
+    assertEquals(5001, overOne.valueCount());
+    assertEquals(Set.of("Not Specified"), overOne.valueLabels());
+    assertEquals(5000, overNone.valueCount());
+    assertEquals(Set.of(), overNone.valueLabels());
   }
 
   @ParameterizedTest

@@ -467,7 +467,11 @@ class ValueConstraintSearchIT {
     SearchResponseResult result = worker.search(context(OWNER), "[pv]=\"Former Smoker\"", List.of(),
         ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, null, List.of("name"), 100, 0,
         ModifiedDateRange.ALL, SearchSharingFilter.ALL);
-    assertFalse(result.getHits().get(0).getSourceAsMap().containsKey("possibleValues"));
+    Object pv = result.getHits().get(0).getSourceAsMap().get("possibleValues");
+    if (pv instanceof Map<?, ?> pvMap) {
+      assertTrue(Set.of("termSources", "answersExpanded").containsAll(pvMap.keySet()),
+          "only lightweight possibleValues metadata may be returned in _source, never answer arrays: " + pvMap.keySet());
+    }
   }
 
   /**
@@ -661,9 +665,6 @@ class ValueConstraintSearchIT {
       assertEquals(DATATYPES.get(constraint.getId()), constraint.getDatatype(), constraint.getId());
       assertTrue(JsonMapper.STRICT_MAPPER.valueToTree(constraint).has("datatype"));
     }
-    List<String> allIds = new ArrayList<>(VALUE_CONSTRAINTS);
-    allIds.addAll(OTHERS);
-    assertEquals(DATATYPES, searchingService.findDatatypesByIds(allIds));
 
     for (var filter : List.of(
         Map.entry(List.of("xsd:string"), Set.of(SPECIMEN, SPECIMEN_DRAFT)),

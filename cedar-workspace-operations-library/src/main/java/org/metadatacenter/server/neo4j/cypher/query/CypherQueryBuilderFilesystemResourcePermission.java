@@ -122,7 +122,10 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
           EXISTS {
             MATCH (principal)-[:VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(resource)
             WHERE principal:<LABEL.USER> OR principal:<LABEL.GROUP>
-          } AS shared
+          } AS shared,
+          EXISTS {
+            MATCH (resource)<-[:<REL.CONTAINS>*1..]-(:<LABEL.FOLDER> {<PROP.IS_OPEN>:true})
+          } AS openThroughAFolder
         """;
   }
 
@@ -158,14 +161,16 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
 
   /**
    * Traverse ancestors once for every named role; avoid six separate materialization reads. Each role says
-   * whether it comes from the Everybody group, so that it can be told from one given to the principal.
+   * whether it comes from the Everybody group, so that it can be told from one given to the principal, and
+   * whether the grant sits directly on the resource rather than on an ancestor folder.
    */
   public static String getMaterializedNamedRoles() {
     return """
         MATCH (resource:<LABEL.FILESYSTEM_RESOURCE> {<PROP.ID>:{<PH.FS_RESOURCE_ID>}})
           <-[:CONTAINS*0..]-(ancestor)
-        WITH DISTINCT ancestor
+        WITH DISTINCT resource, ancestor
         MATCH (principal)-[grant:OWNS|VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(ancestor)
+        WITH principal, grant, (ancestor = resource) AS direct
         CALL {
           WITH principal, grant
           WITH principal, grant WHERE principal:User
@@ -180,7 +185,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
           WITH principal, grant WHERE principal:Group AND type(grant) <> 'OWNS'
           RETURN principal._id AS id, true AS isGroup, type(grant) AS role, %1$s AS throughEverybody
         }
-        RETURN DISTINCT id, isGroup, role, throughEverybody
+        RETURN DISTINCT id, isGroup, role, throughEverybody, direct
         """.formatted(isEverybodyGroup("principal"));
   }
 
@@ -205,8 +210,9 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
         CALL {
           WITH resource
           MATCH (resource)<-[:CONTAINS*0..]-(ancestor)
-          WITH DISTINCT ancestor
+          WITH DISTINCT resource, ancestor
           MATCH (principal)-[grant:OWNS|VIEWER_ROLE|EDITOR_ROLE|MANAGER_ROLE]->(ancestor)
+          WITH principal, grant, (ancestor = resource) AS direct
           CALL {
             WITH principal, grant
             WITH principal, grant WHERE principal:User
@@ -222,7 +228,7 @@ public class CypherQueryBuilderFilesystemResourcePermission extends AbstractCyph
             RETURN principal._id AS principalId, true AS isGroup, type(grant) AS role, %1$s AS throughEverybody
           }
           RETURN collect(DISTINCT {id:principalId, isGroup:isGroup, role:role,
-            throughEverybody:throughEverybody}) AS grants
+            throughEverybody:throughEverybody, direct:direct}) AS grants
         }
         RETURN id, resource.<PROP.EVERYBODY_PERMISSION> AS everybody, inheritedEverybody, grants
         """.formatted(isEverybodyGroup("principal"));

@@ -269,13 +269,27 @@ public class RegenerateSearchIndexTask {
       if (permissions == null) {
         throw new CedarProcessingException("The graph holds no permissions for " + node.getId());
       }
-      return indexingService.createIndexDocumentWithParent(node, permissions,
-          facts.categories().get(node.getId()), requestContext, facts.parents().get(node.getId()));
+      return indexingService.createIndexDocumentWithPlacement(node, permissions,
+          facts.categories().get(node.getId()), requestContext, facts.placement(node.getId()));
     }
   }
 
+  /**
+   * The graph facts of one batch, read once for all of its resources.
+   *
+   * @param ancestors          every folder above each resource, from the root down (its last element is the parent)
+   * @param openThroughAFolder the resources beneath an open folder at any depth
+   */
   record GraphFacts(Map<String, CedarNodeMaterializedPermissions> permissions,
-                    Map<String, CedarNodeMaterializedCategories> categories, Map<String, String> parents) {}
+                    Map<String, CedarNodeMaterializedCategories> categories,
+                    Map<String, List<String>> ancestors, Set<String> openThroughAFolder) {
+
+    NodeIndexingService.GraphPlacement placement(String id) {
+      List<String> chain = ancestors.getOrDefault(id, List.of());
+      String parent = chain.isEmpty() ? null : chain.getLast();
+      return new NodeIndexingService.GraphPlacement(parent, chain, openThroughAFolder.contains(id));
+    }
+  }
 
   static GraphFacts readGraphFacts(List<FileSystemResource> nodes, ResourcePermissionServiceSession permissionSession,
                                    CategoryServiceSession categorySession, FolderServiceSession folderSession) {
@@ -290,11 +304,16 @@ public class RegenerateSearchIndexTask {
     try (var phase = GraphReadPhaseEvent.start("rebuild-categories", artifactIds.size())) {
       categories = categorySession.getArtifactsMaterializedCategories(artifactIds);
     }
-    Map<String, String> parents;
-    try (var phase = GraphReadPhaseEvent.start("rebuild-parents", nodes.size())) {
-      parents = folderSession.findParentFolderIds(ids);
+    Map<String, List<String>> ancestors;
+    try (var phase = GraphReadPhaseEvent.start("rebuild-ancestors", nodes.size())) {
+      ancestors = folderSession.findAncestorFolderIds(ids);
     }
-    return new GraphFacts(permissions, categories, parents);
+    Set<String> openThroughAFolder;
+    try (var phase = GraphReadPhaseEvent.start("rebuild-open-folders", nodes.size())) {
+      openThroughAFolder = folderSession.findResourcesOpenThroughAFolder(
+          nodes.stream().map(FileSystemResource::getId).toList());
+    }
+    return new GraphFacts(permissions, categories, ancestors, openThroughAFolder);
   }
 
   /**

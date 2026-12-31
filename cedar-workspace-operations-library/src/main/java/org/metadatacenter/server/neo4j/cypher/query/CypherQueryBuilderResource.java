@@ -52,6 +52,15 @@ public class CypherQueryBuilderResource extends AbstractCypherQueryBuilder {
         " RETURN DISTINCT owned.<PROP.ID> LIMIT $limit";
   }
 
+  /**
+   * The identifiers of what the user owns directly inside folders they cannot open (without flattening
+   * descendants of folders they own there), matching the root browsing view of Shared with Me.
+   */
+  public static String getOwnedElsewhereRootIdsQuery() {
+    return " MATCH (user:<LABEL.USER> {<PROP.ID>:{<PH.USER_ID>}})" + matchOwnedElsewhere() +
+        " RETURN DISTINCT resource.<PROP.ID> LIMIT $limit";
+  }
+
   public static String getSharedWithMeLookupQuery(ResourceVersionFilter version,
                                                   ResourcePublicationStatusFilter publicationStatus,
                                                   List<String> sortList) {

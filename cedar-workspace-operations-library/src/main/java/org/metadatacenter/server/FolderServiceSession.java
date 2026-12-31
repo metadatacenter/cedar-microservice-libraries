@@ -181,6 +181,13 @@ public interface FolderServiceSession {
   /** Parent IDs for at most {@link GraphReadBatch#MAX_SIZE} resources, omitting those without a root-connected parent. */
   Map<String, String> findParentFolderIds(Collection<CedarFilesystemResourceId> resourceIds);
 
+  /**
+   * Every folder above each of at most {@link GraphReadBatch#MAX_SIZE} resources, from the root down to the
+   * parent, and never the resource itself. A resource without a root-connected parent, the root among them, is
+   * omitted.
+   */
+  Map<String, List<String>> findAncestorFolderIds(Collection<CedarFilesystemResourceId> resourceIds);
+
   List<FileSystemResource> findFolderContentsFiltered(CedarFolderId folderId, List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                                                       ResourcePublicationStatusFilter publicationStatus, int limit, int offset,
                                                       List<String> sortList);
@@ -202,15 +209,31 @@ public interface FolderServiceSession {
 
   boolean moveResource(CedarArtifactId sourceArtifactId, CedarFolderId targetFolderId);
 
+  default VersionedResource<FolderServerArtifact> moveResource(CedarArtifactId sourceArtifactId,
+                                                               CedarFolderId targetFolderId,
+                                                               RevisionPrecondition precondition) {
+    return moveResource(sourceArtifactId, targetFolderId, precondition, GraphWrite.NONE);
+  }
+
+  /** As above, with {@code alongside} committed in the same transaction. */
   VersionedResource<FolderServerArtifact> moveResource(CedarArtifactId sourceArtifactId,
-                                                        CedarFolderId targetFolderId,
-                                                        RevisionPrecondition precondition);
+                                                       CedarFolderId targetFolderId,
+                                                       RevisionPrecondition precondition,
+                                                       GraphWrite alongside);
 
   boolean moveFolder(CedarFolderId sourceFolderId, CedarFolderId targetFolderId);
 
+  default VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
+                                                           CedarFolderId targetFolderId,
+                                                           RevisionPrecondition precondition) {
+    return moveFolder(sourceFolderId, targetFolderId, precondition, GraphWrite.NONE);
+  }
+
+  /** As above, with {@code alongside} committed in the same transaction. */
   VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
-                                                    CedarFolderId targetFolderId,
-                                                    RevisionPrecondition precondition);
+                                                   CedarFolderId targetFolderId,
+                                                   RevisionPrecondition precondition,
+                                                   GraphWrite alongside);
 
   FolderServerFolder ensureUserHomeExists();
 
@@ -239,6 +262,14 @@ public interface FolderServiceSession {
    * with Me lists these, and a search of it is given them.
    */
   List<String> ownedElsewhereIds();
+
+  /**
+   * The identifiers of what the user owns directly inside folders they cannot open (without descendants of
+   * folders they own there), for the plain Shared with Me root listing.
+   */
+  default List<String> ownedElsewhereRootIds() {
+    return ownedElsewhereIds();
+  }
 
   long viewSharedWithEverybodyCount(List<CedarResourceType> resourceTypeList, ResourceVersionFilter version,
                                     ResourcePublicationStatusFilter publicationStatus);

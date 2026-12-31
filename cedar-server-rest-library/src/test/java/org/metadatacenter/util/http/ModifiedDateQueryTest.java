@@ -82,6 +82,25 @@ class ModifiedDateQueryTest {
         new ModifiedDateRange(NOON, null)));
   }
 
+  @Test void createdDateRangeSharesStrictValidationAndNamesCreatedParameters() throws Exception {
+    assertEquals(ModifiedDateRange.ALL, DateRangeQuery.parseCreated(null, null));
+    assertEquals(new ModifiedDateRange(NOON, NOON + 1),
+        DateRangeQuery.parseCreated(List.of(NOON_INSTANT), List.of("2026-11-13T12:00:00.001Z")));
+    assertFalse(DateRangeQuery.CREATED_AFTER_DESCRIPTION.isBlank());
+    assertFalse(DateRangeQuery.CREATED_BEFORE_DESCRIPTION.isBlank());
+
+    CedarException numeric = assertThrows(CedarException.class,
+        () -> DateRangeQuery.parseCreated(List.of(String.valueOf(NOON)), null));
+    assertEquals(400, numeric.getErrorPack().getStatus().getStatusCode());
+    assertEquals(Set.of("created_after"), numeric.getErrorPack().getParameters().keySet());
+
+    CedarException inverted = assertThrows(CedarException.class,
+        () -> DateRangeQuery.parseCreated(List.of(NOON_INSTANT), List.of(NOON_INSTANT)));
+    assertEquals(400, inverted.getErrorPack().getStatus().getStatusCode());
+    assertEquals(Set.of("created_after", "created_before"), inverted.getErrorPack().getParameters().keySet());
+    assertTrue(inverted.getErrorPack().getMessage().contains("created_before must be later than created_after"));
+  }
+
   private static ModifiedDateRange parse(List<String> after, List<String> before) throws CedarException {
     return ModifiedDateQuery.parse(after, before);
   }

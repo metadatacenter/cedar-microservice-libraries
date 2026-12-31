@@ -1,6 +1,7 @@
 package org.metadatacenter.util.http;
 
 import org.metadatacenter.config.PaginationConfig;
+import org.metadatacenter.constant.ElasticsearchConstants;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.rest.exception.CedarAssertionException;
@@ -10,7 +11,10 @@ import org.metadatacenter.server.security.model.user.ResourceVersionFilter;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
@@ -103,12 +107,39 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
   }
 
   @Override
+  protected boolean isAllowedSortField(String field) {
+    return super.isAllowedSortField(field) || ElasticsearchConstants.SORT_VERSION_FIELD.equals(field);
+  }
+
+  @Override
+  protected Set<String> allowedSortFieldNames() {
+    Set<String> names = new LinkedHashSet<>(super.allowedSortFieldNames());
+    names.add(ElasticsearchConstants.SORT_VERSION_FIELD);
+    return Set.copyOf(names);
+  }
+
+  @Override
   public void validate() throws CedarException {
     super.validate();
     validateQ();
     validateId();
     validateMode();
+    validateModeSortCompatibility();
     validateResourceTypesWithTemplateId();
+  }
+
+  private void validateModeSortCompatibility() throws CedarException {
+    if (mode != null) {
+      for (String s : getSortList()) {
+        String field = s != null && s.startsWith("-") ? s.substring(1) : s;
+        if (ElasticsearchConstants.SORT_VERSION_FIELD.equals(field)) {
+          throw new CedarAssertionException("Sorting by 'version' is not supported with 'mode'.")
+              .badRequest()
+              .parameter("sort", s)
+              .parameter("mode", mode);
+        }
+      }
+    }
   }
 
   /**
@@ -186,30 +217,22 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
   protected void validateResourceTypesWithTemplateId() throws CedarException {
     validateTemplateId();
     if (isBasedOn != null) {
-      if (q != null) {
-        throw new CedarAssertionException("Combine 'is_based_on' with filters, not a text query; 'q' and 'is_based_on' cannot be used together.")
-            .badRequest().parameter("q", q).parameter("is_based_on", isBasedOn);
-      }
-      // The search by template lists the template's instances from the graph, ordered and paged, within any
-      // last-modified window. It applies no other selector or filter, so a request naming one is refused rather
-      // than answered as though it had not. A filter set to 'all' filters nothing and is honoured.
       refuseWithIsBasedOn("id", id);
-      refuseWithIsBasedOn("sharing", sharingInput.filter(sharing -> !sharing.isEmpty()).orElse(null));
       refuseWithIsBasedOn("mode", mode);
-      refuseWithIsBasedOn("category_id", categoryId);
       refuseWithIsBasedOn("version", version == ResourceVersionFilter.ALL ? null : getVersionAsString());
       refuseWithIsBasedOn("publication_status",
           publicationStatus == ResourcePublicationStatusFilter.ALL ? null : getPublicationStatusAsString());
       if (resourceTypesInput.isPresent()) {
-        throw new CedarAssertionException(
-            "You must not specify 'resource_types' if the 'is_based_on' is specified!")
-            .badRequest()
-            .parameter("is_based_on", isBasedOn)
-            .parameter("resource_types", resourceTypesInput.get())
-            .badRequest();
+        if (resourceTypeList.stream().anyMatch(rt -> rt != CedarResourceType.INSTANCE)) {
+          throw new CedarAssertionException(
+              "A search by 'is_based_on' returns template instances, so 'resource_types' may only be 'instance'!")
+              .badRequest()
+              .parameter("is_based_on", isBasedOn)
+              .parameter("resource_types", resourceTypesInput.get());
+        }
+        resourceTypeList = new ArrayList<>(List.of(CedarResourceType.INSTANCE));
       } else {
-        resourceTypeList = new ArrayList<>();
-        resourceTypeList.add(CedarResourceType.INSTANCE);
+        resourceTypeList = new ArrayList<>(List.of(CedarResourceType.INSTANCE));
       }
     } else {
       validateResourceTypes();
@@ -218,9 +241,8 @@ public class PagedSortedTypedSearchQuery extends PagedSortedTypedQuery {
 
   private void refuseWithIsBasedOn(String parameter, @Nullable String value) throws CedarException {
     if (value != null) {
-      throw new CedarAssertionException("A search by 'is_based_on' returns the template's instances and applies no "
-          + "other selector or filter, so it cannot honour '" + parameter + "=" + value + "'. It can be combined with "
-          + "'limit', 'offset', 'sort', 'modified_after' and 'modified_before'.")
+      throw new CedarAssertionException("A search by 'is_based_on' returns the template's instances and cannot honour '"
+          + parameter + "=" + value + "'.")
           .badRequest()
           .parameter(parameter, value)
           .parameter("is_based_on", isBasedOn);

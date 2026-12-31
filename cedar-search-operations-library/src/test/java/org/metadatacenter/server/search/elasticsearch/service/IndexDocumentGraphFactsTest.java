@@ -96,7 +96,10 @@ class IndexDocumentGraphFactsTest {
     }
   }
 
-  /** A field that lists an EPA value set is found by its own names. The list's values stay out of the document. */
+  /**
+   * A field that lists an EPA value set is found by its own names, and by the source and shape of its rule. The
+   * list's values stay out of the document.
+   */
   @Test
   void aFieldThatListsAnEpaValueSetIsIndexedByItsNamesAlone() throws Exception {
     String id = "https://repo.metadatacenter.org/template-fields/substance";
@@ -120,8 +123,75 @@ class IndexDocumentGraphFactsTest {
 
       assertEquals(List.of(new InfoField("Substance", "PFAS substance", "['field']", null, null)),
           document.getInfoFields());
-      assertNull(document.getPossibleValues());
+      assertEquals(new PossibleValues(Set.of(), Set.of(), Set.of(), Set.of(), null, Set.of("EPA-PFAS"), Set.of("epa"),
+          Set.of("value-set"), false), document.getPossibleValues());
       assertFalse(JsonMapper.STRICT_MAPPER.writeValueAsString(document).contains("epa.gov"));
+    }
+  }
+
+  /**
+   * A rebuild reads where each resource sits for a whole batch at once. The document it builds from that must be the
+   * one a live write builds from the resource's path, at any depth: the folders above from the root down, whether
+   * one of them is open, and the version as a sortable key.
+   */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"FOLDER", "TEMPLATE", "INSTANCE"})
+  void aRebuildPlacementGivesTheDocumentALiveWriteGives(CedarResourceType type) throws Exception {
+    try (var extractors = mockConstruction(TemplateInstanceContentExtractor.class, (extractor, context) -> {
+      when(extractor.generateSchemaContent(any(), any(), anyBoolean())).thenReturn(
+          new TemplateInstanceContentExtractor.SchemaContent(List.of(), null));
+      when(extractor.generateInstanceContent(any(), any(), anyBoolean())).thenReturn(
+          new TemplateInstanceContentExtractor.InstanceContent(List.of(), null, List.of()));
+    })) {
+      var config = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
+      when(config.getServers().getArtifact().getBase()).thenReturn("http://127.0.0.1:1");
+      var service = new NodeIndexingService(config, "index", mock(RestHighLevelClient.class));
+      FileSystemResource resource = switch (type) {
+        case FOLDER -> new FolderServerFolder();
+        case TEMPLATE -> new FolderServerTemplate();
+        case INSTANCE -> new FolderServerInstance();
+        default -> throw new AssertionError(type);
+      };
+      resource.setId("https://repo.metadatacenter.org/" + type.getValue() + "/placed");
+      resource.setName("Placed");
+      if (resource instanceof FolderServerTemplate template) template.setVersion("1.10.0");
+      if (resource instanceof FolderServerInstance instance) instance.setIsBasedOn(CedarTemplateId.build("t"));
+      var root = new FolderServerFolderExtract(); root.setId("root");
+      var open = new FolderServerFolderExtract(); open.setId("open"); open.setIsOpen(true);
+      var parent = new FolderServerFolderExtract(); parent.setId("parent");
+      var folders = mock(FolderServiceSession.class);
+      when(folders.findNodePathExtract(resource)).thenReturn(
+          List.of(root, open, parent, FolderServerResourceExtract.fromNode(resource)));
+      var permissions = new CedarNodeMaterializedPermissions(resource.getResourceId(), NodeSharePermission.NONE);
+
+      var live = service.createIndexDocument(resource, permissions, null, null, true, folders);
+      resource.setPathInfo(null);
+      var rebuilt = service.createIndexDocumentWithPlacement(resource, permissions, null, null,
+          new NodeIndexingService.GraphPlacement("parent", List.of("root", "open", "parent"), true));
+
+      assertEquals(JsonMapper.STRICT_MAPPER.valueToTree(live), JsonMapper.STRICT_MAPPER.valueToTree(rebuilt));
+      assertEquals(List.of("root", "open", "parent"), rebuilt.getAncestorFolderIds());
+      assertEquals(Boolean.TRUE, rebuilt.getIsOpenEffective(), "open through the folder above its parent");
+      assertEquals("parent", rebuilt.getInfo().getParentFolderId());
+      assertEquals(type == CedarResourceType.TEMPLATE ? "0000000001.0000000010.0000000000" : null,
+          rebuilt.getVersionKey());
+    }
+  }
+
+  /** A resource open itself is open whatever the folders above it are; one under no open folder is not. */
+  @Test
+  void aResourceIsOpenByItsOwnFlagOrThroughAFolderAboveIt() throws Exception {
+    for (boolean own : new boolean[]{false, true}) {
+      for (boolean through : new boolean[]{false, true}) {
+        var document = new org.metadatacenter.search.IndexingDocumentDocument("resource");
+        var info = JsonMapper.STRICT_MAPPER.convertValue(java.util.Map.of(),
+            org.metadatacenter.model.folderserver.info.FolderServerNodeInfo.class);
+        info.setIsOpen(own);
+        NodeIndexingService.setGraphDerivedFields(document, info,
+            new NodeIndexingService.GraphPlacement(null, List.of(), through));
+        assertEquals(own || through, document.getIsOpenEffective(), own + " " + through);
+        assertNull(document.getVersionKey(), "a resource without a version has no version key");
+      }
     }
   }
 }

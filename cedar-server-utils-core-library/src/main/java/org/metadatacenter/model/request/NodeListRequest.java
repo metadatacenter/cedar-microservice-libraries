@@ -11,10 +11,15 @@ import java.util.List;
 public class NodeListRequest {
 
   private ModifiedDateRange modified = ModifiedDateRange.ALL;
+  private ModifiedDateRange created = ModifiedDateRange.ALL;
 
   @com.fasterxml.jackson.annotation.JsonIgnore
   public ModifiedDateRange getModified() { return modified; }
   public void setModified(ModifiedDateRange modified) { this.modified = modified; }
+
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public ModifiedDateRange getCreated() { return created; }
+  public void setCreated(ModifiedDateRange created) { this.created = created; }
 
   private List<CedarResourceType> resourceTypes;
   private ResourceVersionFilter version;

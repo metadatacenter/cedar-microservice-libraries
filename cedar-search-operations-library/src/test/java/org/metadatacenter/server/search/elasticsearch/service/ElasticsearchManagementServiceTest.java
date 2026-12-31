@@ -20,11 +20,13 @@ import org.opensearch.client.core.CountRequest;
 import org.opensearch.client.core.CountResponse;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
@@ -151,5 +153,50 @@ class ElasticsearchManagementServiceTest {
 
     assertThrows(CedarProcessingException.class,
         () -> managementService.countDocuments("cedar-search-new"));
+  }
+
+  @Test
+  void ensureSearchIndexMappingsFallsBackPerPropertyWhenOneFieldConflicts() throws Exception {
+    CedarConfig cedarConfig = mock(CedarConfig.class, RETURNS_DEEP_STUBS);
+    org.metadatacenter.config.OpensearchMappingsConfig mappings =
+        new org.metadatacenter.config.OpensearchMappingsConfig();
+    Map<String, Object> properties = new java.util.LinkedHashMap<>();
+    properties.put("versionKey", Map.of("type", "keyword"));
+    properties.put("directUsers", Map.of("type", "keyword"));
+    properties.put("info", Map.of("properties", Map.of(
+        "schema:identifier", Map.of("type", "keyword"),
+        "everybodyPermission", Map.of("type", "keyword"),
+        "isUserHome", Map.of("type", "boolean"),
+        "isLatestPublishedVersion", Map.of("type", "boolean"))));
+    mappings.setDoc(new java.util.HashMap<>(Map.of("properties", properties)));
+    when(cedarConfig.getSearchSettingsMappingsConfig().getMappings()).thenReturn(mappings);
+
+    ElasticsearchManagementService svc = new ElasticsearchManagementService(
+        mock(OpensearchConfig.class), cedarConfig, client);
+    List<String> sentSources = new java.util.ArrayList<>();
+    when(indicesClient.putMapping(any(org.opensearch.client.indices.PutMappingRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenAnswer(invocation -> {
+          org.opensearch.client.indices.PutMappingRequest req = invocation.getArgument(0);
+          String src = req.source().utf8ToString();
+          sentSources.add(src);
+          if (src.contains("schema:identifier")) {
+            throw new org.opensearch.OpenSearchStatusException(
+                "mapper [info.schema:identifier] cannot be changed from type [text] to [keyword]",
+                org.opensearch.core.rest.RestStatus.BAD_REQUEST);
+          }
+          return new AcknowledgedResponse(true);
+        });
+
+    svc.ensureSearchIndexMappings("cedar-search-legacy");
+
+    assertEquals(7, sentSources.size(),
+        "full attempt + 6 individual fields (versionKey, directUsers, info.schema:identifier, "
+            + "info.everybodyPermission, info.isUserHome, info.isLatestPublishedVersion): "
+            + sentSources);
+    assertTrue(sentSources.stream().anyMatch(s -> s.contains("\"versionKey\"")));
+    assertTrue(sentSources.stream().anyMatch(s -> s.contains("\"directUsers\"")));
+    assertTrue(sentSources.stream().anyMatch(s -> s.contains("\"everybodyPermission\"") && !s.contains("schema:identifier")));
+    assertTrue(sentSources.stream().anyMatch(s -> s.contains("\"isUserHome\"") && !s.contains("schema:identifier")));
+    assertTrue(sentSources.stream().anyMatch(s -> s.contains("\"isLatestPublishedVersion\"") && !s.contains("schema:identifier")));
   }
 }

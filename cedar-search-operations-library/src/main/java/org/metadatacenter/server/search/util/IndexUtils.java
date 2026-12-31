@@ -178,7 +178,7 @@ public class IndexUtils {
 
   public void ensureIndexAndAliasExist(ElasticsearchManagementService esManagementService, String aliasName)
       throws CedarProcessingException {
-    int cedarIndexCount = 0;
+    List<String> matchingIndices = new ArrayList<>();
 
     log.info("Looking for existing CEDAR indices...");
     List<String> indexNames = esManagementService.getAllIndices();
@@ -187,12 +187,14 @@ public class IndexUtils {
       log.info("Looking at index:" + iName);
       if (isIndexForAlias(iName, aliasName)) {
         log.info("Found CEDAR index:" + iName);
-        cedarIndexCount++;
+        matchingIndices.add(iName);
       }
     }
-    log.info("Found total of " + cedarIndexCount + " CEDAR indices");
-    if (cedarIndexCount > 0) {
-      log.info("Nothing to do!");
+    log.info("Found total of " + matchingIndices.size() + " CEDAR indices");
+    if (!matchingIndices.isEmpty()) {
+      for (String existingIndex : matchingIndices) {
+        esManagementService.ensureSearchIndexMappings(existingIndex);
+      }
     } else {
       String newIndexName = getNewIndexName(aliasName);
       log.info("Creating brand new CEDAR index:" + newIndexName);

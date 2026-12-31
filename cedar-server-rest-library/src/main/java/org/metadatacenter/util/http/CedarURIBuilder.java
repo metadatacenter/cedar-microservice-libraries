@@ -30,6 +30,18 @@ public class CedarURIBuilder {
     return this;
   }
 
+  public CedarURIBuilder queryParams(String name, List<?> values) {
+    if (values != null) {
+      for (Object value : values) {
+        if (value != null) {
+          builder.queryParam(name, "{cedarQuery" + queryValues.size() + "}");
+          queryValues.add(value);
+        }
+      }
+    }
+    return this;
+  }
+
   public URI build() {
     return builder.build(queryValues.toArray());
   }

@@ -36,6 +36,17 @@ public final class LinkHeaderUtil {
   }
 
   public static Map<String, String> getPagingLinkHeaders(String baseUrl, Long total, Integer limit, Integer offset) {
+    return getPagingLinkHeaders(baseUrl, total, limit, offset, null);
+  }
+
+  /**
+   * Builds paging links for an offset-paged response. When {@code maxResultWindow} is supplied (for
+   * shallow search endpoints that refuse {@code offset + limit > maxResultWindow}), any {@code next}
+   * or {@code last} link whose window exceeds {@code maxResultWindow} is omitted so the endpoint
+   * never emits a link it would reject with 400.
+   */
+  public static Map<String, String> getPagingLinkHeaders(String baseUrl, Long total, Integer limit, Integer offset,
+                                                         @Nullable Integer maxResultWindow) {
     if (limit == null || limit <= 0 || total == null || total < 0) {
       return new HashMap<>();
     }
@@ -44,13 +55,17 @@ public final class LinkHeaderUtil {
     }
 
     Map<String, String> ret = new HashMap<>();
-    if ((long) offset + limit < total) {
-      URI next = createOnePagingLink(baseUrl, (long) offset + limit, limit);
+    long nextOffset = (long) offset + limit;
+    if (nextOffset < total && (maxResultWindow == null || nextOffset + limit <= maxResultWindow)) {
+      URI next = createOnePagingLink(baseUrl, nextOffset, limit);
       ret.put(HttpConstants.HEADER_LINK_TYPE_NEXT, next.toString());
     }
 
-    URI last = createOnePagingLink(baseUrl, (Math.max(0L, total - 1) / limit) * limit, limit);
-    ret.put(HttpConstants.HEADER_LINK_TYPE_LAST, last.toString());
+    long lastOffset = (Math.max(0L, total - 1) / limit) * limit;
+    if (maxResultWindow == null || lastOffset + limit <= maxResultWindow) {
+      URI last = createOnePagingLink(baseUrl, lastOffset, limit);
+      ret.put(HttpConstants.HEADER_LINK_TYPE_LAST, last.toString());
+    }
 
     URI first = createOnePagingLink(baseUrl, 0, limit);
     ret.put(HttpConstants.HEADER_LINK_TYPE_FIRST, first.toString());

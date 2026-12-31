@@ -44,6 +44,13 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
   @Nullable VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
                                                     CedarFolderId targetFolderId,
                                                     RevisionPrecondition precondition) {
+    return moveFolder(sourceFolderId, targetFolderId, precondition, GraphWrite.NONE);
+  }
+
+  @Nullable VersionedResource<FolderServerFolder> moveFolder(CedarFolderId sourceFolderId,
+                                                    CedarFolderId targetFolderId,
+                                                    RevisionPrecondition precondition,
+                                                    GraphWrite alongside) {
     if (sourceFolderId.getId().equals(targetFolderId.getId())) {
       return null;
     }
@@ -68,7 +75,7 @@ public class Neo4JProxyFolder extends AbstractNeo4JProxy {
         }
         throw e;
       }
-    }, "moving a versioned folder");
+    }, alongside, "moving a versioned folder");
   }
 
   @Nullable FolderServerFolder updateFolderById(CedarFolderId folderId, Map<NodeProperty, String> updateFields,

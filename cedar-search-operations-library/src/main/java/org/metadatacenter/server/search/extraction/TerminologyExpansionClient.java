@@ -15,13 +15,17 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Bounded index-time client for {@code POST /value-constraints/expand} on the local terminology server.
  *
  * <p>Reads only locally held snapshots via the anonymous expand endpoint and stops immediately on page 1 if an
- * expansion is unavailable, capped or exceeds {@link #MAX_INDEX_EXPANSION}. Failures degrade to {@link Status#UNAVAILABLE}
+ * expansion is unavailable, capped or exceeds {@link #MAX_INDEX_EXPANSION}. An expansion that exceeds the limit but
+ * whose total the server counted exactly is reported {@link Status#OVER_CAP} with that total; one whose total the
+ * server capped is reported with a total of -1. Failures degrade to {@link Status#UNAVAILABLE}
  * so indexing never blocks on the terminology server.
  */
 final class TerminologyExpansionClient {
@@ -55,7 +59,13 @@ final class TerminologyExpansionClient {
 
   record ExpansionResult(Status status, int total, List<ExpandedTerm> terms) {
     static final ExpansionResult UNAVAILABLE = new ExpansionResult(Status.UNAVAILABLE, 0, List.of());
-    static final ExpansionResult OVER_CAP = new ExpansionResult(Status.OVER_CAP, 0, List.of());
+    /** Too large to expand, of a size the terminology server reported only as exceeding its own cap. */
+    static final ExpansionResult OVER_CAP = new ExpansionResult(Status.OVER_CAP, -1, List.of());
+
+    /** Too large to expand, of the exact size the terminology server reported. */
+    static ExpansionResult overCap(int total) {
+      return new ExpansionResult(Status.OVER_CAP, total, List.of());
+    }
   }
 
   @FunctionalInterface
@@ -120,20 +130,54 @@ final class TerminologyExpansionClient {
     if (total < 0) {
       return ExpansionResult.UNAVAILABLE;
     }
-    if (capped || total > maxExpansion) {
+    if (capped) {
+      // The server stopped counting, so the size is unknown.
       return ExpansionResult.OVER_CAP;
+    }
+    if (total > maxExpansion) {
+      // Too many members to index, but the count is exact, so search can still filter on it.
+      return ExpansionResult.overCap(total);
     }
     if (total == 0) {
       return new ExpansionResult(Status.COMPLETE, 0, List.of());
     }
+    if (first.has("offset") && first.path("offset").asInt(-1) != 0) {
+      log.debug("Terminology expansion page 0 returned unexpected offset {}", first.path("offset").asText());
+      return ExpansionResult.UNAVAILABLE;
+    }
     List<ExpandedTerm> terms = new ArrayList<>(total);
-    appendMembers(first.path("members"), terms);
+    Set<String> seenIris = new HashSet<>(total);
+    int firstAdded = appendMembers(first.path("members"), terms, seenIris);
+    if (firstAdded == 0) {
+      log.debug("Terminology expansion reported total {} but returned no valid members on page 0", total);
+      return ExpansionResult.UNAVAILABLE;
+    }
     for (int offset = PAGE_SIZE; offset < total; offset += PAGE_SIZE) {
       JsonNode page = postPage(endpoint, resolvedRules, offset);
       if (page == null || !"complete".equals(page.path("status").asText())) {
         return ExpansionResult.UNAVAILABLE;
       }
-      appendMembers(page.path("members"), terms);
+      if (page.path("totalCapped").asBoolean(false) || page.path("total").asInt(-1) != total) {
+        log.debug("Terminology expansion changed total/capped mid-pagination at offset {} (expected total {})",
+            offset, total);
+        return ExpansionResult.UNAVAILABLE;
+      }
+      if (page.has("offset") && page.path("offset").asInt(-1) != offset) {
+        log.debug("Terminology expansion returned unexpected offset {} (expected {})",
+            page.path("offset").asText(), offset);
+        return ExpansionResult.UNAVAILABLE;
+      }
+      int added = appendMembers(page.path("members"), terms, seenIris);
+      if (added == 0) {
+        log.debug("Terminology expansion made no progress at offset {} (collected {}/{})",
+            offset, seenIris.size(), total);
+        return ExpansionResult.UNAVAILABLE;
+      }
+    }
+    if (seenIris.size() != total) {
+      log.debug("Terminology expansion collected {} distinct members but reported total {}",
+          seenIris.size(), total);
+      return ExpansionResult.UNAVAILABLE;
     }
     return new ExpansionResult(Status.COMPLETE, total, terms);
   }
@@ -167,13 +211,14 @@ final class TerminologyExpansionClient {
     }
   }
 
-  private static void appendMembers(JsonNode members, List<ExpandedTerm> out) {
+  private static int appendMembers(JsonNode members, List<ExpandedTerm> out, Set<String> seenIris) {
     if (!members.isArray()) {
-      return;
+      return 0;
     }
+    int added = 0;
     for (JsonNode member : members) {
       String iri = member.path("iri").textValue();
-      if (iri == null || iri.isBlank()) {
+      if (iri == null || iri.isBlank() || !seenIris.add(iri)) {
         continue;
       }
       String code = blankToNull(member.path("code").textValue());
@@ -189,7 +234,9 @@ final class TerminologyExpansionClient {
         }
       }
       out.add(new ExpandedTerm(iri, code, display, acronym, synonyms));
+      added++;
     }
+    return added;
   }
 
   private static @Nullable String blankToNull(@Nullable String value) {

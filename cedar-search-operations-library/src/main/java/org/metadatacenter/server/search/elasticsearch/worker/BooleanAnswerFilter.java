@@ -36,6 +36,13 @@ public record BooleanAnswerFilter(String template, String path, String state) {
   }
 
   void apply(BoolQueryBuilder query) {
+    query.filter(QueryBuilders.termQuery(RESOURCE_TYPE, "instance"))
+        .filter(QueryBuilders.termQuery(INFO_IS_BASED_ON, template))
+        .filter(QueryBuilders.termQuery("booleanTemplate", template));
+    applyNested(query);
+  }
+
+  void applyNested(BoolQueryBuilder query) {
     var row = QueryBuilders.boolQuery().filter(QueryBuilders.termQuery("booleanAnswers.path", path));
     String values = "booleanAnswers.values";
     switch (state) {
@@ -44,9 +51,6 @@ public record BooleanAnswerFilter(String template, String path, String state) {
       case "unanswered" -> row.mustNot(QueryBuilders.existsQuery(values));
       default -> throw new IllegalStateException(state);
     }
-    query.filter(QueryBuilders.termQuery(RESOURCE_TYPE, "instance"))
-        .filter(QueryBuilders.termQuery(INFO_IS_BASED_ON, template))
-        .filter(QueryBuilders.termQuery("booleanTemplate", template))
-        .filter(QueryBuilders.nestedQuery("booleanAnswers", row, ScoreMode.None));
+    query.filter(QueryBuilders.nestedQuery("booleanAnswers", row, ScoreMode.None));
   }
 }

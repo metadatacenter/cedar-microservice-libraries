@@ -27,6 +27,8 @@ class NodeListQueryTypeDetectorTest {
       "-,      -,   -,  shared-with-me,        special-folders, c1, SEARCH_CATEGORY_ID",
       "-,      -,   -,  shared-with-everybody, -,               -,  VIEW_SHARED_WITH_EVERYBODY",
       "-,      -,   -,  shared-with-me,        -,               -,  VIEW_SHARED_WITH_ME",
+      "-,      -,   -,  owned-by-me,           -,               -,  VIEW_ALL",
+      "-,      -,   -,  owned-by-me,           -,               c1, SEARCH_CATEGORY_ID",
       "-,      -,   -,  shared-with-everybody, -,               c1, SEARCH_CATEGORY_ID",
       "'',     -,   -,  shared-with-me,        -,               c1, SEARCH_CATEGORY_ID",
       "'',     -,   -,  shared-with-everybody, -,               c1, SEARCH_CATEGORY_ID",

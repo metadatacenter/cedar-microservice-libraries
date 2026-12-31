@@ -2,6 +2,7 @@ package org.metadatacenter.search;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.server.security.model.auth.NodeSharePermission;
@@ -46,6 +47,24 @@ public class IndexedDocumentDocument {
   protected List<String> users;
 
   protected List<String> categories;
+
+  /**
+   * A schema artifact's version, zero-padded so that keyword order and ranges are version order. Null for a
+   * resource without a valid version, and absent from a document indexed before the field existed.
+   */
+  protected @Nullable String versionKey;
+
+  /**
+   * Every folder above the resource, from the root down, and never the resource itself. Null in a document
+   * indexed before the field existed, which a search inside a folder then does not find.
+   */
+  protected @Nullable List<String> ancestorFolderIds;
+
+  /**
+   * Whether OpenView serves the resource: it is open itself, or a folder above it is. Null in a document indexed
+   * before the field existed.
+   */
+  protected @Nullable Boolean isOpenEffective;
 
   @SuppressWarnings("NullAway.Init")
   public IndexedDocumentDocument() { }
@@ -103,5 +122,34 @@ public class IndexedDocumentDocument {
 
   public List<String> getCategories() {
     return categories;
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable String getVersionKey() {
+    return versionKey;
+  }
+
+  public void setVersionKey(@Nullable String versionKey) {
+    this.versionKey = versionKey;
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  public @Nullable List<String> getAncestorFolderIds() {
+    return ancestorFolderIds;
+  }
+
+  public void setAncestorFolderIds(@Nullable List<String> ancestorFolderIds) {
+    this.ancestorFolderIds = ancestorFolderIds == null ? null : List.copyOf(ancestorFolderIds);
+  }
+
+  @JsonProperty("isOpenEffective")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public @Nullable Boolean getIsOpenEffective() {
+    return isOpenEffective;
+  }
+
+  @JsonProperty("isOpenEffective")
+  public void setIsOpenEffective(@Nullable Boolean isOpenEffective) {
+    this.isOpenEffective = isOpenEffective;
   }
 }

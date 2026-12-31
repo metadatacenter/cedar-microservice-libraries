@@ -53,11 +53,14 @@ class PagedQueryValidationTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"Sex:Male", "*"})
-  void templateSelectorCannotBeDiscardedByAQuery(String text) {
-    CedarAssertionException error = assertThrows(CedarAssertionException.class,
-        () -> new PagedSortedTypedSearchQuery(config).q(Optional.of(text))
-            .isBasedOn(Optional.of("https://repo.example/templates/example")).validate());
-    assertBadRequest(error);
+  void templateSelectorComposesWithTextQuery(String text) throws Exception {
+    PagedSortedTypedSearchQuery query = new PagedSortedTypedSearchQuery(config)
+        .q(Optional.of(text))
+        .isBasedOn(Optional.of("https://repo.example/templates/example"));
+    query.validate();
+    assertEquals(text, query.getQ());
+    assertEquals("https://repo.example/templates/example", query.getIsBasedOn());
+    assertEquals(List.of(CedarResourceType.INSTANCE), query.getResourceTypeList());
   }
 
   @ParameterizedTest
@@ -306,27 +309,46 @@ class PagedQueryValidationTest {
   }
 
   @Test
-  void rejectsResourceTypesWhenIsBasedOnIsPresent() {
-    PagedSortedTypedSearchQuery query = searchQuery()
+  void allowsInstanceResourceTypeAndRejectsNonInstanceTypesWhenIsBasedOnIsPresent() throws Exception {
+    PagedSortedTypedSearchQuery ok = searchQuery()
         .isBasedOn(Optional.of("https://repo.example/templates/1"))
         .resourceTypes(Optional.of("instance"));
-    CedarAssertionException error = assertThrows(CedarAssertionException.class, query::validate);
-    assertBadRequest(error);
-    assertEquals("instance", error.getErrorPack().getParameters().get("resource_types"));
+    ok.validate();
+    assertEquals(List.of(CedarResourceType.INSTANCE), ok.getResourceTypeList());
+
+    for (String badTypes : List.of("template", "instance,template", "folder", "value-constraint")) {
+      PagedSortedTypedSearchQuery bad = searchQuery()
+          .isBasedOn(Optional.of("https://repo.example/templates/1"))
+          .resourceTypes(Optional.of(badTypes));
+      CedarAssertionException error = assertThrows(CedarAssertionException.class, bad::validate, badTypes);
+      assertBadRequest(error);
+      assertEquals(badTypes, error.getErrorPack().getParameters().get("resource_types"));
+    }
+  }
+
+  @Test
+  void searchAcceptsVersionSortAndRejectsItWithMode() throws Exception {
+    for (String sort : List.of("version", "-version", "foldersFirst,version", "foldersFirst,-version")) {
+      PagedSortedTypedSearchQuery query = searchQuery().sort(Optional.of(sort));
+      query.validate();
+      assertEquals(sort, query.getSortListAsString());
+    }
+    // Non-search listings (Neo4j folder contents) still reject version sort.
+    assertBadRequest(assertThrows(CedarAssertionException.class,
+        () -> new PagedSortedQuery(config).sort(Optional.of("version")).validate()));
+    assertBadRequest(assertThrows(CedarAssertionException.class,
+        () -> typedQuery().sort(Optional.of("-version")).validate()));
+    // Graph-backed mode=special-folders also rejects version sort.
+    assertBadRequest(assertThrows(CedarAssertionException.class,
+        () -> searchQuery().mode(Optional.of("special-folders")).sort(Optional.of("version")).validate()));
   }
 
   static Stream<Arguments> selectorsASearchByTemplateCannotHonour() {
     return Stream.of(
         Arguments.of("id", "https://repo.example/template-instances/1",
             (Consumer<PagedSortedTypedSearchQuery>) q -> q.id(Optional.of("https://repo.example/template-instances/1"))),
-        Arguments.of("sharing", "shared-with-me",
-            (Consumer<PagedSortedTypedSearchQuery>) q -> q.sharing(Optional.of("shared-with-me"))),
-        Arguments.of("sharing", "shared-with-everybody",
-            (Consumer<PagedSortedTypedSearchQuery>) q -> q.sharing(Optional.of("shared-with-everybody"))),
         Arguments.of("mode", "special-folders",
             (Consumer<PagedSortedTypedSearchQuery>) q -> q.mode(Optional.of("special-folders"))),
-        Arguments.of("category_id", "https://repo.example/categories/1",
-            (Consumer<PagedSortedTypedSearchQuery>) q -> q.categoryId(Optional.of("https://repo.example/categories/1"))),
         Arguments.of("version", "latest",
             (Consumer<PagedSortedTypedSearchQuery>) q -> q.version(Optional.of("latest"))),
         Arguments.of("version", "latest-by-status",
@@ -338,8 +360,8 @@ class PagedQueryValidationTest {
   }
 
   /**
-   * A search by template lists the template's instances from the graph and applies no other selector or filter,
-   * so a request naming one is refused rather than answered as though it had not.
+   * A search by template returns instances of that template, so selectors/filters incompatible with instances
+   * are refused with 400 rather than silently ignored.
    */
   @ParameterizedTest(name = "{0}={1}")
   @MethodSource("selectorsASearchByTemplateCannotHonour")
@@ -368,6 +390,14 @@ class PagedQueryValidationTest {
                 .publicationStatus(Optional.of("all")).sort(Optional.of("createdOnTS,name"))),
         Arguments.of("a last-modified window",
             (Consumer<PagedSortedTypedSearchQuery>) q -> q.setModified(new ModifiedDateRange(1L, 2L))),
+        Arguments.of("a text query",
+            (Consumer<PagedSortedTypedSearchQuery>) q -> q.q(Optional.of("disease:CRC"))),
+        Arguments.of("a sharing view",
+            (Consumer<PagedSortedTypedSearchQuery>) q -> q.sharing(Optional.of("shared-with-me"))),
+        Arguments.of("owned-by-me sharing view",
+            (Consumer<PagedSortedTypedSearchQuery>) q -> q.sharing(Optional.of("owned-by-me"))),
+        Arguments.of("a category filter",
+            (Consumer<PagedSortedTypedSearchQuery>) q -> q.categoryId(Optional.of("https://repo.example/categories/1"))),
         Arguments.of("an empty sharing view, which means every artifact",
             (Consumer<PagedSortedTypedSearchQuery>) q -> q.sharing(Optional.of(""))));
   }

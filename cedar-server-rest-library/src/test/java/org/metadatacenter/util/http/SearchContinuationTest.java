@@ -134,4 +134,49 @@ class SearchContinuationTest {
     assertTrue(june.matches("[0-9a-f]{16}"), june);
     assertTrue(fingerprint().matches("[0-9a-f]{16}"), fingerprint());
   }
+
+  @Test
+  void aTokenIncludesAnyCanonicalFilterFragmentInItsDigest() {
+    var types = List.of("template");
+    var sort = List.of("name");
+    String baseline = SearchContinuation.fingerprint("*", null, types, "all", "all", null, sort, ModifiedDateRange.ALL);
+    assertEquals(baseline,
+        SearchContinuation.fingerprint("*", null, types, "all", "all", null, sort, ModifiedDateRange.ALL, null));
+    assertEquals(baseline,
+        SearchContinuation.fingerprint("*", null, types, "all", "all", null, sort, ModifiedDateRange.ALL, ""));
+
+    String withFilterA = SearchContinuation.fingerprint("*", null, types, "all", "all", null, sort,
+        ModifiedDateRange.ALL, "sharing=owned-by-me");
+    String withFilterB = SearchContinuation.fingerprint("*", null, types, "all", "all", null, sort,
+        ModifiedDateRange.ALL, "sharing=shared-with-me");
+    assertNotEquals(baseline, withFilterA);
+    assertNotEquals(withFilterA, withFilterB);
+    assertTrue(withFilterA.matches("[0-9a-f]{16}"), withFilterA);
+  }
+
+  @Test
+  void continuationPreservesNullSortValuesFromUnversionedResources() throws Exception {
+    Object[] versionAfter = {null, "https://repo.metadatacenter.org/folders/1"};
+    String token = SearchContinuation.of(PIT, versionAfter, USER, fingerprint(), 1, 5).encode();
+    SearchContinuation decoded = SearchContinuation.decode(token, USER, fingerprint());
+    assertArrayEquals(versionAfter, decoded.getSearchAfterValues());
+
+    Object[] foldersFirstVersionAfter = {0, null, "https://repo.metadatacenter.org/folders/1"};
+    String token2 = SearchContinuation.of(PIT, foldersFirstVersionAfter, USER, fingerprint(), 1, 5).encode();
+    SearchContinuation decoded2 = SearchContinuation.decode(token2, USER, fingerprint());
+    assertArrayEquals(foldersFirstVersionAfter, decoded2.getSearchAfterValues());
+  }
+
+  @Test
+  void fingerprintDistinguishesAbsentValuesFromLiteralNullAndDelimiterStrings() {
+    var types = List.of("template");
+    var sort = List.of("name");
+    String absentQ = SearchContinuation.fingerprint(null, null, types, "all", "all", null, sort, ModifiedDateRange.ALL);
+    String literalNullQ = SearchContinuation.fingerprint("null", null, types, "all", "all", null, sort, ModifiedDateRange.ALL);
+    assertNotEquals(absentQ, literalNullQ, "omitted q and literal 'null' must never share a fingerprint");
+
+    String pipeInQ = SearchContinuation.fingerprint("a|b", null, types, "all", "all", null, sort, ModifiedDateRange.ALL);
+    String splitAcrossQAndId = SearchContinuation.fingerprint("a", "b", types, "all", "all", null, sort, ModifiedDateRange.ALL);
+    assertNotEquals(pipeInQ, splitAcrossQAndId, "delimiter characters must not cause fingerprint collisions");
+  }
 }

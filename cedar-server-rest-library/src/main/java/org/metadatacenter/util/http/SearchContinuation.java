@@ -15,7 +15,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -43,7 +46,7 @@ public final class SearchContinuation {
 
   private final int version;
   private final String pointInTimeId;
-  private final List<Object> searchAfter;
+  private final List<@Nullable Object> searchAfter;
   private final String userId;
   private final String queryFingerprint;
   private final long rowsSeen;
@@ -52,24 +55,27 @@ public final class SearchContinuation {
   @JsonCreator
   public SearchContinuation(@JsonProperty("v") int version,
                             @JsonProperty("pit") String pointInTimeId,
-                            @JsonProperty("after") List<Object> searchAfter,
+                            @JsonProperty("after") @Nullable List<@Nullable Object> searchAfter,
                             @JsonProperty("user") String userId,
                             @JsonProperty("query") String queryFingerprint,
                             @JsonProperty("seen") long rowsSeen,
                             @JsonProperty("total") long totalCount) {
     this.version = version;
     this.pointInTimeId = pointInTimeId;
-    this.searchAfter = searchAfter;
+    // Missing sort keys (for example unversioned resources under sort=version) can be null,
+    // which List.of / List.copyOf rejects.
+    this.searchAfter = searchAfter == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(searchAfter));
     this.userId = userId;
     this.queryFingerprint = queryFingerprint;
     this.rowsSeen = rowsSeen;
     this.totalCount = totalCount;
   }
 
-  public static SearchContinuation of(String pointInTimeId, Object[] searchAfter, String userId,
+  public static SearchContinuation of(String pointInTimeId, @Nullable Object[] searchAfter, String userId,
                                       String queryFingerprint, long rowsSeen, long totalCount) {
-    return new SearchContinuation(VERSION, pointInTimeId, List.of(searchAfter), userId, queryFingerprint, rowsSeen,
-        totalCount);
+    return new SearchContinuation(VERSION, pointInTimeId,
+        Collections.unmodifiableList(new ArrayList<>(Arrays.asList(searchAfter))),
+        userId, queryFingerprint, rowsSeen, totalCount);
   }
 
   public static boolean isStart(String value) {
@@ -87,7 +93,7 @@ public final class SearchContinuation {
   }
 
   @JsonProperty("after")
-  public List<Object> getSearchAfter() {
+  public List<@Nullable Object> getSearchAfter() {
     return searchAfter;
   }
 
@@ -112,7 +118,7 @@ public final class SearchContinuation {
   }
 
   @JsonIgnore
-  public Object[] getSearchAfterValues() {
+  public @Nullable Object[] getSearchAfterValues() {
     return searchAfter.toArray();
   }
 
@@ -171,14 +177,35 @@ public final class SearchContinuation {
   public static String fingerprint(@Nullable String query, @Nullable String id, List<String> resourceTypes,
                                    @Nullable String version, @Nullable String publicationStatus,
                                    @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified) {
-    String canonical = String.join("|",
-        String.valueOf(query),
-        String.valueOf(id),
-        String.valueOf(resourceTypes),
-        String.valueOf(version),
-        String.valueOf(publicationStatus),
-        String.valueOf(categoryId),
-        String.valueOf(sortList)) + (modified.isUnbounded() ? "" : "|" + modified.after() + "|" + modified.before());
+    return fingerprint(query, id, resourceTypes, version, publicationStatus, categoryId, sortList, modified, null);
+  }
+
+  /**
+   * Identifies the search a token may be continued against, including any canonical filter fragment
+   * produced by {@code SearchFilters.fingerprintFragment()}. Leaving {@code filterFingerprint} null or
+   * empty matches the 8-argument overload identically.
+   */
+  public static String fingerprint(@Nullable String query, @Nullable String id, List<String> resourceTypes,
+                                   @Nullable String version, @Nullable String publicationStatus,
+                                   @Nullable String categoryId, List<String> sortList, ModifiedDateRange modified,
+                                   @Nullable String filterFingerprint) {
+    List<@Nullable Object> components = new ArrayList<>(10);
+    components.add(query);
+    components.add(id);
+    components.add(resourceTypes);
+    components.add(version);
+    components.add(publicationStatus);
+    components.add(categoryId);
+    components.add(sortList);
+    components.add(modified.isUnbounded() ? null : modified.after());
+    components.add(modified.isUnbounded() ? null : modified.before());
+    components.add(filterFingerprint == null || filterFingerprint.isEmpty() ? null : filterFingerprint);
+    String canonical;
+    try {
+      canonical = JsonMapper.STRICT_MAPPER.writeValueAsString(components);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("Search continuation fingerprint could not be serialized", e);
+    }
     try {
       byte[] digest = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
       StringBuilder hex = new StringBuilder();

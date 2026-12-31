@@ -168,13 +168,14 @@ class IndexUtilsTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"cedar-search", "cedar-search-2026-07-31t220000"})
-  void existingExactAliasFamilyPreventsCreation(String existingIndex) throws Exception {
+  void existingExactAliasFamilyPreventsCreationAndEnsuresMappings(String existingIndex) throws Exception {
     when(managementService.getAllIndices()).thenReturn(List.of(existingIndex));
 
     indexUtils.ensureIndexAndAliasExist(managementService, "cedar-search");
 
     verify(managementService, never()).createSearchIndex(anyString());
     verify(managementService, never()).addAlias(anyString(), anyString());
+    verify(managementService).ensureSearchIndexMappings(existingIndex);
   }
 
   @ParameterizedTest
