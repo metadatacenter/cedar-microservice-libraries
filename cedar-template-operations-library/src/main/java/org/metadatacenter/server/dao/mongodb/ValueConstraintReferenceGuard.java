@@ -123,12 +123,19 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
   private static final Duration DELETION_LEASE = Duration.ofMinutes(30);
   private final ValueConstraintDaoMongoDB valueConstraints;
   private final Limits limits;
+  private final DeletionReferenceScans deletionScans;
 
   public ValueConstraintReferenceGuard(MongoClient client, String database, Collections collections) {
     this(client, database, collections, Limits.DEFAULT);
   }
 
   public ValueConstraintReferenceGuard(MongoClient client, String database, Collections collections, Limits limits) {
+    // Group a short burst of simultaneous deletes without extending a check's deadline.
+    this(client, database, collections, limits, 64, Duration.ofMillis(25));
+  }
+
+  ValueConstraintReferenceGuard(MongoClient client, String database, Collections collections, Limits limits,
+                                int scanCapacity, Duration gatherTime) {
     var db = client.getDatabase(database);
     referrers.put(Referrer.FIELD, db.getCollection(collections.fields()).withReadPreference(ReadPreference.primary()));
     referrers.put(Referrer.ELEMENT,
@@ -145,6 +152,7 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
         .withWriteConcern(WriteConcern.MAJORITY);
     valueConstraints = new ValueConstraintDaoMongoDB(client, database, collections.valueConstraints());
     this.limits = limits;
+    this.deletionScans = new DeletionReferenceScans(scanCapacity, gatherTime, this::countDeletionReferences);
   }
 
   /**
@@ -224,15 +232,37 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
    */
   @Override
   public long countReferences(String valueConstraintId) throws IOException {
+    long deadline = System.nanoTime() + limits.maxTime().toNanos();
     try {
       if (collectionFor(Referrer.VALUE_CONSTRAINT).find(and(eq(LinkedData.ID, valueConstraintId),
           exists(TemplateReferenceGuard.DELETION_TOKEN, true))).first() == null) {
         throw new IOException("The value constraint revision is not fenced for deletion: " + valueConstraintId);
       }
+      // Every participant first checks its own fence and reservations. A writer that has already
+      // released its reservation is visible to the subsequent scan. No later request can join it.
+      long pending = openReservations(valueConstraintId, deadline);
+      return pending + deletionScans.count(valueConstraintId, deadline);
     } catch (MongoException e) {
       throw new IOException("The authoritative reference check is unavailable", e);
     }
-    return usage(valueConstraintId).total();
+  }
+
+  private Map<String, Long> countDeletionReferences(Set<String> targets, long deadline) throws IOException {
+    if (targets.size() == 1) {
+      String id = targets.iterator().next();
+      return Map.of(id, storedUsage(id, deadline, 0).total());
+    }
+    long[] scanned = {0L};
+    Map<String, Long> counts = new LinkedHashMap<>();
+    targets.forEach(id -> counts.put(id, 0L));
+    for (Referrer kind : DELETION_REFERENCE_SCAN_ORDER) {
+      scanStored(kind, new Document(), deadline, scanned, (document, previous, references) -> {
+        for (String target : matchingTargets(targets, kind, document.get(LinkedData.ID), previous, references)) {
+          counts.merge(target, 1L, Long::sum);
+        }
+      });
+    }
+    return counts;
   }
 
   /**
@@ -244,12 +274,7 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
     try {
       // Reservations first: a writer removes its reservation only after its document is visible.
       long pending = openReservations(valueConstraintId, deadline);
-      long[] scanned = {0L};
-      long fieldCount = countStored(Referrer.FIELD, valueConstraintId, deadline, scanned);
-      long elementCount = countStored(Referrer.ELEMENT, valueConstraintId, deadline, scanned);
-      long templateCount = countStored(Referrer.TEMPLATE, valueConstraintId, deadline, scanned);
-      long valueConstraintCount = countStored(Referrer.VALUE_CONSTRAINT, valueConstraintId, deadline, scanned);
-      return new ValueConstraintUsage(fieldCount, elementCount, templateCount, valueConstraintCount, pending);
+      return storedUsage(valueConstraintId, deadline, pending);
     } catch (MongoException e) {
       throw new IOException("The authoritative reference check is unavailable", e);
     }
@@ -320,22 +345,8 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
             }
           }
 
-          Set<String> matchedTargets = null;
-          if (previousVersion != null && targets.contains(previousVersion) && !previousVersion.equals(sourceId)) {
-            matchedTargets = new LinkedHashSet<>();
-            matchedTargets.add(previousVersion);
-          }
-          for (Reference reference : references) {
-            String targetId = reference.id();
-            if (targets.contains(targetId) && (referrer != Referrer.VALUE_CONSTRAINT || !targetId.equals(sourceId))) {
-              if (matchedTargets == null) {
-                matchedTargets = new LinkedHashSet<>();
-              }
-              matchedTargets.add(targetId);
-            }
-          }
-
-          if (matchedTargets != null) {
+          Set<String> matchedTargets = matchingTargets(targets, referrer, sourceId, previousVersion, references);
+          if (!matchedTargets.isEmpty()) {
             String validSourceId = requireValidReferrerId(rawId, referrer, maxIdLength);
             for (String targetId : matchedTargets) {
               if (Objects.requireNonNull(referencesByTarget.get(targetId)).add(validSourceId)) {
@@ -739,6 +750,35 @@ public final class ValueConstraintReferenceGuard implements ValueConstraintRefer
         consumer.accept(document, previousVersion, references);
       }
     }
+  }
+
+  // A document may contain several uses, including a predecessor and an operand for the same
+  // revision. Count it once for each target. A target can still retain another member of the batch.
+  private static Set<String> matchingTargets(Set<String> targets, Referrer kind, @Nullable Object sourceId,
+                                              @Nullable String previous, Set<Reference> references) {
+    Set<String> matches = null;
+    if (previous != null && targets.contains(previous) && !previous.equals(sourceId)) {
+      matches = new LinkedHashSet<>();
+      matches.add(previous);
+    }
+    for (Reference reference : references) {
+      String id = reference.id();
+      if (targets.contains(id) && (kind != Referrer.VALUE_CONSTRAINT || !id.equals(sourceId))) {
+        if (matches == null) {
+          matches = new LinkedHashSet<>();
+        }
+        matches.add(id);
+      }
+    }
+    return matches == null ? Set.of() : matches;
+  }
+
+  private ValueConstraintUsage storedUsage(String id, long deadline, long pending) throws IOException {
+    long[] scanned = {0L};
+    return new ValueConstraintUsage(countStored(Referrer.FIELD, id, deadline, scanned),
+        countStored(Referrer.ELEMENT, id, deadline, scanned),
+        countStored(Referrer.TEMPLATE, id, deadline, scanned),
+        countStored(Referrer.VALUE_CONSTRAINT, id, deadline, scanned), pending);
   }
 
   private long countStored(Referrer referrer, String valueConstraintId, long deadline, long[] scanned)

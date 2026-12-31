@@ -159,6 +159,94 @@ class ValueConstraintReferenceGuardTest {
   }
 
   @Test
+  void aSharedScanCountsEveryKindOncePerTargetEvenForReferencesBetweenParticipants() throws Exception {
+    // Count field collection queries to distinguish a shared scan from two correct but independent answers.
+    var reads = new java.util.concurrent.atomic.AtomicInteger();
+    var address = mongod.current().getServerAddress();
+    var settings = MongoClientSettings.builder()
+        .applyToClusterSettings(b -> b.hosts(List.of(new ServerAddress(address.getHost(), address.getPort()))))
+        .addCommandListener(new com.mongodb.event.CommandListener() {
+          @Override
+          public void commandStarted(com.mongodb.event.CommandStartedEvent event) {
+            if ("find".equals(event.getCommandName())
+                && collections.fields().equals(event.getCommand().getString("find").getValue())) {
+              reads.incrementAndGet();
+            }
+          }
+        }).build();
+    insert(collections.fields(), Map.of("items", List.of(binding(TEXT_ID, TEXT_VERSION), binding(TEXT_ID, TEXT_VERSION),
+        binding(NUMERIC_ID, TEXT_VERSION))));
+    insert(collections.elements(), Map.of("child", binding(TEXT_ID, TEXT_VERSION)));
+    insert(collections.templates(), Map.of("field", binding(TEXT_ID, TEXT_VERSION)));
+    raw(collections.valueConstraints()).updateOne(new Document("@id", NUMERIC_ID),
+        new Document("$set", new Document("pav:previousVersion", TEXT_ID)
+            .append("_valueConstraints.exclude", List.of(operand(TEXT_ID), operand(NUMERIC_ID)))));
+    try (var observed = MongoClients.create(settings)) {
+      guard = new ValueConstraintReferenceGuard(observed, DATABASE, collections, Limits.DEFAULT, 2, Duration.ofSeconds(2));
+      assertEquals(List.of(4L, 1L), countTogether());
+      assertEquals(1, reads.get());
+    }
+  }
+
+  @Test
+  void anInFlightWriteProtectsOnlyItsOwnTargetInASharedScan() throws Exception {
+    guard = new ValueConstraintReferenceGuard(client, DATABASE, collections, Limits.DEFAULT, 2, Duration.ofSeconds(2));
+    var field = withId(binding(TEXT_ID, TEXT_VERSION), newId("template-fields"));
+    guard.write(Referrer.FIELD, json(field), -1L, () -> {
+      try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+        var referenced = pool.submit(() -> assertThrows(ValueConstraintReferencedException.class,
+            () -> dao.delete(TEXT_ID, 1L, guard)));
+        dao.delete(NUMERIC_ID, 1L, guard);
+        referenced.get(10, TimeUnit.SECONDS);
+      } catch (Exception e) {
+        throw new IOException(e);
+      }
+      return insert(collections.fields(), field);
+    });
+    assertNotNull(dao.findPublishedRevision(TEXT_ID, TEXT_VERSION));
+    assertFalse(dao.exists(NUMERIC_ID));
+    assertEquals(1L, guard.usage(TEXT_ID).fields());
+  }
+
+  @Test
+  void unreadableDocumentsAndExceededBoundsRefuseTheEntireScanAndReleaseBothFences() throws Exception {
+    insert(collections.fields(), Map.of("@id", newId("template-fields")));
+    for (var limits : List.of(new Limits(512, 1000, 10, 1L, 10, Duration.ofMinutes(1), 10), Limits.DEFAULT)) {
+      if (limits == Limits.DEFAULT) {
+        insert(collections.templates(), Map.of("_valueConstraintRef", Map.of("version", "1.0.0")));
+      }
+      guard = new ValueConstraintReferenceGuard(client, DATABASE, collections, limits, 2, Duration.ofSeconds(2));
+      try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+        var first = pool.submit(() -> assertThrows(IOException.class, () -> dao.delete(TEXT_ID, 1L, guard)));
+        assertThrows(IOException.class, () -> dao.delete(NUMERIC_ID, 1L, guard));
+        first.get(10, TimeUnit.SECONDS);
+      }
+      assertNotNull(dao.findPublishedRevision(TEXT_ID, TEXT_VERSION));
+      assertTrue(dao.exists(NUMERIC_ID));
+      assertEquals(0L, raw(collections.valueConstraints()).countDocuments(
+          new Document(TemplateReferenceGuard.DELETION_TOKEN, new Document("$exists", true))));
+    }
+  }
+
+  // Hold each fence through the count but deliberately refuse the final delete, including on a zero.
+  private List<Long> countTogether() throws Exception {
+    try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = pool.submit(() -> countWhileFenced(TEXT_ID));
+      var second = pool.submit(() -> countWhileFenced(NUMERIC_ID));
+      return List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+    }
+  }
+
+  private long countWhileFenced(String id) {
+    long[] result = {-1};
+    assertThrows(ValueConstraintReferencedException.class, () -> dao.delete(id, 1L, target -> {
+      result[0] = guard.countReferences(target);
+      return 1L;
+    }));
+    return result[0];
+  }
+
+  @Test
   void anOlderStoredVersionStillBlocksAndTheLastRemovalAllowsDeletion() throws Exception {
     String older = newId("template-fields");
     String newer = newId("template-fields");
