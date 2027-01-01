@@ -39,6 +39,8 @@ import org.opensearch.core.rest.RestStatus;
 import org.opensearch.search.DocValueFormat;
 import org.opensearch.search.SearchHit;
 import org.opensearch.search.SearchHits;
+import org.opensearch.search.aggregations.Aggregations;
+import org.opensearch.search.aggregations.bucket.terms.Terms;
 import org.opensearch.search.builder.SearchSourceBuilder;
 
 import java.util.ArrayDeque;
@@ -853,6 +855,46 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertThrows(CedarDependencyUnavailableException.class,
         () -> worker.searchAccessibleResourceCountByUser(
             List.of("template"), ResourceRole.VIEWER, user));
+  }
+
+  /** The list names nothing a user cannot read, and a reader of everything is not filtered. */
+  @Test
+  void vocabulariesAreReadOnlyFromDocumentsTheUserCanRead() throws Exception {
+    respondWithNoVocabularies();
+    assertEquals(new TermSourceList(0, List.of()), worker.findTermSources(user, "loinc", ANY_NAME, 5));
+    var source = new ObjectMapper().readTree(capturedRequest.get().source().toString());
+    assertEquals(0, source.path("size").asInt(), "no document is fetched");
+    var filters = source.at("/query/bool/filter");
+    assertEquals("possibleValues.termSources", filters.at("/0/exists/field").asText());
+    assertTrue(filters.at("/1/bool/should/0/terms/users").toString().contains("user-1|viewer"), filters.toString());
+    assertEquals("read", filters.at("/1/bool/should/1/terms/computedEverybodyPermission/0").asText());
+    assertEquals("write", filters.at("/1/bool/should/2/terms/computedEverybodyPermission/0").asText());
+    assertEquals("1", filters.at("/1/bool/minimum_should_match").asText());
+
+    user.setPermissions(List.of(CedarPermission.READ_NOT_READABLE_NODE.getPermissionName()));
+    worker.findTermSources(user, "", ANY_NAME, 5);
+    assertEquals(1, new ObjectMapper().readTree(capturedRequest.get().source().toString()).at("/query/bool/filter").size());
+  }
+
+  @Test
+  void anUnreachableIndexIsReportedRatherThanListedAsNoVocabularies() throws Exception {
+    doThrow(new IOException("connection refused"))
+        .when(client).search(any(SearchRequest.class), any(RequestOptions.class));
+    assertThrows(CedarDependencyUnavailableException.class, () -> worker.findTermSources(user, "", ANY_NAME, 5));
+  }
+
+  private static final java.util.regex.Pattern ANY_NAME = java.util.regex.Pattern.compile(".*");
+
+  private void respondWithNoVocabularies() throws Exception {
+    Terms terms = mock(Terms.class);
+    when(terms.getName()).thenReturn("possibleValues.termSources");
+    SearchHits hits = new SearchHits(new SearchHit[0], new TotalHits(0, TotalHits.Relation.EQUAL_TO), Float.NaN);
+    SearchResponse empty = new SearchResponse(new SearchResponseSections(hits, new Aggregations(List.of(terms)), null,
+        false, null, null, 1), null, 1, 1, 0, 1L, ShardSearchFailure.EMPTY_ARRAY, Clusters.EMPTY);
+    doAnswer(invocation -> {
+      capturedRequest.set(invocation.getArgument(0));
+      return empty;
+    }).when(client).search(any(SearchRequest.class), any(RequestOptions.class));
   }
 
   @Test

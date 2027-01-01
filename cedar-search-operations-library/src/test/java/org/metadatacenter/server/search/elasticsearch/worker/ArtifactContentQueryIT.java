@@ -38,10 +38,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -215,6 +217,14 @@ class ArtifactContentQueryIT {
             "sourceSystems", List.of("fhir"), "ruleKinds", List.of("enumerated"),
             "answersExpanded", true)));
 
+    // Vocabulary list fixtures: one name within another, two spellings of one name, and a name no filter accepts.
+    for (var entry : Map.of("vocab-a", List.of("VSPROBE", "vsprobe-Two", "not a token"),
+        "vocab-b", List.of("VSPROBE-TWO")).entrySet())
+      indexDoc(entry.getKey(), Map.of(
+          "cid", entry.getKey(), "summaryText", "vocabprobe", "users", List.of(key("owner")),
+          "info", Map.of("resourceType", "value-constraint", "schema:name", "vocabprobe", "ownedBy", "owner"),
+          "possibleValues", Map.of("termSources", entry.getValue())));
+
     // is_based_on + q + categories + multi-pair booleanAnswers fixtures.
     String tpl = "https://repo.example/templates/t-combo";
     indexDoc("inst-1", Map.of(
@@ -323,8 +333,9 @@ class ArtifactContentQueryIT {
     if (everybody != null) source.put("computedEverybodyPermission", everybody);
     client.index(new IndexRequest(INDEX).id(id).source(source), RequestOptions.DEFAULT);
   }
+  private static CedarUser user(String id) { CedarUser user = new CedarUser(); user.setId(id); return user; }
   private static CedarRequestContext context(String id) {
-    CedarUser user = new CedarUser(); user.setId(id);
+    CedarUser user = user(id);
     CedarRequestContext context = mock(CedarRequestContext.class);
     when(context.getCedarUser()).thenReturn(user);
     return context;
@@ -677,6 +688,32 @@ class ArtifactContentQueryIT {
 
     assertEquals(Set.of("term-hp-enum"), hitIds(null, SearchFilters.builder()
         .termSources(List.of("LOINC")).sourceSystems(List.of("fhir")).ruleKinds(List.of("enumerated")).build()));
+  }
+
+  @Test
+  void vocabulariesAreListedFromWhatTheUserCanReadAndEachOneFindsItsConstraints() throws Exception {
+    Pattern accepted = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}");
+    // Sources cited twice come before those cited once. Equal counts are in name order, and "not a token" is never listed.
+    assertEquals(new TermSourceList(7, List.of("vsprobe-Two", "DIRECTME", "DIRECTPUB", "HP", "LOINC", "NCIT", "VSPROBE")),
+        worker.findTermSources(user("owner"), "", accepted, 50));
+    assertEquals(new TermSourceList(7, List.of("vsprobe-Two", "DIRECTME")),
+        worker.findTermSources(user("owner"), " ", accepted, 2), "the total is counted before the limit");
+
+    // The whole name precedes a more widely cited name that only begins with the text, and case does not matter.
+    assertEquals(new TermSourceList(2, List.of("VSPROBE", "vsprobe-Two")),
+        worker.findTermSources(user("owner"), "VsProbe", accepted, 50));
+    assertEquals(List.of("vsprobe-Two"), worker.findTermSources(user("owner"), "-two", accepted, 50).termSources());
+    for (String unmatched : List.of("nosuchvocabulary", ".*", "not a token", "*"))
+      assertEquals(new TermSourceList(0, List.of()), worker.findTermSources(user("owner"), unmatched, accepted, 50), unmatched);
+
+    // A reader sees what is shared with them or with everybody, and nothing that only the owner can read.
+    assertEquals(new TermSourceList(2, List.of("DIRECTME", "DIRECTPUB")),
+        worker.findTermSources(user("reader"), "", accepted, 50));
+    assertEquals(new TermSourceList(1, List.of("DIRECTPUB")),
+        worker.findTermSources(user("stranger"), "", accepted, 50));
+
+    for (String source : worker.findTermSources(user("owner"), "", accepted, 50).termSources())
+      assertFalse(hitIds(null, SearchFilters.builder().termSources(List.of(source)).build()).isEmpty(), source);
   }
 
   @Test

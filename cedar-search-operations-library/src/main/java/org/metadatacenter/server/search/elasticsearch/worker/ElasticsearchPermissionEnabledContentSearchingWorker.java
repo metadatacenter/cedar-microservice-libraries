@@ -44,6 +44,11 @@ import org.opensearch.index.query.QueryStringQueryBuilder;
 import org.opensearch.index.query.functionscore.ScoreFunctionBuilders;
 import org.opensearch.search.SearchHit;
 import org.opensearch.search.SearchHits;
+import org.opensearch.search.aggregations.AggregationBuilders;
+import org.opensearch.search.aggregations.BucketOrder;
+import org.opensearch.search.aggregations.bucket.terms.IncludeExclude;
+import org.opensearch.search.aggregations.bucket.terms.Terms;
+import org.opensearch.search.aggregations.metrics.TopHits;
 import org.opensearch.search.builder.PointInTimeBuilder;
 import org.opensearch.search.builder.SearchSourceBuilder;
 import org.opensearch.search.fetch.subphase.highlight.HighlightBuilder;
@@ -64,7 +69,11 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -113,6 +122,12 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
 
   /** Maximum number of matched answer snippets highlighted per hit on {@code [pv]} queries. */
   public static final int MAX_MATCHED_VALUES = 3;
+
+  /**
+   * How many distinct vocabularies {@link #findTermSources} reads before it narrows them, the most widely used first.
+   * OpenSearch refuses an aggregation of more than 65,535 buckets.
+   */
+  static final int MAX_TERM_SOURCES_READ = 10_000;
 
   /** What a page brings back for each hit it matches. */
   enum Fetch {
@@ -682,21 +697,7 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     } else if (sharing == SearchSharingFilter.OWNED_BY_ME) {
       mainQuery.filter(QueryBuilders.termQuery(INFO_OWNED_BY, userId));
     }
-    if (!user.has(CedarPermission.READ_NOT_READABLE_NODE)) {
-      // Filter by user (non-scoring filter context so permission alternatives never affect relevance scores)
-      QueryBuilder userIdQuery = QueryBuilders.termsQuery(USERS, accessibleRoleKeys(userId, ResourceRole.VIEWER));
-      BoolQueryBuilder permissionQuery = QueryBuilders.boolQuery().minimumShouldMatch(1);
-
-      QueryBuilder everybodyReadQuery = QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
-          NodeSharePermission.READ.getValue());
-      QueryBuilder everybodyWriteQuery = QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION,
-          NodeSharePermission.WRITE.getValue());
-
-      permissionQuery.should(userIdQuery);
-      permissionQuery.should(everybodyReadQuery);
-      permissionQuery.should(everybodyWriteQuery);
-      mainQuery.filter(permissionQuery);
-    }
+    filterToReadable(mainQuery, user);
 
     // Filter by resource type
     if (resourceTypes != null && !resourceTypes.isEmpty()) {
@@ -1502,6 +1503,77 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
     } catch (IOException e) {
       throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
     }
+  }
+
+  /**
+   * The vocabularies recorded on what the user can read, whose names contain {@code text} whatever its case. The name
+   * that equals the text comes first, then those that begin with it, and the most widely used first within each. A
+   * blank text lists every vocabulary by use. Each is a value the term source filter of a search matches.
+   *
+   * @param accepted the form a vocabulary name must have to be listed
+   */
+  public TermSourceList findTermSources(CedarUser user, String text, Pattern accepted, int limit)
+      throws CedarProcessingException {
+    String typed = text.strip().toLowerCase(Locale.ROOT);
+    BoolQueryBuilder readable = QueryBuilders.boolQuery().filter(QueryBuilders.existsQuery(TERM_SOURCES));
+    filterToReadable(readable, user);
+    try {
+      // The index compares vocabulary names without case, so each bucket is keyed by the lower-case name.
+      SearchSourceBuilder names = new SearchSourceBuilder().size(0).trackTotalHits(false).query(readable)
+          .aggregation(AggregationBuilders.terms(TERM_SOURCES).field(TERM_SOURCES).size(MAX_TERM_SOURCES_READ)
+              .order(List.of(BucketOrder.count(false), BucketOrder.key(true))));
+      List<String> matching = termSourceBuckets(names).stream().map(Terms.Bucket::getKeyAsString)
+          .filter(name -> name.contains(typed) && accepted.matcher(name).matches())
+          .sorted(Comparator.comparingInt(name -> name.equals(typed) ? 0 : name.startsWith(typed) ? 1 : 2))
+          .toList();
+      List<String> page = matching.subList(0, Math.min(limit, matching.size()));
+      if (page.isEmpty()) return new TermSourceList(matching.size(), List.of());
+
+      // One document for each listed name says how the constraints write it.
+      SearchSourceBuilder spellings = new SearchSourceBuilder().size(0).trackTotalHits(false).query(readable)
+          .aggregation(AggregationBuilders.terms(TERM_SOURCES).field(TERM_SOURCES).size(page.size())
+              .includeExclude(new IncludeExclude(page.toArray(String[]::new), null))
+              .subAggregation(AggregationBuilders.topHits(DOCUMENT_CEDAR_ID).size(1)
+                  .sort(DOCUMENT_CEDAR_ID, SortOrder.ASC).fetchSource(TERM_SOURCES, null)));
+      Map<String, String> written = new HashMap<>();
+      for (Terms.Bucket bucket : termSourceBuckets(spellings)) {
+        written.put(bucket.getKeyAsString(), writtenAs(bucket));
+      }
+      return new TermSourceList(matching.size(), page.stream().map(name -> written.getOrDefault(name, name)).toList());
+    } catch (IOException e) {
+      throw new CedarDependencyUnavailableException("OpenSearch is unavailable", e);
+    }
+  }
+
+  private List<? extends Terms.Bucket> termSourceBuckets(SearchSourceBuilder source) throws IOException {
+    SearchResponse response = client.search(new SearchRequest(indexName).source(source), RequestOptions.DEFAULT);
+    Terms terms = response.getAggregations().get(TERM_SOURCES);
+    return terms.getBuckets();
+  }
+
+  private static String writtenAs(Terms.Bucket bucket) {
+    TopHits documents = bucket.getAggregations().get(DOCUMENT_CEDAR_ID);
+    for (SearchHit hit : documents.getHits()) {
+      if (hit.getSourceAsMap().get(POSSIBLE_VALUES) instanceof Map<?, ?> possibleValues
+          && possibleValues.get(TERM_SOURCES.substring(POSSIBLE_VALUES.length() + 1)) instanceof Iterable<?> sources) {
+        for (Object source : sources) {
+          if (source instanceof String name && name.equalsIgnoreCase(bucket.getKeyAsString())) return name;
+        }
+      }
+    }
+    return bucket.getKeyAsString();
+  }
+
+  /**
+   * Keeps what the user can read, unless they may read everything. The filter does not score, so the permission that
+   * admits a document never affects its relevance.
+   */
+  private static void filterToReadable(BoolQueryBuilder query, CedarUser user) {
+    if (user.has(CedarPermission.READ_NOT_READABLE_NODE)) return;
+    query.filter(QueryBuilders.boolQuery().minimumShouldMatch(1)
+        .should(QueryBuilders.termsQuery(USERS, accessibleRoleKeys(user.getId(), ResourceRole.VIEWER)))
+        .should(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION, NodeSharePermission.READ.getValue()))
+        .should(QueryBuilders.termsQuery(COMPUTED_EVERYBODY_PERMISSION, NodeSharePermission.WRITE.getValue())));
   }
 
   private static List<String> accessibleRoleKeys(String principalId, ResourceRole requiredRole) {

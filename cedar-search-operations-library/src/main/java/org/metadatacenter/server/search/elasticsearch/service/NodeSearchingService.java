@@ -37,6 +37,7 @@ import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchPermis
 import org.metadatacenter.server.search.elasticsearch.worker.ElasticsearchSearchingWorker;
 import org.metadatacenter.server.search.elasticsearch.worker.SearchFilters;
 import org.metadatacenter.server.search.elasticsearch.worker.SearchResponseResult;
+import org.metadatacenter.server.search.elasticsearch.worker.TermSourceList;
 import org.metadatacenter.server.search.elasticsearch.worker.ValueCountFilter;
 import org.metadatacenter.server.security.model.auth.CedarNodeMaterializedPermissions;
 import org.metadatacenter.server.security.model.permission.resource.ResourceRole;
@@ -68,6 +69,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.metadatacenter.constant.ElasticsearchConstants.*;
 import org.jspecify.annotations.Nullable;
@@ -557,6 +559,15 @@ public class NodeSearchingService extends AbstractSearchingService {
     } catch (Exception e) {
       throw new CedarProcessingException(e);
     }
+  }
+
+  /**
+   * The vocabularies recorded on what the user can read, narrowed by {@code text}; see
+   * {@link ElasticsearchPermissionEnabledContentSearchingWorker#findTermSources}.
+   */
+  public TermSourceList findTermSources(CedarUser user, String text, Pattern accepted, int limit)
+      throws CedarProcessingException {
+    return permissionEnabledSearchWorker.findTermSources(user, text, accepted, limit);
   }
 
   public long getTotalCount(CedarResourceType resourceType) throws CedarProcessingException {
