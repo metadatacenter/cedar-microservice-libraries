@@ -52,6 +52,14 @@ public final class ArtifactYamlTranscoder {
    */
   public static final MediaType APPLICATION_NQUADS_TYPE = new MediaType("application", "n-quads");
 
+  /**
+   * What an entity tag calls each YAML form of a stored revision. The number changes whenever the
+   * writer's bytes do, because a revision stays the same while its rendering changes, and a client
+   * that holds the earlier bytes would otherwise be told that they are current.
+   */
+  private static final String FULL_YAML_REPRESENTATION = "yaml-v2";
+  private static final String COMPACT_YAML_REPRESENTATION = "yaml-compact-v3";
+
   private static final List<MediaType> YAML_TYPES = List.of(APPLICATION_X_YAML_TYPE, APPLICATION_YAML_TYPE);
 
   /**
@@ -169,6 +177,11 @@ public final class ArtifactYamlTranscoder {
 
   public static boolean isJson(MediaType mediaType) {
     return MediaType.APPLICATION_JSON_TYPE.equals(mediaType);
+  }
+
+  /** What an entity tag calls the full or the compact YAML form of a stored revision. */
+  public static String representation(boolean compact) {
+    return compact ? COMPACT_YAML_REPRESENTATION : FULL_YAML_REPRESENTATION;
   }
 
   /**

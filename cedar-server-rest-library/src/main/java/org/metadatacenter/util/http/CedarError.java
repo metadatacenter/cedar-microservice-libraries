@@ -91,7 +91,7 @@ public final class CedarError {
           "newDraftVersionRequired", "noRdfForm", "not-published", "notAFrozenPublication",
           "predecessorInvalid", "predecessorNotFound", "predecessorNotPublished", "predecessorRequired",
           "publicationRefused", "publishedStatusRequired", "referenceCheckUnavailable",
-          "referenceOperandCopyUnavailable", "rejected-alias", "roundTripFailed", "snapshot-mismatch",
+          "referenceOperandCopyUnavailable", "roundTripFailed", "snapshot-mismatch",
           "successorExists", "successorVersionRequired", "trustedServiceRequired", "unexpectedTransition",
           "unidentifiedBoundSchema", "unknown-key", "unpinnedTerminology", "unreadableYaml",
           "unresolved-reference", "unsupported-datatype", "unsupported-field-type", "unsupported-operator",
