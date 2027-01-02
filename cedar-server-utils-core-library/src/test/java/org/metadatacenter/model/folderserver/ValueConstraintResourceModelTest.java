@@ -169,10 +169,23 @@ class ValueConstraintResourceModelTest {
   }
 
   @Test
+  void searchRuleKindsAreOptionalAndRoundTripThroughTheListing() throws Exception {
+    var vc = (FolderServerValueConstraintExtract) FolderServerResourceExtract.fromNode(constraint());
+    assertFalse(JsonMapper.STRICT_MAPPER.readTree(json(vc)).has("ruleKinds"));
+    vc.setRuleKinds(List.of());
+    assertFalse(JsonMapper.STRICT_MAPPER.readTree(json(vc)).has("ruleKinds"));
+    vc.setRuleKinds(List.of("branch", "enumerated"));
+    var read = assertInstanceOf(FolderServerValueConstraintExtract.class,
+        JsonMapper.STRICT_MAPPER.readValue(json(vc), FolderServerResourceExtract.class));
+    assertEquals(vc.getRuleKinds(), read.getRuleKinds());
+  }
+
+  @Test
   void anUnreadableValueConstraintIsRedactedToItsIdentityAndType() throws Exception {
     FolderServerValueConstraintExtract full =
         (FolderServerValueConstraintExtract) FolderServerResourceExtract.fromNode(constraint());
 
+    full.setRuleKinds(List.of("branch"));
     for (FolderServerResourceExtract anon : List.of(
         FolderServerResourceExtract.anonymous((FolderServerResourceExtract) full),
         FolderServerResourceExtract.anonymous((FolderServerArtifactExtract) full))) {
@@ -184,6 +197,7 @@ class ValueConstraintResourceModelTest {
       assertNull(vc.getDescription());
       assertNull(vc.getVersion());
       assertNull(vc.getPublicationStatus());
+      assertNull(vc.getRuleKinds());
     }
   }
 

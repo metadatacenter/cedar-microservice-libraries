@@ -291,7 +291,8 @@ class NodeSearchingServiceTest {
         {"info": {"@id": "https://repo.metadatacenter.org/value-constraints/11111111-1111-1111-1111-111111111111",
                   "resourceType": "value-constraint", "schema:name": "Kidney 0",
                   "ownedBy": "https://metadatacenter.org/users/owner"},
-         "possibleValues": {"termSources": ["NCIT", "HP"], "answersExpanded": false}}
+         "possibleValues": {"termSources": ["NCIT", "HP"], "ruleKinds": ["enumerated", "branch", "unknown"],
+                            "answersExpanded": false}}
         """));
     reportRoleKey(vcHit, "user-1|viewer");
     vcHit.sortValues(new Object[]{1.0f, "cid-0"}, new DocValueFormat[]{DocValueFormat.RAW, DocValueFormat.RAW});
@@ -308,10 +309,11 @@ class NodeSearchingServiceTest {
     FolderServerNodeListResponse listing = service.search(context, null, null, List.of("value-constraint"),
         ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of("name"), 10, 0, URL, multiCat);
 
-    var extract = (org.metadatacenter.model.folderserver.extract.FolderServerSchemaArtifactExtract)
+    var extract = (org.metadatacenter.model.folderserver.extract.FolderServerValueConstraintExtract)
         listing.getResources().get(0);
     assertEquals(42, extract.getValueCount());
     assertEquals(List.of("HP", "NCIT"), extract.getTermSources());
+    assertEquals(List.of("branch", "enumerated"), extract.getRuleKinds());
     assertEquals(Boolean.FALSE, extract.getAnswersExpanded());
     assertEquals(null, listing.getRequest().getCategoryId());
     assertEquals(null, listing.getCategoryName());

@@ -21,6 +21,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerTemplate;
 import org.metadatacenter.model.folderserver.basic.FolderServerValueConstraint;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerSchemaArtifactExtract;
+import org.metadatacenter.model.folderserver.extract.FolderServerValueConstraintExtract;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -358,21 +359,22 @@ class PreV1MigrationOpenSearchIT {
     FolderServerNodeListResponse pvResp = searchingService.search(owner, "[pv]=\"Former Smoker\"", null, List.of(),
         ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of(), 10, 0, baseUrl, pvFilters, false);
     assertEquals(1, pvResp.getTotalCount());
-    FolderServerSchemaArtifactExtract vcExtract = assertInstanceOf(
-        FolderServerSchemaArtifactExtract.class, pvResp.getResources().get(0));
+    FolderServerValueConstraintExtract vcExtract = assertInstanceOf(
+        FolderServerValueConstraintExtract.class, pvResp.getResources().get(0));
     assertEquals(V1_CONSTRAINT, vcExtract.getId());
     assertEquals(2, vcExtract.getValueCount());
     assertEquals(List.of("HP", "NCIT"), vcExtract.getTermSources());
+    assertEquals(List.of("branch", "ontology"), vcExtract.getRuleKinds());
     assertEquals(Boolean.FALSE, vcExtract.getAnswersExpanded());
 
-    // Confirm raw search hit _source omits large answer arrays even when termSources/answersExpanded are projected.
+    // Confirm raw search hit _source omits large answer arrays even when rule metadata is projected.
     ElasticsearchPermissionEnabledContentSearchingWorker worker =
         new ElasticsearchPermissionEnabledContentSearchingWorker(config.getElasticsearchConfig(), client);
     SearchResponseResult rawPv = worker.search(owner, "[pv]=\"Former Smoker\"", List.of(),
         ResourceVersionFilter.ALL, ResourcePublicationStatusFilter.ALL, List.of(), 10, 0, pvFilters, false);
     Object pvObj = rawPv.getHits().get(0).getSourceAsMap().get("possibleValues");
     assertInstanceOf(Map.class, pvObj);
-    assertEquals(Set.of("termSources", "answersExpanded"), ((Map<?, ?>) pvObj).keySet());
+    assertEquals(Set.of("termSources", "ruleKinds", "answersExpanded"), ((Map<?, ?>) pvObj).keySet());
 
     // sort=version & sort=-version with mixed versioned + unversioned (legacy + folder) docs.
     FolderServerNodeListResponse ascVersion = searchingService.search(owner, null, null, List.of(),

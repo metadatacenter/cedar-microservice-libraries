@@ -112,7 +112,8 @@ public class ElasticsearchPermissionEnabledContentSearchingWorker {
    * name instead ({@link #roleKeyProbe}). Without users and groups, a page of results weighs about as
    * much as what it shows.
    */
-  static final String[] RESULT_FIELDS = {"info", COMPUTED_EVERYBODY_PERMISSION, TERM_SOURCES, ANSWERS_EXPANDED};
+  static final String[] RESULT_FIELDS = {"info", COMPUTED_EVERYBODY_PERMISSION, TERM_SOURCES, RULE_KINDS,
+      ANSWERS_EXPANDED};
 
   /** The indexed datatype of a value constraint. */
   static final String INFO_DATATYPE = "info.datatype";

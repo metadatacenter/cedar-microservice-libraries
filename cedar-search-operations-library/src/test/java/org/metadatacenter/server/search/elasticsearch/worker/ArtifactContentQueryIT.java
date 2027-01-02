@@ -682,7 +682,7 @@ class ArtifactContentQueryIT {
     assertEquals(50000L, ((Number) hit.field("possibleValues.valueCount").getValue()).longValue());
     @SuppressWarnings("unchecked")
     Map<String, Object> pv = (Map<String, Object>) hit.getSourceAsMap().get("possibleValues");
-    assertEquals(Set.of("termSources", "answersExpanded"), pv.keySet());
+    assertEquals(Set.of("termSources", "ruleKinds", "answersExpanded"), pv.keySet());
     assertEquals(List.of("NCIT"), pv.get("termSources"));
     assertEquals(Boolean.FALSE, pv.get("answersExpanded"));
 

@@ -469,7 +469,7 @@ class ValueConstraintSearchIT {
         ModifiedDateRange.ALL, SearchSharingFilter.ALL);
     Object pv = result.getHits().get(0).getSourceAsMap().get("possibleValues");
     if (pv instanceof Map<?, ?> pvMap) {
-      assertTrue(Set.of("termSources", "answersExpanded").containsAll(pvMap.keySet()),
+      assertTrue(Set.of("termSources", "ruleKinds", "answersExpanded").containsAll(pvMap.keySet()),
           "only lightweight possibleValues metadata may be returned in _source, never answer arrays: " + pvMap.keySet());
     }
   }

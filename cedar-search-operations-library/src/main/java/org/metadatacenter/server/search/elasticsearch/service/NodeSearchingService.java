@@ -19,6 +19,7 @@ import org.metadatacenter.model.folderserver.basic.FolderServerCategory;
 import org.metadatacenter.model.folderserver.extract.FolderServerCategoryExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerResourceExtract;
 import org.metadatacenter.model.folderserver.extract.FolderServerSchemaArtifactExtract;
+import org.metadatacenter.model.folderserver.extract.FolderServerValueConstraintExtract;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 import org.metadatacenter.model.request.NodeListRequest;
 import org.metadatacenter.model.response.FolderServerNodeListResponse;
@@ -436,6 +437,11 @@ public class NodeSearchingService extends AbstractSearchingService {
             List<String> termSources = extractTermSources(possibleValues);
             if (!termSources.isEmpty()) {
               schemaExtract.setTermSources(termSources);
+            }
+            if (schemaExtract instanceof FolderServerValueConstraintExtract constraint && possibleValues != null
+                && !possibleValues.ruleKinds().isEmpty()) {
+              constraint.setRuleKinds(PossibleValues.RULE_KINDS.stream()
+                  .filter(possibleValues.ruleKinds()::contains).sorted().toList());
             }
             Boolean answersExpanded = possibleValues == null ? null : possibleValues.answersExpanded();
             if (answersExpanded != null) {

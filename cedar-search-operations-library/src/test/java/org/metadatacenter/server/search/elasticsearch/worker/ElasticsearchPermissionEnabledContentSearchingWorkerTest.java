@@ -358,15 +358,17 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertTrue(source.contains("\"info.pav:createdOn\":{\"from\":10,\"to\":90"), source);
     assertTrue(source.contains("\"ancestorFolderIds\":{\"value\":\"https://repo.example/folders/f1\""), source);
     assertTrue(source.contains("\"isOpenEffective\":{\"value\":true"), source);
-    // valueCount comes from docvalue_fields; termSources and answersExpanded come from selective _source
+    // valueCount comes from docvalue_fields; the other lightweight rule metadata comes from selective _source
     // includes so large answer arrays (valueLabels/valueConcepts/valueCodes/valueSynonyms) are never fetched
     // and pre-V1 dynamic text mappings never trigger a fielddata failure.
     String docValues = json.path("docvalue_fields").toString();
     assertTrue(docValues.contains("possibleValues.valueCount"), docValues);
     assertFalse(docValues.contains("possibleValues.termSources"), docValues);
+    assertFalse(docValues.contains("possibleValues.ruleKinds"), docValues);
     assertFalse(docValues.contains("possibleValues.answersExpanded"), docValues);
     String sourceIncludes = json.path("_source").toString();
     assertTrue(sourceIncludes.contains("possibleValues.termSources"), sourceIncludes);
+    assertTrue(sourceIncludes.contains("possibleValues.ruleKinds"), sourceIncludes);
     assertTrue(sourceIncludes.contains("possibleValues.answersExpanded"), sourceIncludes);
     assertFalse(sourceIncludes.contains("valueLabels"), sourceIncludes);
     assertFalse(sourceIncludes.contains("valueConcepts"), sourceIncludes);
@@ -1183,7 +1185,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
     assertEquals(3, pages.size());
     List<String> expectedIncludes = List.of("info", "computedEverybodyPermission",
-        "possibleValues.termSources", "possibleValues.answersExpanded");
+        "possibleValues.termSources", "possibleValues.ruleKinds", "possibleValues.answersExpanded");
     for (Page page : pages) {
       assertEquals(expectedIncludes, page.includes(), page.source());
       assertEquals(USER_1_ROLE_KEYS, probedRoleKeys(page.source()), page.source());
@@ -1224,7 +1226,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
 
     assertEquals(3, pages.size());
     List<String> expectedIncludes = List.of("info", "computedEverybodyPermission",
-        "possibleValues.termSources", "possibleValues.answersExpanded");
+        "possibleValues.termSources", "possibleValues.ruleKinds", "possibleValues.answersExpanded");
     for (Page page : pages) {
       assertEquals(expectedIncludes, page.includes(), page.source());
       assertEquals(List.of(), probedRoleKeys(page.source()), page.source());
@@ -1272,7 +1274,7 @@ class ElasticsearchPermissionEnabledContentSearchingWorkerTest {
     assertEquals(List.of(List.of(), List.of(), USER_1_ROLE_KEYS),
         pages.stream().map(page -> probedRoleKeys(page.source())).toList());
     assertEquals(List.of(List.of(), List.of(), List.of("info", "computedEverybodyPermission",
-        "possibleValues.termSources", "possibleValues.answersExpanded")),
+        "possibleValues.termSources", "possibleValues.ruleKinds", "possibleValues.answersExpanded")),
         pages.stream().map(Page::includes).toList());
 
     JsonNode skipped = new ObjectMapper().readTree(pages.get(1).source());

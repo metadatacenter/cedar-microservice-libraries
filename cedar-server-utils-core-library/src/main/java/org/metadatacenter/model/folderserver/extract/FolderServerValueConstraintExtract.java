@@ -6,6 +6,8 @@ import org.jspecify.annotations.Nullable;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.folderserver.info.FolderServerNodeInfo;
 
+import java.util.List;
+
 public class FolderServerValueConstraintExtract extends FolderServerSchemaArtifactExtract {
 
   /**
@@ -14,8 +16,20 @@ public class FolderServerValueConstraintExtract extends FolderServerSchemaArtifa
    */
   private @Nullable String datatype;
 
+  /** Rule kinds recorded for this constraint by search. Graph and older index results omit them. */
+  private @Nullable List<String> ruleKinds;
+
   public FolderServerValueConstraintExtract() {
     super(CedarResourceType.VALUE_CONSTRAINT);
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  public @Nullable List<String> getRuleKinds() {
+    return ruleKinds;
+  }
+
+  public void setRuleKinds(@Nullable List<String> ruleKinds) {
+    this.ruleKinds = ruleKinds;
   }
 
   @JsonProperty(FolderServerNodeInfo.DATATYPE)
